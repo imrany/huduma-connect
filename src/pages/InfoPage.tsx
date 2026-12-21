@@ -66,26 +66,26 @@ const ROLE_DATA: Record<
     steps: [
       {
         num: '01',
-        title: 'Identity & Self-Managed 2FA',
+        title: 'Identity & Account Security',
         detail:
-          'Verify your email or National ID, set an optional Quick Passcode, and enable Face Verification or Email OTP 2FA. Enrolled face data can be removed anytime even when all 6 angles are set up.',
+          'Verify your account details, set an optional quick passcode, and enable extra sign-in protection such as face verification or email codes. You can manage or remove enrolled security options anytime from Account Settings.',
       },
       {
         num: '02',
         title: 'Rooms, Events & Partner Offers',
         detail:
-          'Browse #chatrooms, vote in polls, RSVP to events (with their linked event sponsors), explore official department guides, discover local Huduma partners on the centre page, and view timely holiday, event, and daypart partner offers in chatrooms.',
+          'Browse #chatrooms, vote in polls, RSVP to centre events, read official department guides, and discover timely local partner offers.',
       },
       {
         num: '03',
         title: 'Rich Media & Touch Gestures',
         detail:
-          'Share up to 10 attachments, voice notes, or quoted messages. Expanded media auto-hides controls (hover top edge on desktop, tap on touch) with swipe, pinch-zoom, and double-tap gestures.',
+          'Share files, voice notes, and quoted messages. Expanded media auto-hides controls (hover the top edge on desktop, tap on touch) with swipe, pinch-zoom, and double-tap zoom.',
       },
     ],
     highlights: [
-      'Offline outbox syncing, browser push alerts, per-chat mute, and PWA share-sheet support',
-      'Privacy-safe ad relevance (EAT time, Kenyan holidays, events, and county hints without exposing PII)',
+      'Offline message queue, browser push alerts, per-chat mute, and quick app sharing',
+      'Relevant local partner messages without sharing your personal details',
       'Per-user private chat clear and delete plus personal data export in Account Settings',
     ],
   },
@@ -122,73 +122,73 @@ const ROLE_DATA: Record<
   },
   admin: {
     label: 'Centre Administrators',
-    headline: 'Full governance over rooms, event sponsors, context-aware ads, delivery, and security.',
+    headline: 'Full oversight over rooms, events, partners, delivery, and security.',
     summary:
-      'Manage #chatrooms, #general, service desks, events with selected partners, funding sponsors, context-aware ad schedules (time, Kenyan holidays, audiences, events), verification policies, alerts, and upload limits from dedicated Admin Console pages.',
+      'Manage #chatrooms, #general, service desks, events with linked partners, local sponsorships, sign-in policies, alerts, and workspace settings from the Admin Console.',
     steps: [
       {
         num: '01',
-        title: 'Rooms, Events & Sponsors',
+        title: 'Rooms, Events & Partners',
         detail:
-          'Create #general and topic #chatrooms, run polls, create events and select their official partners/sponsors, and manage local funders in Sponsors & ads with carousel visibility and targeted campaigns.',
+          'Create #general and topic #chatrooms, run polls, publish events with selected partners, and manage local partner profiles and scheduled promotions.',
       },
       {
         num: '02',
-        title: 'Security, Email & Push Alerts',
+        title: 'Security & Notifications',
         detail:
-          'Configure Face Verification, SMTP email delivery (verification, alerts, and Email OTP 2FA), automatic browser push alerts with test sends, and attachment limits (1 MB–100 MB).',
+          'Configure account verification options, email delivery, browser push alerts, and file upload policies.',
       },
       {
         num: '03',
-        title: 'Desks, Managers & Ads Simulator',
+        title: 'Desks, Roles & Oversight',
         detail:
-          'Approve or restrict department desks, delegate granular Manager permissions, customize centre branding and QR posters, review audit logs, and test any date, Kenyan holiday, audience, county, device, or event inside the live Ads Simulator.',
+          'Approve or restrict department desks, assign manager permissions, customize centre branding and QR posters, and review activity records.',
       },
     ],
     highlights: [
-      'Context-aware Sponsors & ads engine: EAT dayparts, Kenyan holidays, seasonal moments, audiences, events & pacing caps',
-      'Event partner picker links sponsors straight to event cards, detail pages, and automatic ad boosts',
-      'Single-device session tracking, audit logs, and admin settings unsaved-changes guard',
+      'Flexible partner promotion scheduling tied to time, holidays, audiences, and events',
+      'Event partner picker linking sponsors straight to centre events',
+      'Role-based permissions, activity logs, and unsaved-changes protection',
     ],
   },
 };
 
 const SYSTEM_FAQS = [
   {
-    q: 'How does the context-aware Sponsors & Ads Engine work?',
-    a: 'Every request is scored server-side across multiple live signals in East Africa Time (Africa/Nairobi): time & dayparts (All day, Breakfast, Lunch, Afternoon, Evening, Night, or Custom HH:MM–HH:MM windows), official Kenyan public holidays (under Cap 110 including Sunday-to-Monday observed dates, Easter, Eid lunar estimates, holiday eves, and pre-holiday windows), civic/seasonal moments (month-end payday, early-month bills, KRA tax season, back-to-school, December festive season), audience context (guest/citizen/staff, verified ID status, county hint, and mobile/desktop device — without exposing personal data), room types, and centre events. Campaigns also support daily impression caps, end-date urgency boosts, rotation weights (1–10), custom context badges, and transparent scoring in the Admin Ads Simulator.',
+    q: 'How do local partner promotions stay relevant?',
+    a: 'Partner messages are matched automatically based on East Africa Time, Kenyan public holidays and seasonal moments, active centre events, room context, and general audience preferences — without sharing your personal details with sponsors.',
   },
   {
-    q: 'How do event partners and automatic event boosts work?',
-    a: 'Event creators can select registered Huduma partners and sponsors directly when creating or editing a centre event. Linked partner logos appear on event cards and detail pages (linking to /partners/:slug). In the ads engine, campaigns can target same-day events, event partners only, specific events, or event categories, and sponsors automatically receive a scoring boost whenever they partner with an event happening today or within the next 7 days.',
+    q: 'How do event partners work?',
+    a: 'Event creators can link approved Huduma partners when creating or editing a centre event. Partner logos appear alongside the event and link directly to each partner’s public page.',
   },
   {
-    q: 'Where do Huduma partners and sponsored ads appear?',
-    a: 'Active partners appear in the logo carousel on the public Huduma Centre page and on linked event pages, and every logo opens its dedicated partner profile page (/partners/:slug). Context-aware banners run in eligible chatrooms and inline cards run inside public chatrooms, while private 1-to-1 DMs and staff inquiry threads remain ad-free.',
+    q: 'Where do Huduma partners and sponsored messages appear?',
+    a: 'Active partners appear in the logo carousel on the public Huduma Centre page and on events they support. Sponsored messages appear only in eligible public chatrooms, while private 1-to-1 chats and department desk threads stay ad-free.',
   },
   {
-    q: 'Can users remove their Face Verification even after setting up all 6 angles?',
-    a: 'Yes. Users can remove their enrolled face reference at any time from Account Settings by confirming their current password, even when all 6 angles are configured. All face verification status cards update in real time across the workspace.',
+    q: 'Can users manage or remove their Face Verification anytime?',
+    a: 'Yes. Users can remove their enrolled face reference at any time from Account Settings after confirming their password, and status indicators update right away.',
   },
   {
     q: 'How does the Live Official Guide on department public pages work?',
-    a: 'Department public pages fetch and cache fresh official guidance and key public service info automatically so citizens see up-to-date requirements, links, and orientation details before opening a conversation with a desk officer.',
+    a: 'Department public pages fetch and display fresh official guidance and key service details so citizens can prepare before opening a conversation with a desk officer.',
   },
   {
     q: 'How do the expanded media viewer controls and gestures work?',
-    a: 'Across chatrooms, DMs, event galleries, and videos, the top overlay toolbar starts hidden for distraction-free viewing. On desktop and laptops it reveals when moving the cursor to the top edge; on touch devices it toggles by tapping the media or the small corner button. Touch gestures include swipe down to dismiss, swipe up to reveal controls, swipe left/right to navigate images, pinch-to-zoom, double-tap/double-click zoom, and pan while zoomed.',
+    a: 'Across chatrooms, DMs, and event galleries, the overlay toolbar starts hidden for distraction-free viewing. On desktop it appears when moving the cursor to the top edge; on touch devices it toggles by tapping the media or the corner button. Touch gestures include swipe to dismiss or navigate, pinch-zoom, double-tap zoom, and pan while zoomed.',
   },
   {
-    q: 'How do Public, Private, and Unlisted room Access & Visibility settings work?',
-    a: 'Administrators set #general and custom #chatrooms to Public (open to all centre users) or Private (restricted to users added via Manage Members). Department service desks can be Public in the Huduma Centre directory or Unlisted, reachable strictly by direct link or printed QR poster.',
+    q: 'How do Public, Private, and Unlisted room settings work?',
+    a: 'Administrators set #general and custom #chatrooms to Public (open to centre users) or Private (invited members only). Department service desks can be listed publicly or kept Unlisted, accessible via direct link or printed QR poster.',
   },
   {
     q: 'How do private 1-to-1 chats differ from department desk threads?',
-    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team, complete with open/resolved inquiry tracking and handoff notes. Private chats are direct 1-to-1 conversations between two individual accounts supporting replies, reactions, voice notes, up to 10 attachments, pin, mute, mark unread, and per-user clear or delete.',
+    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team with inquiry tracking. Private chats are direct 1-to-1 conversations between two accounts with replies, reactions, voice notes, attachments, pin, mute, and per-user clear or delete.',
   },
   {
     q: 'What happens if my phone loses internet — and can I share files from other apps?',
-    a: 'Recent rooms and messages stay saved on your device, and any messages or files sent while offline wait safely in the outbox to send automatically on reconnect. When installed as an app (PWA), Huduma Hub appears in your device’s share sheet so you can forward photos, documents, or links straight into a room or department desk.',
+    a: 'Recent rooms and messages stay cached on your device, and anything sent offline queues safely to send once you reconnect. When installed as an app, you can forward photos, documents, or links straight into a room or desk.',
   },
 ];
 
@@ -216,7 +216,7 @@ export const InfoPage: React.FC = () => {
     {
       title: `About Huduma Hub — ${centreDisplayName} Citizen Service & Department Hub`,
       description:
-        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events with linked sponsors, context-aware ads (EAT time, Kenyan public holidays, audiences & events), live department guides, and private 1-to-1 chats.',
+        'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, live department guides, and private 1-to-1 chats.',
       path: '/info',
       image: branding?.heroImageUrl || '/og-image.png',
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
@@ -228,7 +228,7 @@ export const InfoPage: React.FC = () => {
         applicationCategory: 'GovernmentService',
         operatingSystem: 'All',
         description:
-          'Real-time citizen service rooms, polls, centre events with sponsors, context-aware ads (time, Kenyan holidays, seasonal moments, audiences & events), live department guides, direct private 1-to-1 chats, and offline-first PWA support.',
+          'Real-time citizen service rooms, polls, centre events, local partners, live department guides, private 1-to-1 chats, and offline-friendly app support.',
         url: resolveSeoUrl('/info', '/info'),
       },
     },
@@ -268,7 +268,7 @@ export const InfoPage: React.FC = () => {
         >
           <div className="lg:col-span-7">
             <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-              Huduma Hub Architecture · Governed Citizen Service Workspace
+              Huduma Hub · Citizen Service Workspace
             </div>
             <h1
               className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
@@ -277,12 +277,10 @@ export const InfoPage: React.FC = () => {
               Every Huduma desk, one verified conversation away.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Huduma Hub replaces crowded reception queues with governed service spaces—combining{' '}
-              <span className="font-mono font-semibold">#chatrooms</span>, polls and centre events
-              with linked sponsors, isolated 1-to-1 department desks with live official guides, a
-              context-aware ads engine (EAT time, Kenyan public holidays, audiences, and events),
-              direct private chats, self-managed Face or Email OTP two-factor sign-in, and
-              gesture-driven media viewers.
+              Huduma Hub streamlines reception queues with organized service spaces—combining{' '}
+              <span className="font-mono font-semibold">#chatrooms</span>, polls, centre events with
+              supporting partners, private 1-to-1 department desks, live official guides, timely
+              partner updates, direct private chats, and optional two-factor sign-in.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               {user ? (
@@ -638,7 +636,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-emerald-800 tabular-nums dark:text-emerald-300">
-                    03. Context-Aware Sponsors &amp; Ads Engine
+                    03. Community Partners &amp; Timely Offers
                   </span>
                   <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
                     <Handshake className="h-4 w-4" />
@@ -646,26 +644,21 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Kenyan Holidays, Audiences, Events &amp; Partner Carousels
+                  Local Sponsors, Event Partners &amp; Relevant Updates
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Partners fund Huduma via <span className="font-mono">/centre</span> logo carousels
-                  and event sponsorships (linking to <span className="font-mono">/partners/:slug</span>
-                  ). Chatroom ads evaluate EAT dayparts, official Kenyan public holidays &amp;
-                  observed Mondays, holiday eves, seasonal moments (payday, tax season, back to
-                  school, festive), privacy-safe audience hints (role, verified ID, county, device),
-                  and upcoming events with auto partner boosts, daily caps, weighted rotation, and a
-                  live Ads Simulator.
+                  Local partners support the centre through logo carousels, dedicated partner pages,
+                  and linked event sponsorships. Promotions in public chatrooms adapt naturally to
+                  the time of day, Kenyan public holidays, seasons, and active centre events—while
+                  keeping private chats and desk threads ad-free.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-200/70 pt-4 text-xs font-medium text-emerald-900 dark:border-emerald-900/50 dark:text-emerald-300">
-                <span>EAT &amp; Kenyan Holidays</span>
+                <span>Time &amp; Holiday Aware</span>
                 <span aria-hidden="true">·</span>
-                <span>Audience &amp; Event Boosts</span>
+                <span>Event Partners</span>
                 <span aria-hidden="true">·</span>
-                <span>Caps &amp; Simulator</span>
-                <span aria-hidden="true">·</span>
-                <span>Ad-Free DMs</span>
+                <span>Ad-Free Private Chats</span>
               </div>
             </motion.div>
 
@@ -819,21 +812,20 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Self-Managed Face or Email OTP 2FA &amp; Single-Device Sessions
+                  Extra Sign-In Protection &amp; Account Control
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Accounts stay active on one device at a time with login session tracking. Users
-                  choose Face Verification or Email OTP 2FA, backed by recovery codes, and can remove
-                  their enrolled face reference anytime (even with all 6 angles enrolled) with
-                  real-time updates across every status card.
+                  Choose optional face verification or email codes for added security, keep backup
+                  recovery options handy, and manage active sessions or enrolled verification data
+                  directly from Account Settings.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>Face Removal Allowed</span>
+                <span>Optional 2FA</span>
                 <span aria-hidden="true">·</span>
-                <span>Live Card Sync</span>
+                <span>Self-Managed Data</span>
                 <span aria-hidden="true">·</span>
-                <span>Single Active Device</span>
+                <span>Session Control</span>
               </div>
             </motion.div>
 
@@ -980,9 +972,9 @@ export const InfoPage: React.FC = () => {
                 Common Platform Questions
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                How <span className="font-mono font-semibold">#chatrooms</span>, context-aware ads
-                (EAT time, Kenyan holidays, audiences &amp; events), event sponsors, department
-                guides, face verification, media gestures, and offline sync work across the hub.
+                Quick answers about <span className="font-mono font-semibold">#chatrooms</span>,
+                local partners, department guides, account protection, media viewing, and offline
+                use.
               </p>
             </div>
 

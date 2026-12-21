@@ -539,11 +539,12 @@ export function registerSponsorRoutes({
     try {
       const placementRaw = String(req.query.placement || 'banner').trim().toLowerCase();
       const placement: 'banner' | 'inline' = placementRaw === 'inline' ? 'inline' : 'banner';
-      const channelSlug = String(req.query.channel || '').trim().toLowerCase().slice(0, 64);
-      const excludeRaw = String(req.query.exclude || '').trim();
+      const channelSlug = sanitizeSlug(String(req.query.channel || ''));
+      const excludeRaw = String(req.query.exclude || '').trim().slice(0, 500);
       const excludeIds = new Set(
         excludeRaw
           .split(',')
+          .slice(0, 50)
           .map((s) => Number(s.trim()))
           .filter((n) => Number.isInteger(n) && n > 0),
       );
@@ -690,7 +691,7 @@ export function registerSponsorRoutes({
           await db
             .select()
             .from(sponsorAdCampaigns)
-            .where(eq(sponsorAdCampaigns.id, campaignId))
+            .where(and(eq(sponsorAdCampaigns.id, campaignId), eq(sponsorAdCampaigns.isActive, true)))
             .limit(1)
         )[0];
         if (!campaign) {
@@ -701,7 +702,7 @@ export function registerSponsorRoutes({
           await db
             .select()
             .from(sponsors)
-            .where(eq(sponsors.id, campaign.sponsorId))
+            .where(and(eq(sponsors.id, campaign.sponsorId), eq(sponsors.isActive, true)))
             .limit(1)
         )[0];
         if (!sponsor) {

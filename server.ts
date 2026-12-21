@@ -2771,7 +2771,7 @@ async function startServer() {
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    res.setHeader('Content-Security-Policy-Report-Only', "base-uri 'self'; object-src 'none'");
+    res.setHeader('Content-Security-Policy', "base-uri 'self'; object-src 'none'; form-action 'self'");
     if (
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/admin') ||
@@ -2861,10 +2861,11 @@ async function startServer() {
       '/api/auth/verify-department-account/face-2fa',
       '/api/auth/verify-department-account/email-2fa',
       '/api/auth/register-department',
-      '/api/auth/forgot-password',
-      '/api/auth/reset-password',
-      '/api/auth/recover-passcode',
-      '/api/auth/claim-admin',
+      '/api/auth/forgot-password/email',
+      '/api/auth/forgot-password/face',
+      '/api/auth/reset-password/email',
+      '/api/auth/reset-password/face',
+      '/api/auth/reset-password/recovery-code',
     ],
     authMutationLimiter,
   );
@@ -2920,7 +2921,7 @@ async function startServer() {
       contentType: filename.toLowerCase().endsWith('.ico') ? 'image/x-icon' : undefined,
       securityHeaders: {
         'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        'Content-Security-Policy': "default-src 'none'; sandbox",
       },
     });
     if (!served) {
@@ -4129,7 +4130,9 @@ async function startServer() {
           await deleteIdDocFiles(savedIdDocUrls);
           savedIdDocUrls = [];
         }
-        res.status(409).json({error: `An account with this ${duplicate} already exists.`});
+        res.status(409).json({
+          error: 'An account already exists with those details. Sign in or reset your password instead.',
+        });
         return;
       }
 
@@ -5318,7 +5321,9 @@ async function startServer() {
               await deleteIdDocFiles(savedOfficerIdDocUrls);
               savedOfficerIdDocUrls = [];
             }
-            res.status(409).json({error: `An account with this ${officerDuplicate} already exists.`});
+            res.status(409).json({
+              error: 'An account already exists with those details. Sign in or link your existing account instead.',
+            });
             return;
           }
 
@@ -6345,15 +6350,17 @@ async function startServer() {
         identifier?: string;
       };
       if (!(await isEmailConfigured())) {
-        res.status(503).json({error: 'SMTP email delivery is not configured on this server.'});
+        res.status(503).json({error: 'Email verification is currently unavailable.'});
         return;
       }
 
       let userRow: typeof users.$inferSelect | null = null;
+      let hasValidToken = false;
       const rawToken = (verificationToken || '').trim();
       if (rawToken) {
         const parsed = verifySignedEmailOtpChallengeToken(rawToken, 'signup_verify');
         if (parsed) {
+          hasValidToken = true;
           userRow = (await db.select().from(users).where(eq(users.id, parsed.uid)))[0] ?? null;
         }
       }
@@ -6361,19 +6368,36 @@ async function startServer() {
         userRow = await findUserByIdentifier(identifier.trim());
       }
 
+      const neutralResendResponse = {
+        ok: true,
+        message: 'If a pending unverified account matches those details, a new verification code has been sent.',
+      };
+
       if (!userRow || userRow.isBlocked) {
+        if (!hasValidToken) {
+          res.json(neutralResendResponse);
+          return;
+        }
         res.status(400).json({
           error: 'Could not locate an unverified pending account. Try registering or signing in again.',
         });
         return;
       }
       if (userRow.emailVerified) {
+        if (!hasValidToken) {
+          res.json(neutralResendResponse);
+          return;
+        }
         res.status(400).json({error: 'This email address is already verified. You can sign in now.'});
         return;
       }
 
       const waitSeconds = await getEmailOtpResendCooldownRemaining(userRow.id, 'signup_verify', 45);
       if (waitSeconds > 0) {
+        if (!hasValidToken) {
+          res.json(neutralResendResponse);
+          return;
+        }
         res.status(429).json({
           error: `Please wait ${waitSeconds}s before requesting another verification code.`,
           retryAfterSeconds: waitSeconds,
@@ -6406,6 +6430,11 @@ async function startServer() {
             'If you did not request a new verification code, you can safely ignore this email.',
         }),
       });
+
+      if (!hasValidToken) {
+        res.json(neutralResendResponse);
+        return;
+      }
 
       res.json({
         ok: true,
@@ -6548,7 +6577,7 @@ async function startServer() {
         return;
       }
       if (!(await isEmailConfigured())) {
-        res.status(503).json({error: 'SMTP email delivery is not configured on this server.'});
+        res.status(503).json({error: 'Email verification is currently unavailable.'});
         return;
       }
 
@@ -6629,7 +6658,7 @@ async function startServer() {
         return;
       }
       if (!await isEmailConfigured()) {
-        res.status(503).json({error: 'Email delivery is not configured on this server.'});
+        res.status(503).json({error: 'Email verification is currently unavailable.'});
         return;
       }
 
@@ -7316,7 +7345,7 @@ async function startServer() {
     try {
       if (!await isEmailConfigured()) {
         res.status(503).json({
-          error: 'Email delivery is not configured on this server. Use a recovery code instead.',
+          error: 'Email password reset is currently unavailable. Use a recovery code instead.',
         });
         return;
       }
@@ -7390,7 +7419,7 @@ async function startServer() {
     try {
       if (!await isEmailConfigured()) {
         res.status(503).json({
-          error: 'Email delivery is not configured on this server. Use a recovery code instead.',
+          error: 'Email password reset is currently unavailable. Use a recovery code instead.',
         });
         return;
       }
@@ -23060,23 +23089,6 @@ async function startServer() {
     },
   );
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof multer.MulterError) {
-      const msg =
-        err.code === 'LIMIT_FILE_SIZE'
-          ? 'Uploaded file exceeds the maximum allowed size.'
-          : err.code === 'LIMIT_FILE_COUNT'
-            ? 'Too many files uploaded at once.'
-            : err.code === 'LIMIT_UNEXPECTED_FILE'
-              ? 'Unexpected upload field.'
-              : 'File upload could not be accepted.';
-      res.status(400).json({error: msg});
-      return;
-    }
-    console.error('Unhandled request error:', err instanceof Error ? err.message : 'unknown');
-    res.status(400).json({error: 'Request could not be processed.'});
-  });
-
   const httpServer = http.createServer(app);
   attachWebSocketServer(httpServer);
 
@@ -23120,6 +23132,27 @@ async function startServer() {
     deleteOldLogoFile,
     recordComplianceAudit,
     validateCleanFields,
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof multer.MulterError) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Uploaded file exceeds the maximum allowed size.'
+          : err.code === 'LIMIT_FILE_COUNT'
+            ? 'Too many files uploaded at once.'
+            : err.code === 'LIMIT_UNEXPECTED_FILE'
+              ? 'Unexpected upload field.'
+              : 'File upload could not be accepted.';
+      res.status(400).json({error: msg});
+      return;
+    }
+    if (err instanceof SyntaxError && 'status' in err && (err as {status?: unknown}).status === 400) {
+      res.status(400).json({error: 'Invalid request payload.'});
+      return;
+    }
+    console.error('Unhandled request error:', err instanceof Error ? err.message : 'unknown');
+    res.status(500).json({error: 'Request could not be processed.'});
   });
 
   app.get('/sitemap.xml', async (req: Request, res: Response) => {
