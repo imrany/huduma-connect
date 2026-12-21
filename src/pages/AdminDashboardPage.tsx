@@ -49,7 +49,7 @@ const TAB_REDIRECTS: Record<string, string> = {
 
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const search = useSearch({from: '/admin'});
+  const search = useSearch({from: '/admin-shell/admin'});
   const toast = useToast();
   const {
     ready,

@@ -1,4 +1,4 @@
-import {Link, useNavigate, useRouterState} from '@tanstack/react-router';
+import {Link, Outlet, useNavigate, useRouterState} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Bell,
@@ -24,7 +24,16 @@ import {
   Users,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useAdminOverviewQuery} from '../lib/adminHelpers.ts';
 import {findAdminWorkplaceOrigin, useGoBack} from '../lib/navigationHistory.ts';
@@ -50,6 +59,61 @@ export interface AdminBreadcrumb {
   to?: string;
 }
 
+export interface AdminLayoutProps {
+  title: string;
+  description?: React.ReactNode;
+  breadcrumbs?: AdminBreadcrumb[];
+  actions?: React.ReactNode;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
+  updatedAt?: number;
+  isError?: boolean;
+  errorText?: string;
+  onRetry?: () => void;
+  managerReadOnlyNote?: string;
+  maxWidthClassName?: string;
+  children: React.ReactNode;
+}
+
+type AdminShellPageConfig = Omit<AdminLayoutProps, 'children'>;
+
+class AdminShellStore {
+  private config: AdminShellPageConfig | null = null;
+  private ownerId: symbol | null = null;
+  private listeners = new Set<() => void>();
+
+  setConfig(ownerId: symbol, next: AdminShellPageConfig) {
+    this.ownerId = ownerId;
+    this.config = next;
+    this.emit();
+  }
+
+  clearConfig(ownerId: symbol) {
+    if (this.ownerId === ownerId) {
+      this.ownerId = null;
+      this.config = null;
+      this.emit();
+    }
+  }
+
+  getSnapshot = () => this.config;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private emit() {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
+const AdminShellContext = createContext<AdminShellStore | null>(null);
+
 interface NavItem {
   to: string;
   label: string;
@@ -72,36 +136,364 @@ function roleLabel(role?: string): string {
   return 'Citizen';
 }
 
-export const AdminLayout: React.FC<{
-  title: string;
-  description?: React.ReactNode;
-  breadcrumbs?: AdminBreadcrumb[];
-  actions?: React.ReactNode;
-  onRefresh?: () => void;
-  isRefreshing?: boolean;
-  updatedAt?: number;
-  isError?: boolean;
-  errorText?: string;
-  onRetry?: () => void;
-  managerReadOnlyNote?: string;
-  maxWidthClassName?: string;
+interface AdminChromeFrameProps extends AdminShellPageConfig {
+  children: React.ReactNode;
+}
+
+interface AdminShellMainRegionProps {
+  store: AdminShellStore;
+  showAdminChrome: boolean;
+  ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
+  adminAttentionCount: number;
+  onOpenMobileNav: () => void;
+  isOnline: boolean;
+  centreName: string;
+  isSidebarListedPage: boolean;
+  isOverview: boolean;
+  workplaceOriginHref: string | null;
+  fallbackTitle: string;
+  userRole?: string;
+  userPermissions?: Parameters<typeof formatManagerRightsSummary>[1];
+  isAuthenticated: boolean;
+  children: React.ReactNode;
+}
+
+const AdminMainArea: React.FC<{
+  showAdminChrome: boolean;
+  ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
+  adminAttentionCount: number;
+  onOpenMobileNav: () => void;
+  isOnline: boolean;
+  centreName: string;
+  isSidebarListedPage: boolean;
+  isOverview: boolean;
+  workplaceOriginHref: string | null;
+  userRole?: string;
+  userPermissions?: Parameters<typeof formatManagerRightsSummary>[1];
+  isAuthenticated: boolean;
+  config: AdminShellPageConfig;
   children: React.ReactNode;
 }> = ({
-  title,
-  description,
-  breadcrumbs,
-  actions,
-  onRefresh,
-  isRefreshing = false,
-  updatedAt = 0,
-  isError = false,
-  errorText = 'Could not load the latest admin data.',
-  onRetry,
-  managerReadOnlyNote,
-  maxWidthClassName = 'max-w-6xl',
+  showAdminChrome,
+  ActiveIcon,
+  adminAttentionCount,
+  onOpenMobileNav,
+  isOnline,
+  centreName,
+  isSidebarListedPage,
+  isOverview,
+  workplaceOriginHref,
+  userRole,
+  userPermissions,
+  isAuthenticated,
+  config,
   children,
 }) => {
-  const {user, isOnline, wsConnected} = useHuduma();
+  const navigate = useNavigate();
+  const {
+    title,
+    description,
+    breadcrumbs,
+    actions,
+    onRefresh,
+    isRefreshing = false,
+    updatedAt = 0,
+    isError = false,
+    errorText = 'Could not load the latest admin data.',
+    onRetry,
+    managerReadOnlyNote,
+    maxWidthClassName = 'max-w-6xl',
+  } = config;
+
+  const fallbackBreadcrumb = useMemo(() => {
+    if (!breadcrumbs?.length) return null;
+    for (let i = breadcrumbs.length - 1; i >= 0; i -= 1) {
+      if (breadcrumbs[i].to) return breadcrumbs[i];
+    }
+    return null;
+  }, [breadcrumbs]);
+
+  const backNav = useGoBack(
+    fallbackBreadcrumb?.to || '/admin',
+    fallbackBreadcrumb?.label || 'Admin Overview',
+    {
+      isAuthenticated,
+      centreName,
+      overrideHref: isSidebarListedPage && !isOverview ? workplaceOriginHref : null,
+    },
+  );
+
+  return (
+    <>
+      {showAdminChrome && (
+        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-neutral-200 bg-white/90 px-2.5 shadow-[0_1px_0_rgb(0_0_0/0.02)] backdrop-blur-md sm:gap-3 sm:px-3 dark:border-neutral-800 dark:bg-neutral-950/90">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={onOpenMobileNav}
+              aria-label={
+                adminAttentionCount > 0
+                  ? `Open admin navigation (${adminAttentionCount} updates need attention)`
+                  : 'Open admin navigation'
+              }
+              className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+            >
+              <Menu className="h-5 w-5" />
+              {adminAttentionCount > 0 && (
+                <span
+                  aria-hidden
+                  className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-600 ring-2 ring-white dark:ring-neutral-950"
+                />
+              )}
+            </button>
+
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex shrink-0 items-center text-neutral-500 dark:text-neutral-400">
+                <ActiveIcon className="h-4.5 w-4.5" aria-hidden />
+              </span>
+              <span className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+                {title}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {updatedAt > 0 && (
+              <span className="hidden text-xs tabular-nums text-neutral-500 xl:inline dark:text-neutral-400">
+                Updated{' '}
+                {new Date(updatedAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            )}
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isRefreshing || !isOnline}
+                aria-label="Refresh admin data"
+                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+              >
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden md:inline">Refresh</span>
+              </button>
+            )}
+            {actions}
+            <Link
+              to="/channels/$channelId"
+              params={{channelId: 'general'}}
+              aria-label="Return to workspace"
+              className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+            >
+              <MessageSquare className="h-4 w-4" aria-hidden />
+              <span className="hidden lg:inline">Workspace</span>
+            </Link>
+
+            {/* Workplace-style mobile overflow actions menu (< sm) */}
+            <div className="sm:hidden">
+              <DropdownMenu
+                align="right"
+                label="Admin console actions"
+                menuClassName="w-56"
+                trigger={({open, toggle}) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    aria-label="More console actions"
+                    className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
+                      open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
+                    } ${ADMIN_FOCUS_RING}`}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                    <ChevronDown
+                      aria-hidden
+                      className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                )}
+              >
+                {({close}) => (
+                  <>
+                    <DropdownMenuLabel>{centreName}</DropdownMenuLabel>
+                    {onRefresh && (
+                      <DropdownMenuItem
+                        icon={
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                          />
+                        }
+                        disabled={isRefreshing || !isOnline}
+                        onClick={() => {
+                          close();
+                          onRefresh();
+                        }}
+                      >
+                        {isRefreshing ? 'Refreshing…' : 'Refresh data'}
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      icon={<MessageSquare className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+                      }}
+                    >
+                      Workplace chat
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<CalendarDays className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/events'});
+                      }}
+                    >
+                      Centre events
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<Building2 className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/centre'});
+                      }}
+                    >
+                      Huduma Centre directory
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Settings className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/settings'});
+                      }}
+                    >
+                      Account settings
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenu>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Main page content */}
+      <main
+        className={`mx-auto w-full ${maxWidthClassName} flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10`}
+      >
+        {!showAdminChrome && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={backNav.goBack}
+              className={`inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-50 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{backNav.label}</span>
+            </button>
+            {(onRefresh || actions) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    disabled={isRefreshing || !isOnline}
+                    aria-label="Refresh admin data"
+                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                )}
+                {actions}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div>
+          <h1
+            className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white"
+            style={{textWrap: 'balance'}}
+          >
+            {title}
+          </h1>
+          {description && (
+            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
+          )}
+        </div>
+
+        {userRole === 'manager' && (
+          <div className="flex items-start gap-2.5 rounded-lg bg-neutral-100/80 px-4 py-3 text-xs text-neutral-700 dark:bg-neutral-900/70 dark:text-neutral-300">
+            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+            <p>
+              <span className="font-semibold text-black dark:text-white">
+                Centre manager ({formatManagerRightsSummary(userRole, userPermissions)}).
+              </span>{' '}
+              {managerReadOnlyNote ||
+                'Your enabled rights are active across the workspace and admin tools. Additional rights or manager assignments require an administrator.'}
+            </p>
+          </div>
+        )}
+
+        {isError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50/80 px-4 py-3 text-xs font-medium text-red-800 dark:bg-red-950/35 dark:text-red-300"
+          >
+            <span>{errorText}</span>
+            {onRetry && (
+              <button type="button" onClick={onRetry} className={ADMIN_ROW_DANGER}>
+                Try again
+              </button>
+            )}
+          </div>
+        )}
+
+        {children}
+      </main>
+    </>
+  );
+};
+
+const AdminShellMainRegion: React.FC<AdminShellMainRegionProps> = ({
+  store,
+  fallbackTitle,
+  children,
+  ...chromeProps
+}) => {
+  const pageConfig = useSyncExternalStore(store.subscribe, store.getSnapshot);
+
+  if (!pageConfig) {
+    return (
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+        {children}
+      </main>
+    );
+  }
+
+  return (
+    <AdminMainArea
+      {...chromeProps}
+      config={{
+        ...pageConfig,
+        title: pageConfig.title || fallbackTitle,
+      }}
+    >
+      {children}
+    </AdminMainArea>
+  );
+};
+
+const AdminChromeScaffold: React.FC<{
+  mode: 'shell' | 'standalone';
+  standaloneConfig?: AdminShellPageConfig;
+  store?: AdminShellStore;
+  children: React.ReactNode;
+}> = ({mode, standaloneConfig, store, children}) => {
+  const {user, isAuthLoading, isOnline, wsConnected} = useHuduma();
   const navigate = useNavigate();
   const pathname = useRouterState({select: (s) => s.location.pathname});
   const currentHref = useRouterState({select: (s) => s.location.href});
@@ -118,6 +510,12 @@ export const AdminLayout: React.FC<{
     setMobileNavOpen(false);
     setAdminMenu(null);
   }, [pathname]);
+
+  useLayoutEffect(() => {
+    if (mode === 'shell' && typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({top: 0, behavior: 'auto'});
+    }
+  }, [mode, pathname]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -309,7 +707,10 @@ export const AdminLayout: React.FC<{
     () => (isOverview ? null : findAdminWorkplaceOrigin(currentHref)),
     [isOverview, currentHref],
   );
-  const showAdminChrome = isSidebarListedPage && (isOverview || !workplaceOriginHref);
+  const showAdminChrome =
+    (mode === 'standalone' || (!isAuthLoading && hasMonitorAccess)) &&
+    isSidebarListedPage &&
+    (isOverview || !workplaceOriginHref);
 
   const mainSwipe = useHorizontalSwipe({
     enabled: showAdminChrome && !mobileNavOpen && !adminMenu,
@@ -350,24 +751,6 @@ export const AdminLayout: React.FC<{
 
   const ActiveIcon = isOverview ? LayoutDashboard : activeMatch.item?.icon || LayoutDashboard;
   const centreName = data?.branding?.centerName || 'Huduma Centre';
-
-  const fallbackBreadcrumb = useMemo(() => {
-    if (!breadcrumbs?.length) return null;
-    for (let i = breadcrumbs.length - 1; i >= 0; i -= 1) {
-      if (breadcrumbs[i].to) return breadcrumbs[i];
-    }
-    return null;
-  }, [breadcrumbs]);
-
-  const backNav = useGoBack(
-    fallbackBreadcrumb?.to || '/admin',
-    fallbackBreadcrumb?.label || 'Admin Overview',
-    {
-      isAuthenticated: Boolean(user),
-      centreName,
-      overrideHref: isSidebarListedPage && !isOverview ? workplaceOriginHref : null,
-    },
-  );
 
   const toggleSection = (id: string) => {
     setCollapsedSections((prev) => ({...prev, [id]: !prev[id]}));
@@ -711,236 +1094,44 @@ export const AdminLayout: React.FC<{
 
         {/* Main column (swipe right from content to open mobile nav) */}
         <div {...mainSwipe.handlers} className="flex min-w-0 flex-1 flex-col">
-          {/* Workplace-matching h-12 Channel/Console Header (shown only when admin chrome is active) */}
-          {showAdminChrome && (
-            <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-neutral-200 bg-white/90 px-2.5 shadow-[0_1px_0_rgb(0_0_0/0.02)] backdrop-blur-md sm:gap-3 sm:px-3 dark:border-neutral-800 dark:bg-neutral-950/90">
-            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label={
-                  adminAttentionCount > 0
-                    ? `Open admin navigation (${adminAttentionCount} updates need attention)`
-                    : 'Open admin navigation'
-                }
-                className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-              >
-                <Menu className="h-5 w-5" />
-                {adminAttentionCount > 0 && (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-600 ring-2 ring-white dark:ring-neutral-950"
-                  />
-                )}
-              </button>
-
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="flex shrink-0 items-center text-neutral-500 dark:text-neutral-400">
-                  <ActiveIcon className="h-4.5 w-4.5" aria-hidden />
-                </span>
-                <span className="truncate font-display text-[15px] font-bold text-black dark:text-white">
-                  {title}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-              {updatedAt > 0 && (
-                <span className="hidden text-xs tabular-nums text-neutral-500 xl:inline dark:text-neutral-400">
-                  Updated{' '}
-                  {new Date(updatedAt).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              )}
-              {onRefresh && (
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  disabled={isRefreshing || !isOnline}
-                  aria-label="Refresh admin data"
-                  className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-                >
-                  <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-                  <span className="hidden md:inline">Refresh</span>
-                </button>
-              )}
-              {actions}
-              <Link
-                to="/channels/$channelId"
-                params={{channelId: 'general'}}
-                aria-label="Return to workspace"
-                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-              >
-                <MessageSquare className="h-4 w-4" aria-hidden />
-                <span className="hidden lg:inline">Workspace</span>
-              </Link>
-
-              {/* Workplace-style mobile overflow actions menu (< sm) */}
-              <div className="sm:hidden">
-                <DropdownMenu
-                  align="right"
-                  label="Admin console actions"
-                  menuClassName="w-56"
-                  trigger={({open, toggle}) => (
-                    <button
-                      type="button"
-                      onClick={toggle}
-                      aria-expanded={open}
-                      aria-haspopup="menu"
-                      aria-label="More console actions"
-                      className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
-                        open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
-                      } ${ADMIN_FOCUS_RING}`}
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                      <ChevronDown
-                        aria-hidden
-                        className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-                  )}
-                >
-                  {({close}) => (
-                    <>
-                      <DropdownMenuLabel>{centreName}</DropdownMenuLabel>
-                      {onRefresh && (
-                        <DropdownMenuItem
-                          icon={
-                            <RefreshCw
-                              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
-                            />
-                          }
-                          disabled={isRefreshing || !isOnline}
-                          onClick={() => {
-                            close();
-                            onRefresh();
-                          }}
-                        >
-                          {isRefreshing ? 'Refreshing…' : 'Refresh data'}
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        icon={<MessageSquare className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-                        }}
-                      >
-                        Workplace chat
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        icon={<CalendarDays className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/events'});
-                        }}
-                      >
-                        Centre events
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        icon={<Building2 className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/centre'});
-                        }}
-                      >
-                        Huduma Centre directory
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        icon={<Settings className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/settings'});
-                        }}
-                      >
-                        Account settings
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenu>
-              </div>
-            </div>
-            </header>
+          {mode === 'shell' && store ? (
+            <AdminShellMainRegion
+              store={store}
+              showAdminChrome={showAdminChrome}
+              ActiveIcon={ActiveIcon}
+              adminAttentionCount={adminAttentionCount}
+              onOpenMobileNav={() => setMobileNavOpen(true)}
+              isOnline={isOnline}
+              centreName={centreName}
+              isSidebarListedPage={isSidebarListedPage}
+              isOverview={isOverview}
+              workplaceOriginHref={workplaceOriginHref}
+              fallbackTitle={activeMatch.item?.label || 'Admin console'}
+              userRole={user?.role}
+              userPermissions={user?.permissions}
+              isAuthenticated={Boolean(user)}
+            >
+              {children}
+            </AdminShellMainRegion>
+          ) : (
+            <AdminMainArea
+              showAdminChrome={showAdminChrome}
+              ActiveIcon={ActiveIcon}
+              adminAttentionCount={adminAttentionCount}
+              onOpenMobileNav={() => setMobileNavOpen(true)}
+              isOnline={isOnline}
+              centreName={centreName}
+              isSidebarListedPage={isSidebarListedPage}
+              isOverview={isOverview}
+              workplaceOriginHref={workplaceOriginHref}
+              userRole={user?.role}
+              userPermissions={user?.permissions}
+              isAuthenticated={Boolean(user)}
+              config={standaloneConfig || {title: 'Admin console'}}
+            >
+              {children}
+            </AdminMainArea>
           )}
-
-          {/* Main page content */}
-          <main
-            className={`mx-auto w-full ${maxWidthClassName} flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10`}
-          >
-            {!showAdminChrome && (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={backNav.goBack}
-                  className={`inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-50 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="truncate">{backNav.label}</span>
-                </button>
-                {(onRefresh || actions) && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {onRefresh && (
-                      <button
-                        type="button"
-                        onClick={onRefresh}
-                        disabled={isRefreshing || !isOnline}
-                        aria-label="Refresh admin data"
-                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-                        <span>Refresh</span>
-                      </button>
-                    )}
-                    {actions}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div>
-              <h1
-                className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white"
-                style={{textWrap: 'balance'}}
-              >
-                {title}
-              </h1>
-              {description && (
-                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
-              )}
-            </div>
-
-            {user?.role === 'manager' && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-neutral-100/80 px-4 py-3 text-xs text-neutral-700 dark:bg-neutral-900/70 dark:text-neutral-300">
-                <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
-                <p>
-                  <span className="font-semibold text-black dark:text-white">
-                    Centre manager ({formatManagerRightsSummary(user.role, user.permissions)}).
-                  </span>{' '}
-                  {managerReadOnlyNote ||
-                    'Your enabled rights are active across the workspace and admin tools. Additional rights or manager assignments require an administrator.'}
-                </p>
-              </div>
-            )}
-
-            {isError && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50/80 px-4 py-3 text-xs font-medium text-red-800 dark:bg-red-950/35 dark:text-red-300"
-              >
-                <span>{errorText}</span>
-                {onRetry && (
-                  <button type="button" onClick={onRetry} className={ADMIN_ROW_DANGER}>
-                    Try again
-                  </button>
-                )}
-              </div>
-            )}
-
-            {children}
-          </main>
         </div>
       </div>
 
@@ -955,5 +1146,53 @@ export const AdminLayout: React.FC<{
         />
       )}
     </div>
+  );
+};
+
+/**
+ * Persistent parent route shell for `/admin/*` pages so moving between admin
+ * sections never unmounts the sidebar, top bar, or layout chrome.
+ */
+export const AdminShell: React.FC = () => {
+  const storeRef = useRef<AdminShellStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = new AdminShellStore();
+  }
+
+  return (
+    <AdminShellContext.Provider value={storeRef.current}>
+      <AdminChromeScaffold mode="shell" store={storeRef.current}>
+        <Outlet />
+      </AdminChromeScaffold>
+    </AdminShellContext.Provider>
+  );
+};
+
+export const AdminLayout: React.FC<AdminChromeFrameProps> = ({children, ...config}) => {
+  const shellStore = useContext(AdminShellContext);
+  const ownerIdRef = useRef<symbol>(Symbol('admin-layout-owner'));
+
+  useLayoutEffect(() => {
+    if (!shellStore) return;
+    const ownerId = ownerIdRef.current;
+    shellStore.setConfig(ownerId, config);
+  });
+
+  useLayoutEffect(() => {
+    if (!shellStore) return;
+    const ownerId = ownerIdRef.current;
+    return () => {
+      shellStore.clearConfig(ownerId);
+    };
+  }, [shellStore]);
+
+  if (shellStore) {
+    return <>{children}</>;
+  }
+
+  return (
+    <AdminChromeScaffold mode="standalone" standaloneConfig={config}>
+      {children}
+    </AdminChromeScaffold>
   );
 };

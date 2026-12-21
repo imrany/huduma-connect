@@ -35,7 +35,7 @@ const CUSTOM_ROOM_STARTER_RULES = [
 
 export const AdminChatroomCreatePage: React.FC = () => {
   const navigate = useNavigate();
-  const search = useSearch({from: '/admin/chatrooms/new'});
+  const search = useSearch({from: '/admin-shell/admin/chatrooms/new'});
   const {user, ready, isOnline} = useAdminGuard('canManageChatrooms');
   const {data} = useAdminOverviewQuery(ready);
   const refreshAll = useAdminRefresh();

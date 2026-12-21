@@ -13,6 +13,7 @@ import {motion, MotionConfig} from 'motion/react';
 import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
+import {AdminShell} from './components/AdminLayout.tsx';
 import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
@@ -156,7 +157,9 @@ function AnimatedRootShell() {
       ? '/channels'
       : pathname === '/dm' || pathname.startsWith('/dm/')
         ? '/dm'
-        : pathname;
+        : pathname === '/admin' || pathname.startsWith('/admin/')
+          ? '/admin'
+          : pathname;
 
   return (
     <>
@@ -168,7 +171,7 @@ function AnimatedRootShell() {
       )}
       {hasMountedRef.current && (
         <motion.div
-          key={`route-bar-${pathname}`}
+          key={`route-bar-${topRouteKey}`}
           initial={{scaleX: 0, opacity: 0.9}}
           animate={{scaleX: 1, opacity: 0}}
           transition={{duration: 0.32, ease: [0.16, 1, 0.3, 1]}}
@@ -416,8 +419,14 @@ const departmentsDirectoryRoute = createRoute({
   component: DepartmentsDirectoryPage,
 });
 
-const adminRoute = createRoute({
+const adminShellRoute = createRoute({
   getParentRoute: () => rootRoute,
+  id: 'admin-shell',
+  component: AdminShell,
+});
+
+const adminRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
   path: '/admin',
   validateSearch: (
     search: Record<string, unknown>,
@@ -448,91 +457,91 @@ const adminRoute = createRoute({
 });
 
 const adminMessagesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/messages',
   component: AdminMessagesPage,
 });
 
 const adminDepartmentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/departments',
   component: AdminDepartmentsPage,
 });
 
 const adminDepartmentCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/departments/new',
   component: AdminDepartmentCreatePage,
 });
 
 const adminBroadcastsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/broadcasts',
   component: AdminBroadcastsPage,
 });
 
 const adminBroadcastCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/broadcasts/new',
   component: AdminBroadcastCreatePage,
 });
 
 const adminPostersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/posters',
   component: AdminPostersPage,
 });
 
 const adminUsersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/users',
   component: AdminUsersPage,
 });
 
 const adminUserCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/users/new',
   component: AdminUserCreatePage,
 });
 
 const adminVerificationsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/verifications',
   component: AdminVerificationsPage,
 });
 
 const adminAuditLogRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/audit-log',
   component: AdminAuditLogPage,
 });
 
 const adminSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/settings',
   component: AdminSettingsCentrePage,
 });
 
 const adminSettingsDeliveryRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/settings/delivery',
   component: AdminSettingsDeliveryPage,
 });
 
 const adminSettingsPrivacyRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/settings/privacy',
   component: AdminSettingsPrivacyPage,
 });
 
 const adminChatroomsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/chatrooms',
   component: AdminChatroomsPage,
 });
 
 const adminChatroomCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/chatrooms/new',
   validateSearch: (
     search: Record<string, unknown>,
@@ -547,7 +556,7 @@ const adminChatroomCreateRoute = createRoute({
 });
 
 const adminEventsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/events',
   validateSearch: (search: Record<string, unknown>): {edit?: number} => {
     const parsed =
@@ -562,31 +571,31 @@ const adminEventsRoute = createRoute({
 });
 
 const adminEventCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/events/new',
   component: AdminEventCreatePage,
 });
 
 const adminEventRsvpsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/events/$eventId/rsvps',
   component: AdminEventRsvpsPage,
 });
 
 const adminUserEditRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/users/$userId/edit',
   component: AdminUserEditPage,
 });
 
 const adminSponsorsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/sponsors',
   component: AdminSponsorsPage,
 });
 
 const adminSponsorCreateRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => adminShellRoute,
   path: '/admin/sponsors/new',
   component: AdminSponsorCreatePage,
 });
@@ -692,29 +701,31 @@ const routeTree = rootRoute.addChildren([
   dmConversationRoute,
   channelRulesRoute,
   chatroomMembersRoute,
-  adminRoute,
-  adminMessagesRoute,
-  adminDepartmentsRoute,
-  adminDepartmentCreateRoute,
-  adminChatroomsRoute,
-  adminChatroomCreateRoute,
-  adminEventsRoute,
-  adminEventCreateRoute,
-  adminEventRsvpsRoute,
-  adminBroadcastsRoute,
-  adminBroadcastCreateRoute,
-  adminPostersRoute,
-  adminSponsorsRoute,
-  adminSponsorCreateRoute,
+  adminShellRoute.addChildren([
+    adminRoute,
+    adminMessagesRoute,
+    adminDepartmentsRoute,
+    adminDepartmentCreateRoute,
+    adminChatroomsRoute,
+    adminChatroomCreateRoute,
+    adminEventsRoute,
+    adminEventCreateRoute,
+    adminEventRsvpsRoute,
+    adminBroadcastsRoute,
+    adminBroadcastCreateRoute,
+    adminPostersRoute,
+    adminSponsorsRoute,
+    adminSponsorCreateRoute,
+    adminUsersRoute,
+    adminUserCreateRoute,
+    adminUserEditRoute,
+    adminVerificationsRoute,
+    adminAuditLogRoute,
+    adminSettingsRoute,
+    adminSettingsDeliveryRoute,
+    adminSettingsPrivacyRoute,
+  ]),
   adminInfoRoute,
-  adminUsersRoute,
-  adminUserCreateRoute,
-  adminUserEditRoute,
-  adminVerificationsRoute,
-  adminAuditLogRoute,
-  adminSettingsRoute,
-  adminSettingsDeliveryRoute,
-  adminSettingsPrivacyRoute,
   settingsRoute,
   nationalIdVerificationRoute,
   deleteAccountRoute,

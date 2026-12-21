@@ -69,7 +69,7 @@ import {hasAdminRight} from '../lib/permissions.ts';
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
-  const search = useSearch({from: '/admin/events'});
+  const search = useSearch({from: '/admin-shell/admin/events'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
