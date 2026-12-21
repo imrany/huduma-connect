@@ -2361,11 +2361,19 @@ export const SettingsPage: React.FC = () => {
                           Remove
                         </Button>
                       )}
-                      {hasAllFaceAngles && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>Locked</span>
-                        </span>
+                      {user.hasFaceReference && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={faceBusy || !isOnline}
+                          onClick={() => {
+                            setRemoveFacePassword('');
+                            setShowRemoveFaceConfirm(true);
+                          }}
+                        >
+                          Remove
+                        </Button>
                       )}
                     </div>
                   </div>

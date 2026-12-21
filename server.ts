@@ -7904,17 +7904,7 @@ async function startServer() {
       return;
     }
 
-    const angleSummary = await loadUserFaceAngleSummary(
-      user.id,
-      Boolean(existing.faceReferenceUrl),
-    );
-    if (angleSummary.allAnglesEnrolled) {
-      res.status(403).json({
-        error:
-          'All 6 face angles are already set up. Your face verification is locked and cannot be changed or removed.',
-      });
-      return;
-    }
+
 
     await cleanupUserFaceFiles(user.id, existing.faceReferenceUrl);
     await db.delete(userFaceReferences).where(eq(userFaceReferences.userId, user.id));
