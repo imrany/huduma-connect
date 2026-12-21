@@ -856,17 +856,19 @@ export const LoginPage: React.FC = () => {
       setSetupDbUrl('');
       setSetupDbProbe(null);
       await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      fireCelebrationConfetti();
       if (res.hasExistingAdmin) {
         clearSavedInputs();
-        const msg = `Connected to existing Huduma PostgreSQL database "${res.target.database}". Sign in with your existing administrator or staff account.`;
+        const msg = `Connected successfully to existing Huduma PostgreSQL database "${res.target.database}"! Sign in with your existing administrator or staff account.`;
         setNotice(msg);
         toast.success(msg);
         return;
       }
       const msg = res.createdDatabase
-        ? `Created PostgreSQL database "${res.target.database}" and applied ${res.migrationsTotal} migrations.`
-        : `Connected PostgreSQL database "${res.target.database}" (${res.migrationsTotal} migrations ready).`;
+        ? `Created PostgreSQL database "${res.target.database}" and successfully applied ${res.migrationsTotal} migrations!`
+        : `Connected PostgreSQL database "${res.target.database}" successfully (${res.migrationsTotal} migrations ready).`;
       toast.success(msg);
+      setNotice(msg);
       goToStep(2);
     } catch (err) {
       fail(err instanceof Error ? err.message : 'Failed to connect PostgreSQL database.');
