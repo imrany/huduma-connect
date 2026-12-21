@@ -248,6 +248,35 @@ export const LoginPage: React.FC = () => {
   const [setupDbBusy, setSetupDbBusy] = useState<'test' | 'connect' | 'sqlite' | null>(null);
   const [setupDbProbe, setSetupDbProbe] = useState<PostgresProbeResult | null>(null);
   const [setupDbSyncedFromBootstrap, setSetupDbSyncedFromBootstrap] = useState(false);
+  const [showSetupEnvPaste, setShowSetupEnvPaste] = useState(false);
+  const [setupEnvPasteText, setSetupEnvPasteText] = useState('');
+
+  const handleParseSetupEnvPaste = () => {
+    if (!setupEnvPasteText.trim()) return;
+    const lines = setupEnvPasteText.split(/\r?\n/);
+    let foundUrl = '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key === 'DATABASE_URL' || key === 'POSTGRES_URL') {
+        foundUrl = val;
+      }
+    }
+    if (foundUrl) {
+      setSetupDbChoice('postgres');
+      setSetupDbUrl(foundUrl);
+      toast.success('Extracted DATABASE_URL from pasted environment variables.');
+    } else {
+      toast.warning('No DATABASE_URL found in pasted environment variables.');
+    }
+  };
 
   // Account fields
   const [fullName, setFullName] = usePersistedInput('', {storageKey: 'login-fullName'});
@@ -2131,6 +2160,40 @@ export const LoginPage: React.FC = () => {
                             />
                           )}
                         </Field>
+
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setShowSetupEnvPaste((v) => !v)}
+                            className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                          >
+                            {showSetupEnvPaste ? 'Hide .env / variable paste' : 'Paste .env / project environment variables'}
+                          </button>
+                        </div>
+
+                        {showSetupEnvPaste && (
+                          <div className="space-y-2 rounded-lg border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
+                            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                              Paste your <code className="font-mono">.env</code> configuration block or environment variables below to automatically extract <code className="font-mono">DATABASE_URL</code>.
+                            </p>
+                            <textarea
+                              rows={4}
+                              value={setupEnvPasteText}
+                              onChange={(e) => setSetupEnvPasteText(e.target.value)}
+                              placeholder="DATABASE_URL=postgresql://user:pass@host:5432/db&#10;STORAGE_DRIVER=s3&#10;..."
+                              className="w-full rounded-md border border-neutral-300 bg-neutral-50 p-2.5 font-mono text-xs text-neutral-900 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={handleParseSetupEnvPaste}
+                                className={outlineBtn}
+                              >
+                                Extract &amp; apply DATABASE_URL
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="grid gap-4 sm:grid-cols-2">
                           <Field label="TLS / SSL mode">

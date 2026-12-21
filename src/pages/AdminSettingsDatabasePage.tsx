@@ -88,6 +88,35 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     useState<FullPostgresMigrationReport | null>(null);
   const [showAllTables, setShowAllTables] = useState(false);
   const [showMigrationEntries, setShowMigrationEntries] = useState(false);
+  const [showAdminEnvPaste, setShowAdminEnvPaste] = useState(false);
+  const [adminEnvPasteText, setAdminEnvPasteText] = useState('');
+
+  const handleParseAdminEnvPaste = () => {
+    if (!adminEnvPasteText.trim()) return;
+    const lines = adminEnvPasteText.split(/\r?\n/);
+    let foundUrl = '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key === 'DATABASE_URL' || key === 'POSTGRES_URL') {
+        foundUrl = val;
+      }
+    }
+    if (foundUrl) {
+      setDatabaseUrl(foundUrl);
+      setShowUrl(true);
+      toast.success('Extracted DATABASE_URL from pasted environment variables.');
+    } else {
+      toast.warning('No DATABASE_URL found in pasted environment variables.');
+    }
+  };
 
   const status = dbStatusQuery.data;
 
@@ -506,6 +535,41 @@ export const AdminSettingsDatabasePage: React.FC = () => {
                     </button>
                   </div>
                 </AdminField>
+
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminEnvPaste((v) => !v)}
+                    className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    {showAdminEnvPaste ? 'Hide .env / variable paste' : 'Paste .env / project environment variables'}
+                  </button>
+                </div>
+
+                {showAdminEnvPaste && (
+                  <div className="space-y-2 rounded-lg border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      Paste your <code className="font-mono">.env</code> configuration block or environment variables below to automatically extract <code className="font-mono">DATABASE_URL</code>.
+                    </p>
+                    <textarea
+                      rows={4}
+                      value={adminEnvPasteText}
+                      onChange={(e) => setAdminEnvPasteText(e.target.value)}
+                      placeholder="DATABASE_URL=postgresql://user:pass@host:5432/db&#10;STORAGE_DRIVER=s3&#10;..."
+                      className="w-full rounded-md border border-neutral-300 bg-neutral-50 p-2.5 font-mono text-xs text-neutral-900 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                    />
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleParseAdminEnvPaste}
+                      >
+                        Extract &amp; apply DATABASE_URL
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <AdminField label="TLS / SSL mode">
