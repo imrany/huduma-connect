@@ -32,6 +32,23 @@ export interface BrowserHumanInstance {
 
 let browserHumanPromise: Promise<BrowserHumanInstance> | null = null;
 
+function resolveAbsoluteFaceModelsBase(): string {
+  const resolved = resolveApiUrl('/api/face-models/');
+  if (/^https?:\/\//i.test(resolved)) {
+    return resolved.endsWith('/') ? resolved : `${resolved}/`;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const normalized = resolved.startsWith('/') ? resolved : `/${resolved}`;
+    const full = `${window.location.origin}${normalized}`;
+    return full.endsWith('/') ? full : `${full}/`;
+  }
+  return resolved.endsWith('/') ? resolved : `${resolved}/`;
+}
+
+export function invalidateBrowserFaceGuideDetector(): void {
+  browserHumanPromise = null;
+}
+
 export async function getBrowserFaceGuideDetector(): Promise<BrowserHumanInstance> {
   if (browserHumanPromise) return browserHumanPromise;
 
@@ -45,53 +62,56 @@ export async function getBrowserFaceGuideDetector(): Promise<BrowserHumanInstanc
       mod.Human ||
       (mod as unknown as new (cfg: Record<string, unknown>) => BrowserHumanInstance);
 
+    const modelsBase = resolveAbsoluteFaceModelsBase();
     const backends: Array<'webgl' | 'wasm' | 'cpu'> = ['webgl', 'wasm', 'cpu'];
     let lastErr: unknown = null;
 
     for (const backend of backends) {
-      try {
-        const instance = new HumanCtor({
-          backend,
-          wasmPath: resolveApiUrl('/api/face-models/'),
-          modelBasePath: resolveApiUrl('/api/face-models/'),
-          cacheModels: true,
-          validateModels: false,
-          warmup: 'none',
-          cacheSensitivity: 0,
-          async: true,
-          debug: false,
-          filter: {enabled: false},
-          face: {
-            enabled: true,
-            detector: {
+      for (const cacheModels of [true, false]) {
+        try {
+          const instance = new HumanCtor({
+            backend,
+            wasmPath: modelsBase,
+            modelBasePath: modelsBase,
+            cacheModels,
+            validateModels: false,
+            warmup: 'none',
+            cacheSensitivity: 0,
+            async: true,
+            debug: false,
+            filter: {enabled: false},
+            face: {
               enabled: true,
-              rotation: true,
-              maxDetected: 4,
-              minConfidence: 0.3,
-              iouThreshold: 0.2,
-              scale: 1.4,
-              return: false,
+              detector: {
+                enabled: true,
+                rotation: true,
+                maxDetected: 4,
+                minConfidence: 0.3,
+                iouThreshold: 0.2,
+                scale: 1.4,
+                return: false,
+              },
+              mesh: {enabled: true, keepInvalid: false},
+              description: {enabled: false},
+              antispoof: {enabled: false},
+              liveness: {enabled: false},
+              emotion: {enabled: false},
+              iris: {enabled: false},
+              attention: {enabled: false},
+              gear: {enabled: false},
             },
-            mesh: {enabled: true, keepInvalid: false},
-            description: {enabled: false},
-            antispoof: {enabled: false},
-            liveness: {enabled: false},
-            emotion: {enabled: false},
-            iris: {enabled: false},
-            attention: {enabled: false},
-            gear: {enabled: false},
-          },
-          body: {enabled: false},
-          hand: {enabled: false},
-          object: {enabled: false},
-          gesture: {enabled: false},
-          segmentation: {enabled: false},
-        });
-        await instance.init();
-        await instance.load();
-        return instance;
-      } catch (err) {
-        lastErr = err;
+            body: {enabled: false},
+            hand: {enabled: false},
+            object: {enabled: false},
+            gesture: {enabled: false},
+            segmentation: {enabled: false},
+          });
+          await instance.init();
+          await instance.load();
+          return instance;
+        } catch (err) {
+          lastErr = err;
+        }
       }
     }
 

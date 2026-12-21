@@ -2603,7 +2603,21 @@ async function startServer() {
     }
     next();
   });
-  app.use(express.json({limit: '4mb'}));
+  const defaultJsonParser = express.json({limit: '4mb'});
+  const biometricJsonParser = express.json({limit: '16mb'});
+  const BIOMETRIC_JSON_PATHS = new Set([
+    '/api/auth/face-reference',
+    '/api/auth/register',
+    '/api/auth/register-department',
+    '/api/auth/national-id/verify',
+  ]);
+  app.use((req, res, next) => {
+    if (BIOMETRIC_JSON_PATHS.has(req.path)) {
+      biometricJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   const getRateLimitKey = (req: Request): string => {
     const authReq = req as AuthenticatedRequest;

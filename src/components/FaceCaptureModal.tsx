@@ -27,6 +27,7 @@ import {
   CAPTURE_MAX_DIM,
   getBrowserFaceGuideDetector,
   inspectCanvasFaceQuality,
+  invalidateBrowserFaceGuideDetector,
   type BrowserHumanInstance,
 } from '../lib/faceGuideDetector.ts';
 import {type FaceQualityReport, type FaceTargetPose} from '../lib/faceQuality.ts';
@@ -34,6 +35,8 @@ import {type FaceQualityReport, type FaceTargetPose} from '../lib/faceQuality.ts
 const DETECT_WIDTH = 360;
 const LIVE_DETECT_INTERVAL_MS = 95;
 const MULTI_ANGLE_ADVANCE_PAUSE_MS = 350;
+const DETECTOR_LOAD_TIMEOUT_MS = 8_000;
+const MAX_CONSECUTIVE_DETECT_ERRORS = 5;
 
 type EnrollAngleKey = 'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light';
 type ExtraEnrollAngleKey = Exclude<EnrollAngleKey, 'front'>;
@@ -115,6 +118,7 @@ export const FaceCaptureModal: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraStartSeqRef = useRef(0);
   const detectorRef = useRef<BrowserHumanInstance | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const autoTriggeredRef = useRef(false);
@@ -161,6 +165,7 @@ export const FaceCaptureModal: React.FC = () => {
   const effectiveAutoCapture = autoCaptureEnabled && !enrollReviewMode;
 
   const stopStream = useCallback(() => {
+    cameraStartSeqRef.current += 1;
     const stream = streamRef.current;
     if (stream) {
       for (const track of stream.getTracks()) {
@@ -258,25 +263,54 @@ export const FaceCaptureModal: React.FC = () => {
     }
 
     setCameraState('starting');
+    const mySeq = cameraStartSeqRef.current + 1;
+    cameraStartSeqRef.current = mySeq;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'user',
-          width: {ideal: 640},
-          height: {ideal: 480},
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: {ideal: 640},
+            height: {ideal: 480},
+          },
+          audio: false,
+        });
+      } catch (constraintErr) {
+        const name = constraintErr instanceof Error ? constraintErr.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          throw constraintErr;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      }
+
+      if (cameraStartSeqRef.current !== mySeq) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
       }
+      if (cameraStartSeqRef.current !== mySeq) {
+        stopStream();
+        return;
+      }
       setCameraState('ready');
     } catch (err) {
+      if (cameraStartSeqRef.current !== mySeq) {
+        return;
+      }
       stopStream();
       setCameraState('error');
-      const raw = err instanceof Error ? err.message : '';
+      const raw = err instanceof Error ? `${err.name} ${err.message}` : '';
       if (/denied|permission|notallowed/i.test(raw)) {
         setErrorMessage(
           'Camera permission was denied. Allow camera access in your browser bar, then retry camera.',
@@ -289,23 +323,37 @@ export const FaceCaptureModal: React.FC = () => {
     }
   }, [session, stopStream]);
 
-  // Load client-side face detector & mesh
+  // Load client-side face detector & mesh (fall back to manual capture + server check if slow/unavailable)
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
+    let settled = false;
     setDetectorState(detectorRef.current ? 'ready' : 'loading');
+    const fallbackTimer = detectorRef.current
+      ? null
+      : setTimeout(() => {
+          if (!cancelled && !settled) {
+            setDetectorState('unavailable');
+          }
+        }, DETECTOR_LOAD_TIMEOUT_MS);
+
     void getBrowserFaceGuideDetector()
       .then((instance) => {
         if (cancelled) return;
+        settled = true;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
         detectorRef.current = instance;
         setDetectorState('ready');
       })
       .catch(() => {
         if (cancelled) return;
+        settled = true;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
         setDetectorState('unavailable');
       });
     return () => {
       cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
     };
   }, [session]);
 
@@ -343,6 +391,7 @@ export const FaceCaptureModal: React.FC = () => {
     let lastRunAt = 0;
     let running = false;
     let okStreak = 0;
+    let errorStreak = 0;
 
     if (!analysisCanvasRef.current) {
       analysisCanvasRef.current = document.createElement('canvas');
@@ -383,6 +432,7 @@ export const FaceCaptureModal: React.FC = () => {
       void inspectCanvasFaceQuality(detector, canvas, 'camera', true, activeTargetPose)
         .then((report) => {
           if (cancelled || flashActiveRef.current) return;
+          errorStreak = 0;
           setLiveReport(report);
           if (report.ok) {
             okStreak = Math.min(4, okStreak + 1);
@@ -399,7 +449,13 @@ export const FaceCaptureModal: React.FC = () => {
           }
         })
         .catch(() => {
-          // Skip transient frame error
+          if (cancelled) return;
+          errorStreak += 1;
+          if (errorStreak >= MAX_CONSECUTIVE_DETECT_ERRORS) {
+            detectorRef.current = null;
+            invalidateBrowserFaceGuideDetector();
+            setDetectorState('unavailable');
+          }
         })
         .finally(() => {
           running = false;
@@ -741,38 +797,40 @@ export const FaceCaptureModal: React.FC = () => {
       const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
 
       // Verify captured still frame clarity, pose, and framing before accepting
+      let snapReport: FaceQualityReport | null = null;
       if (detectorRef.current) {
-        const snapReport = await inspectCanvasFaceQuality(
-          detectorRef.current,
-          canvas,
-          'camera',
-          false,
-          activeTargetPose,
-        );
-        if (!snapReport.ok) {
-          autoTriggeredRef.current = false;
-          setErrorMessage(
-            snapReport.issueCode === 'blurry'
-              ? 'Captured picture was blurry — hold steady for a moment and capture again.'
-              : snapReport.primaryIssue ||
-                  'Captured frame was unclear or poorly aligned. Please retake.',
+        try {
+          snapReport = await inspectCanvasFaceQuality(
+            detectorRef.current,
+            canvas,
+            'camera',
+            false,
+            activeTargetPose,
           );
-          return;
+        } catch {
+          detectorRef.current = null;
+          invalidateBrowserFaceGuideDetector();
+          setDetectorState('unavailable');
+          snapReport = null;
         }
-      } else {
+      }
+      if (!snapReport) {
         const {quality} = await api.checkFaceQuality({
           imageDataUrl: dataUrl,
           source: 'camera',
           targetPose: activeTargetPose,
         });
-        if (!quality.ok) {
-          autoTriggeredRef.current = false;
-          setErrorMessage(
-            quality.primaryIssue ||
-              'Captured picture was blurry or misaligned. Please retake.',
-          );
-          return;
-        }
+        snapReport = quality;
+      }
+      if (!snapReport.ok) {
+        autoTriggeredRef.current = false;
+        setErrorMessage(
+          snapReport.issueCode === 'blurry'
+            ? 'Captured picture was blurry — hold steady for a moment and capture again.'
+            : snapReport.primaryIssue ||
+                'Captured frame was unclear or poorly aligned. Please retake.',
+        );
+        return;
       }
 
       if (isMultiAngleEnroll) {

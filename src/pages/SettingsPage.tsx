@@ -2347,7 +2347,7 @@ export const SettingsPage: React.FC = () => {
                           Test match
                         </Button>
                       )}
-                      {user.hasFaceReference && (
+                      {user.hasFaceReference && !hasAllFaceAngles && (
                         <Button
                           type="button"
                           variant="ghost"

@@ -508,11 +508,16 @@ async function analyzeFaceBuffer(
     targetPose,
   });
 
-  if (
-    preCheck.issueCode === 'too_dark' ||
-    preCheck.issueCode === 'too_bright' ||
-    preCheck.issueCode === 'low_contrast'
-  ) {
+  // Only skip face detection on truly unusable frames (pitch-black, blown-out white, or completely blank);
+  // backlit windows or dark rooms behind a well-lit face are evaluated accurately on the detected face crop.
+  const isUnusableFullFrame =
+    (preCheck.issueCode === 'too_dark' &&
+      (preCheck.metrics.meanLuma < 12 || preCheck.metrics.darkClipRatio > 0.92)) ||
+    (preCheck.issueCode === 'too_bright' &&
+      (preCheck.metrics.meanLuma > 250 || preCheck.metrics.brightClipRatio > 0.92)) ||
+    (preCheck.issueCode === 'low_contrast' && preCheck.metrics.stdLuma < 4);
+
+  if (isUnusableFullFrame) {
     return {
       quality: {
         ...preCheck,

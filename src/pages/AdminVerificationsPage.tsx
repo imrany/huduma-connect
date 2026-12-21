@@ -478,7 +478,7 @@ export const AdminVerificationsPage: React.FC = () => {
                             >
                               Face check: {req.faceVerificationStatus}
                               {typeof req.faceVerificationConfidence === 'number'
-                                ? ` (${Math.round(req.faceVerificationConfidence * 100)}%)`
+                                ? ` (${Math.round(Math.max(0, Math.min(100, req.faceVerificationConfidence)))}%)`
                                 : ''}
                               {req.faceVerificationSummary ? ` · ${req.faceVerificationSummary}` : ''}
                             </p>
