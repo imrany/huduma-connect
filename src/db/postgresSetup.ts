@@ -32,11 +32,32 @@ export interface MaskedPostgresTarget {
   hasPassword: boolean;
 }
 
+export interface SqliteBackupMeta {
+  lastBackupAt: string;
+  totalTables: number;
+  totalRows: number;
+  sourceHost: string | null;
+  sourceDatabase: string | null;
+}
+
+export interface LocalSqliteBackupStatus {
+  exists: boolean;
+  filename: string;
+  sizeBytes: number;
+  totalTables: number;
+  totalRows: number;
+  hasAdmin: boolean;
+  lastBackupAt: string | null;
+  sourceHost: string | null;
+  sourceDatabase: string | null;
+}
+
 export interface RuntimeDbProfileFile {
   version: 1;
   driver: DbDriver;
   target: MaskedPostgresTarget | null;
   encryptedPayload?: string;
+  sqliteBackup?: SqliteBackupMeta | null;
   updatedAt: string;
 }
 
@@ -768,6 +789,176 @@ export async function migrateSqliteDataToPostgres(
   }
 }
 
+function coerceValueForSqliteColumn(val: unknown): unknown {
+  if (val === undefined || val === null) return null;
+  if (typeof val === 'boolean') return val ? 1 : 0;
+  if (typeof val === 'bigint') return val.toString();
+  if (val instanceof Date) return val.toISOString();
+  if (Buffer.isBuffer(val)) return val;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+export async function backupPostgresToStagingSqlite(
+  pgPool: Pool,
+  stagingSqlitePath: string,
+): Promise<{
+  tablesBackedUp: TableCopyStats[];
+  totalRowsCopied: number;
+}> {
+  fs.mkdirSync(path.dirname(stagingSqlitePath), {recursive: true});
+  for (const suffix of ['', '-wal', '-shm']) {
+    const p = `${stagingSqlitePath}${suffix}`;
+    if (fs.existsSync(p)) {
+      fs.unlinkSync(p);
+    }
+  }
+
+  const stagingDb = new BetterSqlite3(stagingSqlitePath);
+  const pgClient = await pgPool.connect();
+  const tablesBackedUp: TableCopyStats[] = [];
+  let totalRowsCopied = 0;
+  let pgTxOpen = false;
+
+  try {
+    stagingDb.pragma('journal_mode = WAL');
+    stagingDb.pragma('foreign_keys = ON');
+    stagingDb.pragma('busy_timeout = 5000');
+
+    await runDatabaseMigrations({
+      driver: 'sqlite',
+      sqlite: stagingDb,
+    });
+
+    await pgClient.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    pgTxOpen = true;
+
+    const pgTablesRes = await pgClient.query<{table_name: string}>(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+    );
+    const pgTableSet = new Set(pgTablesRes.rows.map((r) => r.table_name));
+
+    const sqliteTableRows = stagingDb
+      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+      .all() as Array<{name: string}>;
+    const sqliteTableSet = new Set(sqliteTableRows.map((r) => r.name));
+
+    stagingDb.exec('BEGIN IMMEDIATE');
+    try {
+      for (const tableName of MIGRATION_TABLE_ORDER) {
+        if (
+          !IDENTIFIER_RE.test(tableName) ||
+          !pgTableSet.has(tableName) ||
+          !sqliteTableSet.has(tableName)
+        ) {
+          continue;
+        }
+
+        const sqliteCols = stagingDb
+          .prepare(`PRAGMA table_info("${tableName}")`)
+          .all() as Array<{name: string}>;
+        const sqliteColSet = new Set(sqliteCols.map((c) => c.name));
+
+        const pgColRes = await pgClient.query<{column_name: string}>(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position",
+          [tableName],
+        );
+
+        const commonCols = pgColRes.rows
+          .map((c) => c.column_name)
+          .filter((name) => IDENTIFIER_RE.test(name) && sqliteColSet.has(name));
+
+        if (commonCols.length === 0) {
+          tablesBackedUp.push({table: tableName, rowsCopied: 0});
+          continue;
+        }
+
+        const quotedCols = commonCols.map((c) => `"${c}"`).join(', ');
+        const orderClause = commonCols.includes('id') ? 'ORDER BY "id" ASC' : '';
+        const srcRowsRes = await pgClient.query<Record<string, unknown>>(
+          `SELECT ${quotedCols} FROM "${tableName}" ${orderClause}`,
+        );
+        const rows = srcRowsRes.rows;
+
+        if (rows.length > 0) {
+          // Keep well under SQLite's default 999 bind parameter limit for universal compatibility.
+          const batchSize = Math.max(1, Math.min(100, Math.floor(800 / commonCols.length)));
+          const rowTuple = `(${commonCols.map(() => '?').join(', ')})`;
+
+          for (let offset = 0; offset < rows.length; offset += batchSize) {
+            const batch = rows.slice(offset, offset + batchSize);
+            const params: unknown[] = [];
+            const tuples: string[] = [];
+            for (const row of batch) {
+              for (const col of commonCols) {
+                params.push(coerceValueForSqliteColumn(row[col]));
+              }
+              tuples.push(rowTuple);
+            }
+            stagingDb
+              .prepare(`INSERT INTO "${tableName}" (${quotedCols}) VALUES ${tuples.join(', ')}`)
+              .run(...params);
+          }
+        }
+
+        tablesBackedUp.push({table: tableName, rowsCopied: rows.length});
+        totalRowsCopied += rows.length;
+      }
+      stagingDb.exec('COMMIT');
+    } catch (err) {
+      try {
+        stagingDb.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+
+    await pgClient.query('COMMIT');
+    pgTxOpen = false;
+
+    try {
+      stagingDb.pragma('optimize');
+      stagingDb.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {
+      // ignore optimize failure
+    }
+    stagingDb.close();
+
+    for (const suffix of ['-wal', '-shm']) {
+      const p = `${stagingSqlitePath}${suffix}`;
+      if (fs.existsSync(p)) {
+        fs.unlinkSync(p);
+      }
+    }
+
+    return {tablesBackedUp, totalRowsCopied};
+  } catch (err) {
+    if (pgTxOpen) {
+      await pgClient.query('ROLLBACK').catch(() => {});
+    }
+    try {
+      stagingDb.close();
+    } catch {
+      // ignore close failure
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      const p = `${stagingSqlitePath}${suffix}`;
+      if (fs.existsSync(p)) {
+        try {
+          fs.unlinkSync(p);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    throw err;
+  } finally {
+    pgClient.release();
+  }
+}
+
 export async function summarizeActiveDatabaseTables(options: {
   driver: DbDriver;
   sqlite?: Database.Database | null;
@@ -903,10 +1094,98 @@ function writeRuntimeProfileAtomic(profile: RuntimeDbProfileFile): void {
   }
 }
 
+function readExistingRuntimeProfileSync(): RuntimeDbProfileFile | null {
+  try {
+    const filePath = getRuntimeDbConfigFilePath();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return JSON.parse(raw) as RuntimeDbProfileFile;
+  } catch {
+    return null;
+  }
+}
+
+export async function inspectLocalSqliteBackupSnapshot(): Promise<LocalSqliteBackupStatus> {
+  const dbPath = getConfiguredSqliteDbPath();
+  const filename = path.basename(dbPath);
+  const meta = readExistingRuntimeProfileSync()?.sqliteBackup ?? null;
+
+  if (!fs.existsSync(dbPath)) {
+    return {
+      exists: false,
+      filename,
+      sizeBytes: 0,
+      totalTables: 0,
+      totalRows: 0,
+      hasAdmin: false,
+      lastBackupAt: meta?.lastBackupAt ?? null,
+      sourceHost: meta?.sourceHost ?? null,
+      sourceDatabase: meta?.sourceDatabase ?? null,
+    };
+  }
+
+  let sizeBytes = 0;
+  try {
+    sizeBytes = fs.statSync(dbPath).size;
+  } catch {
+    sizeBytes = 0;
+  }
+
+  let localDb: Database.Database | null = null;
+  try {
+    localDb = new BetterSqlite3(dbPath, {readonly: true});
+    const summary = await summarizeActiveDatabaseTables({driver: 'sqlite', sqlite: localDb});
+    let hasAdmin = false;
+    if (summary.totalTables > 0) {
+      try {
+        const row = localDb
+          .prepare("SELECT 1 AS found FROM users WHERE role = 'admin' LIMIT 1")
+          .get() as {found: number} | undefined;
+        hasAdmin = Boolean(row?.found);
+      } catch {
+        hasAdmin = false;
+      }
+    }
+    return {
+      exists: true,
+      filename,
+      sizeBytes,
+      totalTables: summary.totalTables,
+      totalRows: summary.totalRows,
+      hasAdmin,
+      lastBackupAt: meta?.lastBackupAt ?? null,
+      sourceHost: meta?.sourceHost ?? null,
+      sourceDatabase: meta?.sourceDatabase ?? null,
+    };
+  } catch {
+    return {
+      exists: sizeBytes > 0,
+      filename,
+      sizeBytes,
+      totalTables: 0,
+      totalRows: 0,
+      hasAdmin: false,
+      lastBackupAt: meta?.lastBackupAt ?? null,
+      sourceHost: meta?.sourceHost ?? null,
+      sourceDatabase: meta?.sourceDatabase ?? null,
+    };
+  } finally {
+    if (localDb) {
+      try {
+        localDb.close();
+      } catch {
+        // ignore close failure
+      }
+    }
+  }
+}
+
 export function saveRuntimePostgresProfile(
   config: ParsedPostgresConfig,
   sqlite?: Database.Database | null,
+  sqliteBackup?: SqliteBackupMeta | null,
 ): MaskedPostgresTarget {
+  const existing = readExistingRuntimeProfileSync();
   const masterKey = getOrCreateLocalBootstrapWrapKeySync(sqlite);
   const encryptedPayload = encryptScopedSecret(
     JSON.stringify(config),
@@ -919,16 +1198,19 @@ export function saveRuntimePostgresProfile(
     driver: 'postgres',
     target,
     encryptedPayload,
+    sqliteBackup: sqliteBackup !== undefined ? sqliteBackup : existing?.sqliteBackup ?? null,
     updatedAt: new Date().toISOString(),
   });
   return target;
 }
 
-export function saveRuntimeSqliteProfile(): void {
+export function saveRuntimeSqliteProfile(sqliteBackup?: SqliteBackupMeta | null): void {
+  const existing = readExistingRuntimeProfileSync();
   writeRuntimeProfileAtomic({
     version: 1,
     driver: 'sqlite',
     target: null,
+    sqliteBackup: sqliteBackup !== undefined ? sqliteBackup : existing?.sqliteBackup ?? null,
     updatedAt: new Date().toISOString(),
   });
 }
@@ -939,11 +1221,8 @@ export function loadSavedRuntimePostgresConfigSync(): {
   updatedAt: string;
 } | null {
   try {
-    const filePath = getRuntimeDbConfigFilePath();
-    if (!fs.existsSync(filePath)) return null;
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as RuntimeDbProfileFile;
-    if (parsed.driver !== 'postgres' || !parsed.encryptedPayload) {
+    const parsed = readExistingRuntimeProfileSync();
+    if (!parsed || parsed.driver !== 'postgres' || !parsed.encryptedPayload) {
       return null;
     }
     const masterKey = readLocalBootstrapWrapKeySync();

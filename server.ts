@@ -191,6 +191,7 @@ import {
   type ReplyPreview,
 } from './server/ws.ts';
 import {
+  backupActivePostgresToLocalSqlite,
   closeDatabase,
   configurePostgresForInitialSetup,
   db,
@@ -203,6 +204,7 @@ import {
   migrateDatabaseTextToEncrypted,
   migrateDatabaseToExternalPostgres,
   pingDatabase,
+  restoreLocalSqliteBackupToActivePostgres,
   runPendingMigrations,
   runTransaction,
   setAppConfigValue,
@@ -20061,6 +20063,81 @@ async function startServer() {
     },
   );
 
+  // Full Admin only: back up active PostgreSQL database into the built-in local SQLite file
+  app.post(
+    '/api/admin/database/backup-to-sqlite',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const result = await backupActivePostgresToLocalSqlite();
+        const status = await getDatabaseRuntimeStatus();
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_sqlite_backup_created',
+          summary: `Backed up active PostgreSQL data into local SQLite (${result.totalRowsCopied} rows across ${result.tablesBackedUp.length} tables).`,
+        });
+        res.json({
+          ok: true,
+          report: {
+            tablesBackedUp: result.tablesBackedUp,
+            totalRowsCopied: result.totalRowsCopied,
+            durationMs: result.durationMs,
+          },
+          status,
+        });
+      } catch (err) {
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
+  // Full Admin only: restore the built-in local SQLite backup snapshot back into active PostgreSQL
+  app.post(
+    '/api/admin/database/restore-from-sqlite',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (req.body?.confirm !== true) {
+        res.status(400).json({
+          error: 'Confirm overwrite before restoring local SQLite backup into PostgreSQL.',
+        });
+        return;
+      }
+      try {
+        const result = await restoreLocalSqliteBackupToActivePostgres();
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const status = await getDatabaseRuntimeStatus();
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_restored_from_sqlite',
+          summary: `Restored local SQLite backup snapshot into active PostgreSQL (${result.totalRowsCopied} rows across ${result.tablesMigrated.length} tables).`,
+        });
+        res.json({
+          ok: true,
+          report: {
+            tablesMigrated: result.tablesMigrated,
+            totalRowsCopied: result.totalRowsCopied,
+            durationMs: result.durationMs,
+            migrationRunResult: result.migrationRunResult,
+          },
+          status,
+        });
+      } catch (err) {
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
   // Full Admin only: switch active runtime database back to local SQLite
   app.post(
     '/api/admin/database/switch-sqlite',
@@ -20077,7 +20154,8 @@ async function startServer() {
           });
           return;
         }
-        await switchDatabaseToLocalSqlite();
+        const syncFromPostgresFirst = req.body?.syncFromPostgresFirst !== false;
+        const switchRes = await switchDatabaseToLocalSqlite({syncFromPostgresFirst});
         await refreshRuntimeCachesAfterDbCutover();
         broadcastConfigUpdated();
         const status = await getDatabaseRuntimeStatus();
@@ -20087,12 +20165,19 @@ async function startServer() {
           targetUserId: null,
           category: 'governance',
           action: 'database_switched_sqlite',
-          summary: 'Switched active runtime database connection back to local SQLite storage.',
+          summary: switchRes.syncedBeforeSwitch
+            ? `Synced ${switchRes.syncedRows} rows from PostgreSQL and switched runtime storage to local SQLite.`
+            : 'Switched active runtime database connection to local SQLite storage.',
         });
-        res.json({ok: true, status});
+        res.json({
+          ok: true,
+          syncedBeforeSwitch: switchRes.syncedBeforeSwitch,
+          syncedRows: switchRes.syncedRows,
+          status,
+        });
       } catch (err) {
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to switch back to local SQLite.',
+          error: sanitizePgErrorMessage(err),
         });
       }
     },

@@ -169,6 +169,18 @@ export interface DatabaseTableStats {
   rowsCopied: number;
 }
 
+export interface LocalSqliteBackupStatus {
+  exists: boolean;
+  filename: string;
+  sizeBytes: number;
+  totalTables: number;
+  totalRows: number;
+  hasAdmin: boolean;
+  lastBackupAt: string | null;
+  sourceHost: string | null;
+  sourceDatabase: string | null;
+}
+
 export interface DatabaseRuntimeStatus {
   driver: DbDriverType;
   source: 'env' | 'configured' | 'local';
@@ -177,6 +189,7 @@ export interface DatabaseRuntimeStatus {
   target: MaskedPostgresTarget | null;
   sqliteFilename: string | null;
   configuredAt: string | null;
+  sqliteBackup: LocalSqliteBackupStatus;
   migrationStatus: DatabaseMigrationStatusReport;
   summary: {
     totalTables: number;
@@ -2981,10 +2994,47 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  switchAdminDatabaseToSqlite: () =>
-    apiFetch<{ok: boolean; status: DatabaseRuntimeStatus}>('/api/admin/database/switch-sqlite', {
+  backupAdminPostgresToSqlite: () =>
+    apiFetch<{
+      ok: boolean;
+      report: {
+        tablesBackedUp: DatabaseTableStats[];
+        totalRowsCopied: number;
+        durationMs: number;
+      };
+      status: DatabaseRuntimeStatus;
+    }>('/api/admin/database/backup-to-sqlite', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  restoreAdminSqliteBackupToPostgres: () =>
+    apiFetch<{
+      ok: boolean;
+      report: {
+        tablesMigrated: DatabaseTableStats[];
+        totalRowsCopied: number;
+        durationMs: number;
+        migrationRunResult: FullPostgresMigrationReport['migrationRunResult'];
+      };
+      status: DatabaseRuntimeStatus;
+    }>('/api/admin/database/restore-from-sqlite', {
       method: 'POST',
       body: JSON.stringify({confirm: true}),
+    }),
+
+  switchAdminDatabaseToSqlite: (options?: {syncFromPostgresFirst?: boolean}) =>
+    apiFetch<{
+      ok: boolean;
+      syncedBeforeSwitch: boolean;
+      syncedRows: number;
+      status: DatabaseRuntimeStatus;
+    }>('/api/admin/database/switch-sqlite', {
+      method: 'POST',
+      body: JSON.stringify({
+        confirm: true,
+        syncFromPostgresFirst: options?.syncFromPostgresFirst !== false,
+      }),
     }),
 
   updateMessageMediaLimit: (maxMessageMediaMb: number) =>

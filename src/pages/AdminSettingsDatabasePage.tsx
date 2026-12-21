@@ -1,6 +1,7 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   History,
   Play,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldAlert,
 } from 'lucide-react';
@@ -48,6 +50,14 @@ const SSL_MODE_LABELS: Record<PgSslMode, string> = {
   disable: 'Disable TLS (unencrypted)',
 };
 
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
 export const AdminSettingsDatabasePage: React.FC = () => {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -61,6 +71,12 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     queryFn: () => api.getAdminDatabaseStatus(),
   });
 
+  // Progressive disclosure toggles: hide inactive DB migration / failover forms until toggled
+  const [showPostgresSwitch, setShowPostgresSwitch] = useState(false);
+  const [showSqliteRestoreConfirm, setShowSqliteRestoreConfirm] = useState(false);
+  const [showSqliteFailoverConfirm, setShowSqliteFailoverConfirm] = useState(false);
+  const [syncBeforeFailover, setSyncBeforeFailover] = useState(true);
+
   const [databaseUrl, setDatabaseUrl] = useState('');
   const [showUrl, setShowUrl] = useState(false);
   const [sslMode, setSslMode] = useState<PgSslMode>('auto');
@@ -71,8 +87,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
   const [lastMigrationReport, setLastMigrationReport] =
     useState<FullPostgresMigrationReport | null>(null);
   const [showAllTables, setShowAllTables] = useState(false);
-  const [showMigrationEntries, setShowMigrationEntries] = useState(true);
-  const [confirmSqliteFallback, setConfirmSqliteFallback] = useState(false);
+  const [showMigrationEntries, setShowMigrationEntries] = useState(false);
 
   const status = dbStatusQuery.data;
 
@@ -196,7 +211,35 @@ export const AdminSettingsDatabasePage: React.FC = () => {
       setProbeResult(null);
       setOverwriteExisting(false);
       setNeedsOverwriteConfirm(false);
+      setShowPostgresSwitch(false);
       await invalidateDatabaseAndAppQueries();
+    }
+  };
+
+  const handleBackupPostgresToSqlite = async () => {
+    await runAction(
+      'backup-postgres-to-sqlite',
+      async () => {
+        const res = await api.backupAdminPostgresToSqlite();
+        await invalidateDatabaseAndAppQueries();
+        return `Backed up ${res.report.totalRowsCopied.toLocaleString()} rows from PostgreSQL into local SQLite in ${res.report.durationMs} ms.`;
+      },
+      'Failed to back up PostgreSQL to built-in SQLite',
+    );
+  };
+
+  const handleRestoreSqliteToPostgres = async () => {
+    const ok = await runAction(
+      'restore-sqlite-to-postgres',
+      async () => {
+        const res = await api.restoreAdminSqliteBackupToPostgres();
+        await invalidateDatabaseAndAppQueries();
+        return `Restored ${res.report.totalRowsCopied.toLocaleString()} rows from local SQLite backup into PostgreSQL in ${res.report.durationMs} ms.`;
+      },
+      'Failed to restore built-in SQLite backup to PostgreSQL',
+    );
+    if (ok) {
+      setShowSqliteRestoreConfirm(false);
     }
   };
 
@@ -204,14 +247,19 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     const ok = await runAction(
       'switch-to-sqlite',
       async () => {
-        await api.switchAdminDatabaseToSqlite();
-        return 'Switched live storage back to the local SQLite database.';
+        const res = await api.switchAdminDatabaseToSqlite({
+          syncFromPostgresFirst: syncBeforeFailover,
+        });
+        return res.syncedBeforeSwitch
+          ? `Synced ${res.syncedRows.toLocaleString()} rows and switched active runtime database to built-in SQLite.`
+          : 'Switched live runtime storage to built-in SQLite.';
       },
-      'Failed to switch back to local SQLite',
+      'Failed to switch to built-in SQLite',
       'warning',
     );
     if (ok) {
-      setConfirmSqliteFallback(false);
+      setShowSqliteFailoverConfirm(false);
+      setShowPostgresSwitch(false);
       setLastMigrationReport(null);
       await invalidateDatabaseAndAppQueries();
     }
@@ -227,7 +275,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
   return (
     <AdminLayout
       title="Database & storage"
-      description="Inspect active database status, verify schema migrations, and migrate all Huduma Hub records to an external PostgreSQL server."
+      description="Monitor your active database engine, verify schema migrations, and manage external PostgreSQL or built-in SQLite backup and recovery."
       breadcrumbs={[{label: 'Configuration'}, {label: 'Database & storage'}]}
       onRefresh={() => void dbStatusQuery.refetch()}
       isRefreshing={dbStatusQuery.isFetching}
@@ -240,7 +288,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
         <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
           <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
             Only full system administrators ({user?.name || 'admin role'}) can inspect database
-            configuration or run PostgreSQL migrations.
+            configuration or manage PostgreSQL migrations and backups.
           </p>
         </div>
       ) : !status && dbStatusQuery.isLoading ? (
@@ -249,17 +297,32 @@ export const AdminSettingsDatabasePage: React.FC = () => {
         <AdminEmptyState>Unable to load database configuration.</AdminEmptyState>
       ) : (
         <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {/* 1. Active Runtime Overview */}
+          {/* 1. Active Runtime Engine Overview (only shows active engine + toggle for switching) */}
           <AdminSettingsSection
             id="db-runtime"
             icon={<HardDrive className="h-4 w-4" />}
             title="Active storage engine"
-            description="Live database engine currently serving authentication, chatrooms, events, and audit records."
+            description="Only the currently active database is shown. Toggle below to connect or migrate to another PostgreSQL server."
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPostgresSwitch((v) => !v)}
+              >
+                <Server className="h-3.5 w-3.5" />
+                {showPostgresSwitch
+                  ? 'Hide PostgreSQL switcher'
+                  : status.driver === 'sqlite'
+                    ? 'Switch to external PostgreSQL'
+                    : 'Switch PostgreSQL server'}
+              </Button>
+            }
           >
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                  Engine
+                  Active engine
                 </p>
                 <p className="mt-1 font-display text-lg font-semibold text-black dark:text-white">
                   {status.driver === 'postgres' ? 'PostgreSQL' : 'SQLite'}
@@ -318,6 +381,31 @@ export const AdminSettingsDatabasePage: React.FC = () => {
               </div>
             )}
 
+            {lastMigrationReport && (
+              <div className="space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Cutover complete · Active database is now PostgreSQL
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums">
+                    {lastMigrationReport.totalRowsCopied.toLocaleString()} rows copied ·{' '}
+                    {lastMigrationReport.durationMs} ms
+                  </span>
+                </div>
+                <p className="text-emerald-900/90 dark:text-emerald-200/90">
+                  Target: <code className="font-mono">{lastMigrationReport.target.host}</code> /{' '}
+                  <code className="font-mono">{lastMigrationReport.target.database}</code>
+                  {lastMigrationReport.createdDatabase
+                    ? ' · Database created automatically'
+                    : ''}
+                  {lastMigrationReport.migrationRunResult.applied.length > 0
+                    ? ` · ${lastMigrationReport.migrationRunResult.applied.length} schema migrations applied`
+                    : ' · Schema verified'}
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
@@ -365,7 +453,418 @@ export const AdminSettingsDatabasePage: React.FC = () => {
             </div>
           </AdminSettingsSection>
 
-          {/* 2. Schema Migrations */}
+          {/* 2. External PostgreSQL Migration Panel — Hidden unless toggled open */}
+          {showPostgresSwitch && (
+            <AdminSettingsSection
+              id="db-postgres-migrate"
+              icon={<Server className="h-4 w-4" />}
+              title={
+                status.driver === 'sqlite'
+                  ? 'Switch to external PostgreSQL'
+                  : 'Switch PostgreSQL server'
+              }
+              description="Connect an external PostgreSQL URL, auto-create the database if missing, run all schema migrations, copy every record, and cut over live."
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowPostgresSwitch(false)}
+                >
+                  Hide
+                </Button>
+              }
+            >
+              <div className="space-y-4">
+                <AdminField
+                  label="PostgreSQL connection URL"
+                  hint="Example: postgresql://huduma_user:strongpassword@db.example.com:5432/huduma_hub. Credentials are used for migration and encrypted at rest on the server — never saved in browser storage."
+                >
+                  <div className="relative flex items-center">
+                    <Input
+                      type={showUrl ? 'text' : 'password'}
+                      value={databaseUrl}
+                      onChange={(e) => {
+                        setDatabaseUrl(e.target.value);
+                        setProbeResult(null);
+                        setNeedsOverwriteConfirm(false);
+                        setOverwriteExisting(false);
+                      }}
+                      placeholder="postgresql://user:password@host:5432/database"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={`${ADMIN_FIELD} pr-10 font-mono text-xs`}
+                      disabled={!isOnline}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUrl((v) => !v)}
+                      aria-label={showUrl ? 'Hide connection URL' : 'Show connection URL'}
+                      className="absolute right-2.5 rounded p-1 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                    >
+                      {showUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </AdminField>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <AdminField label="TLS / SSL mode">
+                    <Select
+                      value={sslMode}
+                      onChange={(e) => {
+                        setSslMode(e.target.value as PgSslMode);
+                        setProbeResult(null);
+                      }}
+                      className={ADMIN_FIELD}
+                      disabled={!isOnline}
+                    >
+                      {(Object.keys(SSL_MODE_LABELS) as PgSslMode[]).map((mode) => (
+                        <option key={mode} value={mode}>
+                          {SSL_MODE_LABELS[mode]}
+                        </option>
+                      ))}
+                    </Select>
+                  </AdminField>
+
+                  <div className="flex items-end pb-1">
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300">
+                      <input
+                        type="checkbox"
+                        checked={autoCreateDatabase}
+                        onChange={(e) => setAutoCreateDatabase(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-red-600 focus:ring-red-600"
+                      />
+                      <span>
+                        Create database automatically if it does not exist on the PostgreSQL server
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {probeResult && (
+                  <div className="space-y-2 rounded-lg border border-neutral-200 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Connection verified · {probeResult.target.host}:{probeResult.target.port}/
+                        {probeResult.target.database}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                        {probeResult.latencyMs} ms · SSL {probeResult.target.sslMode}
+                      </span>
+                    </div>
+                    <p className="text-neutral-600 dark:text-neutral-400">
+                      {probeResult.serverVersion ? `${probeResult.serverVersion} · ` : ''}
+                      {probeResult.databaseExists
+                        ? `Database exists (${probeResult.existingTablesCount} tables found)`
+                        : probeResult.canCreateDb
+                          ? 'Database missing — account has CREATEDB privilege and will create it automatically'
+                          : 'Database missing — account may lack CREATEDB privilege'}
+                    </p>
+                    {typeof probeResult.sourceRows === 'number' && (
+                      <p className="font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                        Current source ({probeResult.sourceDriver || status.driver}):{' '}
+                        {probeResult.sourceRows.toLocaleString()} rows across{' '}
+                        {probeResult.sourceTables ?? status.summary.totalTables} tables ready to copy
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {(probeResult?.hasExistingData || needsOverwriteConfirm) && (
+                  <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/70 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200">
+                    <p className="font-semibold">
+                      Target PostgreSQL database already contains records
+                      {probeResult?.existingUsersCount
+                        ? ` (${probeResult.existingUsersCount} user${probeResult.existingUsersCount === 1 ? '' : 's'})`
+                        : ''}
+                      .
+                    </p>
+                    <p className="leading-relaxed">
+                      Confirm below to replace existing rows in the target PostgreSQL database with
+                      current {status.driver === 'postgres' ? 'PostgreSQL' : 'SQLite'} records.
+                    </p>
+                    <label className="flex cursor-pointer items-start gap-2 pt-1 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={overwriteExisting}
+                        onChange={(e) => setOverwriteExisting(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-amber-400 text-red-600 focus:ring-red-600"
+                      />
+                      <span>
+                        Overwrite existing data in the target PostgreSQL database with current
+                        Huduma Hub records
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleTestConnection()}
+                    disabled={
+                      !isOnline ||
+                      !databaseUrl.trim() ||
+                      isBusy('test-postgres-connection') ||
+                      isBusy('migrate-to-postgres')
+                    }
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${isBusy('test-postgres-connection') ? 'animate-spin' : ''}`}
+                    />
+                    {isBusy('test-postgres-connection') ? 'Testing connection…' : 'Test connection'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => void handleMigrateToPostgres()}
+                    disabled={
+                      !isOnline ||
+                      !databaseUrl.trim() ||
+                      isBusy('migrate-to-postgres') ||
+                      isBusy('test-postgres-connection') ||
+                      ((probeResult?.hasExistingData || needsOverwriteConfirm) && !overwriteExisting)
+                    }
+                  >
+                    <Database className="h-3.5 w-3.5" />
+                    {isBusy('migrate-to-postgres') ? (
+                      'Migrating database & switching…'
+                    ) : (
+                      <>
+                        Migrate all data &amp; switch to PostgreSQL
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </AdminSettingsSection>
+          )}
+
+          {/* 3. Built-in SQLite Backup & Recovery — Shown ONLY when PostgreSQL is active */}
+          {status.driver === 'postgres' && (
+            <AdminSettingsSection
+              id="db-sqlite-backup"
+              icon={<Archive className="h-4 w-4" />}
+              title="Built-in SQLite backup & recovery"
+              description="While connected to PostgreSQL, the built-in local SQLite file acts as your point-in-time backup snapshot and disaster recovery fallback."
+              actions={
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleBackupPostgresToSqlite()}
+                  disabled={
+                    !isOnline ||
+                    isBusy('backup-postgres-to-sqlite') ||
+                    isBusy('restore-sqlite-to-postgres') ||
+                    isBusy('switch-to-sqlite')
+                  }
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  {isBusy('backup-postgres-to-sqlite')
+                    ? 'Backing up PostgreSQL…'
+                    : 'Back up PostgreSQL to SQLite'}
+                </Button>
+              }
+            >
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Local snapshot file
+                  </p>
+                  <p className="mt-1 truncate font-mono text-sm font-semibold text-black dark:text-white">
+                    {status.sqliteBackup.filename}
+                  </p>
+                  <p className="mt-1 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                    {status.sqliteBackup.exists
+                      ? formatByteSize(status.sqliteBackup.sizeBytes)
+                      : 'Not created yet'}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Snapshot rows
+                  </p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-black dark:text-white">
+                    {status.sqliteBackup.totalRows.toLocaleString()}
+                  </p>
+                  <p className="mt-1 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                    Across {status.sqliteBackup.totalTables} tables
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Last backup
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-black dark:text-white">
+                    {status.sqliteBackup.lastBackupAt
+                      ? formatAdminDateTime(status.sqliteBackup.lastBackupAt)
+                      : 'None recorded'}
+                  </p>
+                  <p className="mt-1 truncate font-mono text-xs text-neutral-500 dark:text-neutral-400">
+                    {status.sqliteBackup.sourceHost && status.sqliteBackup.sourceDatabase
+                      ? `${status.sqliteBackup.sourceHost}/${status.sqliteBackup.sourceDatabase}`
+                      : status.sqliteBackup.hasAdmin
+                        ? 'Includes admin account'
+                        : 'Pending snapshot'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    !isOnline ||
+                    !status.sqliteBackup.exists ||
+                    status.sqliteBackup.totalRows === 0 ||
+                    isBusy('restore-sqlite-to-postgres') ||
+                    isBusy('backup-postgres-to-sqlite')
+                  }
+                  onClick={() => {
+                    setShowSqliteRestoreConfirm((v) => !v);
+                    setShowSqliteFailoverConfirm(false);
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {showSqliteRestoreConfirm
+                    ? 'Hide restore confirmation'
+                    : 'Restore SQLite backup to PostgreSQL'}
+                </Button>
+
+                {!status.envConfigured && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !isOnline ||
+                      isBusy('switch-to-sqlite') ||
+                      isBusy('backup-postgres-to-sqlite')
+                    }
+                    onClick={() => {
+                      setShowSqliteFailoverConfirm((v) => !v);
+                      setShowSqliteRestoreConfirm(false);
+                    }}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {showSqliteFailoverConfirm
+                      ? 'Hide failover controls'
+                      : 'Failover active runtime to SQLite'}
+                  </Button>
+                )}
+              </div>
+
+              {showSqliteRestoreConfirm && (
+                <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/70 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200">
+                  <p className="font-semibold">
+                    Restore local SQLite backup ({status.sqliteBackup.totalRows.toLocaleString()}{' '}
+                    rows) into active PostgreSQL?
+                  </p>
+                  <p className="leading-relaxed">
+                    This replaces all current rows on{' '}
+                    <code className="font-mono">{status.target?.database || 'PostgreSQL'}</code>{' '}
+                    with the contents of <code className="font-mono">{status.sqliteBackup.filename}</code>
+                    {status.sqliteBackup.lastBackupAt
+                      ? ` captured on ${formatAdminDateTime(status.sqliteBackup.lastBackupAt)}`
+                      : ''}
+                    .
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleRestoreSqliteToPostgres()}
+                      disabled={!isOnline || isBusy('restore-sqlite-to-postgres')}
+                    >
+                      {isBusy('restore-sqlite-to-postgres')
+                        ? 'Restoring snapshot…'
+                        : 'Confirm restore to PostgreSQL'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowSqliteRestoreConfirm(false)}
+                      disabled={isBusy('restore-sqlite-to-postgres')}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {showSqliteFailoverConfirm && !status.envConfigured && (
+                <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs text-red-900 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-200">
+                  <p className="font-semibold">
+                    Activate built-in SQLite as primary storage engine?
+                  </p>
+                  <p className="leading-relaxed">
+                    Live reads and writes will cut over to{' '}
+                    <code className="font-mono">{status.sqliteBackup.filename}</code>, and the active
+                    PostgreSQL panel will switch cleanly to SQLite mode. Your external PostgreSQL
+                    database remains untouched.
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={syncBeforeFailover}
+                      onChange={(e) => setSyncBeforeFailover(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-red-300 text-red-600 focus:ring-red-600"
+                    />
+                    <span>
+                      Sync latest PostgreSQL data into SQLite right before switching (uncheck only
+                      if PostgreSQL is unreachable)
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => void handleSwitchBackToSqlite()}
+                      disabled={!isOnline || isBusy('switch-to-sqlite')}
+                    >
+                      {isBusy('switch-to-sqlite')
+                        ? syncBeforeFailover
+                          ? 'Syncing & switching…'
+                          : 'Switching…'
+                        : 'Confirm switch to built-in SQLite'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowSqliteFailoverConfirm(false)}
+                      disabled={isBusy('switch-to-sqlite')}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {status.envConfigured && (
+                <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  You can still create and restore SQLite backups anytime while PostgreSQL is pinned
+                  via <code className="font-mono">DATABASE_URL</code> /{' '}
+                  <code className="font-mono">DB_DRIVER</code>. Remove those environment overrides on
+                  restart to enable full failover back to SQLite.
+                </p>
+              )}
+            </AdminSettingsSection>
+          )}
+
+          {/* 4. Schema Migrations */}
           <AdminSettingsSection
             id="db-migrations"
             icon={<History className="h-4 w-4" />}
@@ -457,293 +956,6 @@ export const AdminSettingsDatabasePage: React.FC = () => {
               </div>
             )}
           </AdminSettingsSection>
-
-          {/* 3. Migrate to External PostgreSQL */}
-          <AdminSettingsSection
-            id="db-postgres-migrate"
-            icon={<Server className="h-4 w-4" />}
-            title="Switch to external PostgreSQL"
-            description="Connect an external PostgreSQL URL, auto-create the database if missing, apply all schema migrations, copy every record, and cut over live."
-          >
-            <div className="space-y-4">
-              <AdminField
-                label="PostgreSQL connection URL"
-                hint="Example: postgresql://huduma_user:strongpassword@db.example.com:5432/huduma_hub. Credentials are used for migration and encrypted at rest on the server — never saved in browser storage."
-              >
-                <div className="relative flex items-center">
-                  <Input
-                    type={showUrl ? 'text' : 'password'}
-                    value={databaseUrl}
-                    onChange={(e) => {
-                      setDatabaseUrl(e.target.value);
-                      setProbeResult(null);
-                      setNeedsOverwriteConfirm(false);
-                      setOverwriteExisting(false);
-                    }}
-                    placeholder="postgresql://user:password@host:5432/database"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className={`${ADMIN_FIELD} pr-10 font-mono text-xs`}
-                    disabled={!isOnline}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowUrl((v) => !v)}
-                    aria-label={showUrl ? 'Hide connection URL' : 'Show connection URL'}
-                    className="absolute right-2.5 rounded p-1 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-                  >
-                    {showUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </AdminField>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <AdminField label="TLS / SSL mode">
-                  <Select
-                    value={sslMode}
-                    onChange={(e) => {
-                      setSslMode(e.target.value as PgSslMode);
-                      setProbeResult(null);
-                    }}
-                    className={ADMIN_FIELD}
-                    disabled={!isOnline}
-                  >
-                    {(Object.keys(SSL_MODE_LABELS) as PgSslMode[]).map((mode) => (
-                      <option key={mode} value={mode}>
-                        {SSL_MODE_LABELS[mode]}
-                      </option>
-                    ))}
-                  </Select>
-                </AdminField>
-
-                <div className="flex items-end pb-1">
-                  <label className="flex cursor-pointer items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300">
-                    <input
-                      type="checkbox"
-                      checked={autoCreateDatabase}
-                      onChange={(e) => setAutoCreateDatabase(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-red-600 focus:ring-red-600"
-                    />
-                    <span>
-                      Create database automatically if it does not exist on the PostgreSQL server
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Connection Test Output */}
-              {probeResult && (
-                <div className="space-y-2 rounded-lg border border-neutral-200 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-950">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Connection verified · {probeResult.target.host}:{probeResult.target.port}/
-                      {probeResult.target.database}
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                      {probeResult.latencyMs} ms · SSL {probeResult.target.sslMode}
-                    </span>
-                  </div>
-                  <p className="text-neutral-600 dark:text-neutral-400">
-                    {probeResult.serverVersion ? `${probeResult.serverVersion} · ` : ''}
-                    {probeResult.databaseExists
-                      ? `Database exists (${probeResult.existingTablesCount} tables found)`
-                      : probeResult.canCreateDb
-                        ? 'Database missing — account has CREATEDB privilege and will create it automatically'
-                        : 'Database missing — account may lack CREATEDB privilege'}
-                  </p>
-                  {typeof probeResult.sourceRows === 'number' && (
-                    <p className="font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                      Current source ({probeResult.sourceDriver || status.driver}):{' '}
-                      {probeResult.sourceRows.toLocaleString()} rows across{' '}
-                      {probeResult.sourceTables ?? status.summary.totalTables} tables ready to copy
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Existing target data safety confirmation */}
-              {(probeResult?.hasExistingData || needsOverwriteConfirm) && (
-                <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/70 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200">
-                  <p className="font-semibold">
-                    Target PostgreSQL database already contains records
-                    {probeResult?.existingUsersCount
-                      ? ` (${probeResult.existingUsersCount} user${probeResult.existingUsersCount === 1 ? '' : 's'})`
-                      : ''}
-                    .
-                  </p>
-                  <p className="leading-relaxed">
-                    To prevent accidental data loss, confirm below if you want migration to truncate
-                    existing tables in the target PostgreSQL database and replace them with current{' '}
-                    {status.driver === 'postgres' ? 'source PostgreSQL' : 'local SQLite'} records.
-                  </p>
-                  <label className="flex cursor-pointer items-start gap-2 pt-1 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={overwriteExisting}
-                      onChange={(e) => setOverwriteExisting(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-amber-400 text-red-600 focus:ring-red-600"
-                    />
-                    <span>
-                      Overwrite existing data in the target PostgreSQL database with current Huduma
-                      Hub records
-                    </span>
-                  </label>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleTestConnection()}
-                  disabled={
-                    !isOnline ||
-                    !databaseUrl.trim() ||
-                    isBusy('test-postgres-connection') ||
-                    isBusy('migrate-to-postgres')
-                  }
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${isBusy('test-postgres-connection') ? 'animate-spin' : ''}`}
-                  />
-                  {isBusy('test-postgres-connection') ? 'Testing connection…' : 'Test connection'}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={() => void handleMigrateToPostgres()}
-                  disabled={
-                    !isOnline ||
-                    !databaseUrl.trim() ||
-                    isBusy('migrate-to-postgres') ||
-                    isBusy('test-postgres-connection') ||
-                    ((probeResult?.hasExistingData || needsOverwriteConfirm) && !overwriteExisting)
-                  }
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  {isBusy('migrate-to-postgres') ? (
-                    'Migrating database & switching…'
-                  ) : (
-                    <>
-                      Migrate all data &amp; switch to PostgreSQL
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </>
-                  )}
-                </Button>
-              </div>
-
-              {/* Latest migration summary */}
-              {lastMigrationReport && (
-                <div className="space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Migration complete · Active database is now PostgreSQL
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums">
-                      {lastMigrationReport.totalRowsCopied.toLocaleString()} rows copied ·{' '}
-                      {lastMigrationReport.durationMs} ms
-                    </span>
-                  </div>
-                  <p className="text-emerald-900/90 dark:text-emerald-200/90">
-                    Target: <code className="font-mono">{lastMigrationReport.target.host}</code> /{' '}
-                    <code className="font-mono">{lastMigrationReport.target.database}</code>
-                    {lastMigrationReport.createdDatabase
-                      ? ' · Database created automatically'
-                      : ''}
-                    {lastMigrationReport.migrationRunResult.applied.length > 0
-                      ? ` · ${lastMigrationReport.migrationRunResult.applied.length} schema migrations applied`
-                      : ' · Schema verified'}
-                  </p>
-                  {lastMigrationReport.tablesMigrated.some((t) => t.rowsCopied > 0) && (
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-emerald-200/80 pt-2 sm:grid-cols-3 dark:border-emerald-800/70">
-                      {lastMigrationReport.tablesMigrated
-                        .filter((t) => t.rowsCopied > 0)
-                        .map((t) => (
-                          <div
-                            key={t.table}
-                            className="flex items-center justify-between gap-2 font-mono text-[11px]"
-                          >
-                            <span className="truncate">{t.table}</span>
-                            <span className="font-semibold tabular-nums">
-                              {t.rowsCopied.toLocaleString()}
-                            </span>
-                          </div>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </AdminSettingsSection>
-
-          {/* 4. Fallback to Local SQLite (shown when currently on PostgreSQL & not locked by .env) */}
-          {status.driver === 'postgres' && (
-            <AdminSettingsSection
-              id="db-sqlite-fallback"
-              icon={<ShieldAlert className="h-4 w-4" />}
-              title="Local SQLite fallback"
-              description="Switch runtime storage back to the embedded local SQLite file without deleting data on your PostgreSQL server."
-            >
-              {status.envConfigured ? (
-                <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  Fallback to SQLite from the console is disabled while PostgreSQL environment
-                  variables (<code className="font-mono">DATABASE_URL</code> /{' '}
-                  <code className="font-mono">DB_DRIVER</code>) are configured on the server. Remove
-                  those environment variables and restart to revert to local SQLite.
-                </p>
-              ) : !confirmSqliteFallback ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950">
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    Reverts runtime reads and writes back to{' '}
-                    <code className="font-mono">{status.sqliteFilename || 'huduma.db'}</code>.
-                    Records created in PostgreSQL after cutover are not copied backwards
-                    automatically.
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setConfirmSqliteFallback(true)}
-                  >
-                    Switch back to local SQLite
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs text-red-900 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-200">
-                  <p className="font-semibold">
-                    Confirm switching live storage back to local SQLite?
-                  </p>
-                  <p className="leading-relaxed">
-                    New changes made while connected to PostgreSQL will remain on PostgreSQL and
-                    will not be synced back into the older local SQLite file.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => void handleSwitchBackToSqlite()}
-                      disabled={!isOnline || isBusy('switch-to-sqlite')}
-                    >
-                      {isBusy('switch-to-sqlite') ? 'Switching…' : 'Confirm switch to SQLite'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setConfirmSqliteFallback(false)}
-                      disabled={isBusy('switch-to-sqlite')}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </AdminSettingsSection>
-          )}
         </div>
       )}
     </AdminLayout>

@@ -26,9 +26,11 @@ import {
   type MigrationStatusReport,
 } from './migrator.ts';
 import {
+  backupPostgresToStagingSqlite,
   buildPgPoolConfig,
   ensurePostgresDatabaseAndPool,
   getEnvPostgresConfig,
+  inspectLocalSqliteBackupSnapshot,
   loadSavedRuntimePostgresConfigSync,
   maskPostgresConfig,
   migrateSqliteDataToPostgres,
@@ -40,17 +42,19 @@ import {
   summarizeActiveDatabaseTables,
   TargetPostgresNotEmptyError,
   type FullMigrationReport,
+  type LocalSqliteBackupStatus,
   type MaskedPostgresTarget,
   type ParsedPostgresConfig,
   type PgSslMode,
   type PostgresProbeResult,
+  type SqliteBackupMeta,
   type TableCopyStats,
 } from './postgresSetup.ts';
 import * as schema from './schema.ts';
 import * as pgSchema from './schema.pg.ts';
 import * as sqliteSchema from './schema.sqlite.ts';
 
-export {TargetPostgresNotEmptyError, type PgSslMode};
+export {TargetPostgresNotEmptyError, type LocalSqliteBackupStatus, type PgSslMode};
 
 export type AppDatabase = NodePgDatabase<typeof pgSchema>;
 export let activeDbDriver: DbDriver = resolveDbDriver();
@@ -405,8 +409,139 @@ export async function switchInitialSetupBackToSqlite(): Promise<void> {
   }
 }
 
-export async function switchDatabaseToLocalSqlite(): Promise<void> {
+export async function backupActivePostgresToLocalSqlite(): Promise<{
+  tablesBackedUp: TableCopyStats[];
+  totalRowsCopied: number;
+  durationMs: number;
+  sqliteBackup: LocalSqliteBackupStatus;
+}> {
+  if (activeDbDriver !== 'postgres' || !pgPoolInstance) {
+    throw new Error('Built-in SQLite backup is only used while connected to PostgreSQL.');
+  }
+  const startedAt = Date.now();
+  const sqlitePath = getConfiguredSqliteDbPath();
+  const stagingPath = `${sqlitePath}.${crypto.randomUUID()}.backup.tmp`;
+
+  const {tablesBackedUp, totalRowsCopied} = await backupPostgresToStagingSqlite(
+    pgPoolInstance,
+    stagingPath,
+  );
+
+  if (sqliteInstance) {
+    closeSqliteSafe(sqliteInstance);
+    sqliteInstance = null;
+  }
+
+  for (const suffix of ['-wal', '-shm']) {
+    const p = `${sqlitePath}${suffix}`;
+    if (fs.existsSync(p)) {
+      fs.unlinkSync(p);
+    }
+  }
+  fs.renameSync(stagingPath, sqlitePath);
+  try {
+    fs.chmodSync(sqlitePath, 0o600);
+  } catch {
+    // ignore chmod error
+  }
+
+  const backupMeta: SqliteBackupMeta = {
+    lastBackupAt: new Date().toISOString(),
+    totalTables: tablesBackedUp.length,
+    totalRows: totalRowsCopied,
+    sourceHost: activePgTargetMeta?.target.host ?? null,
+    sourceDatabase: activePgTargetMeta?.target.database ?? null,
+  };
+
+  if (activePgTargetMeta?.rawConfig && activePgTargetMeta.source === 'configured') {
+    const verifyHandle = new Database(sqlitePath, {readonly: true});
+    try {
+      saveRuntimePostgresProfile(activePgTargetMeta.rawConfig, verifyHandle, backupMeta);
+    } finally {
+      verifyHandle.close();
+    }
+  } else {
+    // Even if Postgres was pinned via env, keep sqliteBackup metadata recorded if file exists
+    const verifyHandle = new Database(sqlitePath, {readonly: true});
+    try {
+      const dummyOrMetaTarget = activePgTargetMeta?.rawConfig;
+      if (dummyOrMetaTarget) {
+        saveRuntimePostgresProfile(dummyOrMetaTarget, verifyHandle, backupMeta);
+      }
+    } catch {
+      // ignore metadata write errors when env-only Postgres has no writable profile
+    } finally {
+      verifyHandle.close();
+    }
+  }
+
+  const sqliteBackup = await inspectLocalSqliteBackupSnapshot();
+  return {
+    tablesBackedUp,
+    totalRowsCopied,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    sqliteBackup,
+  };
+}
+
+export async function restoreLocalSqliteBackupToActivePostgres(): Promise<{
+  tablesMigrated: TableCopyStats[];
+  totalRowsCopied: number;
+  migrationRunResult: MigrationRunResult;
+  durationMs: number;
+}> {
+  if (activeDbDriver !== 'postgres' || !pgPoolInstance) {
+    throw new Error('Restore from built-in SQLite requires an active PostgreSQL connection.');
+  }
+  const sqlitePath = getConfiguredSqliteDbPath();
+  if (!fs.existsSync(sqlitePath)) {
+    throw new Error('No built-in SQLite backup file exists yet. Run a PostgreSQL backup first.');
+  }
+
+  const startedAt = Date.now();
+  const backupSqlite = new Database(sqlitePath, {readonly: true});
+  try {
+    const summary = await summarizeActiveDatabaseTables({driver: 'sqlite', sqlite: backupSqlite});
+    if (summary.totalTables === 0 || summary.totalRows === 0) {
+      throw new Error('The built-in SQLite backup file is empty. Run a PostgreSQL backup first.');
+    }
+
+    const result = await migrateSqliteDataToPostgres(backupSqlite, pgPoolInstance, {
+      overwriteExisting: true,
+    });
+
+    await initAtRestEncryptionKey();
+    invalidateAppConfigCache();
+
+    return {
+      tablesMigrated: result.tablesMigrated,
+      totalRowsCopied: result.totalRowsCopied,
+      migrationRunResult: result.migrationRunResult,
+      durationMs: Math.max(1, Date.now() - startedAt),
+    };
+  } finally {
+    try {
+      backupSqlite.close();
+    } catch {
+      // ignore close failure
+    }
+  }
+}
+
+export async function switchDatabaseToLocalSqlite(options?: {
+  syncFromPostgresFirst?: boolean;
+}): Promise<{syncedBeforeSwitch: boolean; syncedRows: number}> {
+  let syncedBeforeSwitch = false;
+  let syncedRows = 0;
+
+  if (options?.syncFromPostgresFirst && activeDbDriver === 'postgres' && pgPoolInstance) {
+    const syncRes = await backupActivePostgresToLocalSqlite();
+    syncedBeforeSwitch = true;
+    syncedRows = syncRes.totalRowsCopied;
+  }
+
   await switchInitialSetupBackToSqlite();
+  return {syncedBeforeSwitch, syncedRows};
 }
 
 export async function migrateDatabaseToExternalPostgres(options: {
@@ -434,7 +569,9 @@ export async function migrateDatabaseToExternalPostgres(options: {
     let totalRowsCopied = 0;
     let migrationRunResult: MigrationRunResult;
 
-    if (activeDbDriver === 'sqlite' && sourceSqlite) {
+    const wasSqliteSource = activeDbDriver === 'sqlite';
+
+    if (wasSqliteSource && sourceSqlite) {
       const migrated = await migrateSqliteDataToPostgres(sourceSqlite, ensured.pool, {
         overwriteExisting: Boolean(options.overwriteExisting),
       });
@@ -442,8 +579,6 @@ export async function migrateDatabaseToExternalPostgres(options: {
       totalRowsCopied = migrated.totalRowsCopied;
       migrationRunResult = migrated.migrationRunResult;
     } else if (activeDbDriver === 'postgres' && pgPoolInstance) {
-      // Switching from one Postgres server to another: copy SQLite fallback is unavailable,
-      // so verify migrations and run PG-to-PG copy if not identical target.
       const prevMeta = activePgTargetMeta?.rawConfig;
       const sameTarget =
         prevMeta &&
@@ -455,24 +590,27 @@ export async function migrateDatabaseToExternalPostgres(options: {
         pgPool: ensured.pool,
       });
       if (!sameTarget) {
-        const tempSqlite = openSqliteConnection();
-        try {
-          // Stage via a clean local SQLite snapshot only if desired, OR copy directly PG -> PG using same column intersection
-          await migratePostgresDataToPostgres(pgPoolInstance, ensured.pool, {
-            overwriteExisting: Boolean(options.overwriteExisting),
-          }).then((res) => {
-            tablesMigrated = res.tablesMigrated;
-            totalRowsCopied = res.totalRowsCopied;
-          });
-        } finally {
-          closeSqliteSafe(tempSqlite);
-        }
+        await migratePostgresDataToPostgres(pgPoolInstance, ensured.pool, {
+          overwriteExisting: Boolean(options.overwriteExisting),
+        }).then((res) => {
+          tablesMigrated = res.tablesMigrated;
+          totalRowsCopied = res.totalRowsCopied;
+        });
       }
     } else {
       throw new Error('No active source database connection available to migrate from.');
     }
 
-    const target = saveRuntimePostgresProfile(parsed, sourceSqlite);
+    const sqliteBackupMeta: SqliteBackupMeta | undefined = wasSqliteSource
+      ? {
+          lastBackupAt: new Date().toISOString(),
+          totalTables: tablesMigrated.length,
+          totalRows: totalRowsCopied,
+          sourceHost: parsed.host,
+          sourceDatabase: parsed.database,
+        }
+      : undefined;
+    const target = saveRuntimePostgresProfile(parsed, sourceSqlite, sqliteBackupMeta);
 
     const prevPg = pgPoolInstance;
     const prevSqlite = sqliteInstance;
@@ -665,6 +803,7 @@ export async function getDatabaseRuntimeStatus(): Promise<{
   target: MaskedPostgresTarget | null;
   sqliteFilename: string | null;
   configuredAt: string | null;
+  sqliteBackup: LocalSqliteBackupStatus;
   migrationStatus: MigrationStatusReport;
   summary: {
     totalTables: number;
@@ -672,12 +811,15 @@ export async function getDatabaseRuntimeStatus(): Promise<{
     tables: TableCopyStats[];
   };
 }> {
-  const migrationStatus = await getDatabaseMigrationStatus();
-  const summary = await summarizeActiveDatabaseTables({
-    driver: activeDbDriver,
-    sqlite: sqliteInstance,
-    pgPool: pgPoolInstance,
-  });
+  const [migrationStatus, summary, sqliteBackup] = await Promise.all([
+    getDatabaseMigrationStatus(),
+    summarizeActiveDatabaseTables({
+      driver: activeDbDriver,
+      sqlite: sqliteInstance,
+      pgPool: pgPoolInstance,
+    }),
+    inspectLocalSqliteBackupSnapshot(),
+  ]);
 
   const envDriver = (process.env.DB_DRIVER || process.env.DB_CLIENT || '').trim() || null;
   const envConfigured = hasEnvPostgresConfig() || Boolean(envDriver && envDriver !== 'auto');
@@ -691,6 +833,7 @@ export async function getDatabaseRuntimeStatus(): Promise<{
     sqliteFilename:
       activeDbDriver === 'sqlite' ? path.basename(getConfiguredSqliteDbPath()) : null,
     configuredAt: activeDbDriver === 'postgres' ? activePgTargetMeta?.configuredAt || null : null,
+    sqliteBackup,
     migrationStatus,
     summary,
   };

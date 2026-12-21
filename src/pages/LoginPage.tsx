@@ -424,17 +424,28 @@ export const LoginPage: React.FC = () => {
             ? 2
             : 1;
 
-  // Guard setup step so reloading on a cleared or partial session never strands users on Step 2/3.
-  const step1Ready = Boolean(
+  // Guard setup step so Step 01 is Database storage (supports direct replica attach without centre setup),
+  // Step 02 is Centre identity, Step 03 is Emblem, and Step 04 is Admin account.
+  const activeServerDriver: DbDriverType = bootstrap?.database?.driver ?? 'sqlite';
+  const dbStepReady =
+    (setupDbChoice === 'sqlite' && activeServerDriver === 'sqlite') ||
+    activeServerDriver === 'postgres';
+  const centreStepReady = Boolean(
     appName.trim() &&
       centerLocation.trim() &&
       supportEmail.trim().includes('@') &&
       validateKenyanSupportPhone(supportPhone).valid,
   );
-  const effectiveSetupStep: SetupStep = !step1Ready ? 1 : setupStep;
-  const reachableSetupStep: SetupStep = !step1Ready
+  const effectiveSetupStep: SetupStep = !dbStepReady
     ? 1
-    : (Math.min(4, Math.max(2, highestSetupStep, effectiveSetupStep)) as SetupStep);
+    : setupStep > 2 && !centreStepReady
+      ? 2
+      : setupStep;
+  const reachableSetupStep: SetupStep = !dbStepReady
+    ? 1
+    : !centreStepReady
+      ? (Math.min(2, Math.max(2, effectiveSetupStep)) as SetupStep)
+      : (Math.min(4, Math.max(3, highestSetupStep, effectiveSetupStep)) as SetupStep);
 
   useEffect(() => {
     if (!bootstrap?.database || setupDbSyncedFromBootstrap) return;
@@ -756,6 +767,17 @@ export const LoginPage: React.FC = () => {
   const handleNextSetupStep = () => {
     setError(null);
     if (effectiveSetupStep === 1) {
+      if (setupDbChoice === 'postgres' && activeServerDriver !== 'postgres') {
+        fail(
+          'Connect and prepare your PostgreSQL database first, or switch to Built-in SQLite to continue.',
+          'PostgreSQL not connected yet',
+        );
+        return;
+      }
+      goToStep(2);
+      return;
+    }
+    if (effectiveSetupStep === 2) {
       if (!centerLocation.trim()) {
         fail('Select your Huduma Centre location before continuing.');
         return;
@@ -774,22 +796,10 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setSupportPhone(check.normalized);
-      goToStep(2);
-      return;
-    }
-    if (effectiveSetupStep === 2) {
       goToStep(3);
       return;
     }
     if (effectiveSetupStep === 3) {
-      const activeServerDriver = bootstrap?.database?.driver ?? 'sqlite';
-      if (setupDbChoice === 'postgres' && activeServerDriver !== 'postgres') {
-        fail(
-          'Connect and prepare your PostgreSQL database first, or select Built-in SQLite to continue.',
-          'PostgreSQL not connected yet',
-        );
-        return;
-      }
       goToStep(4);
     }
   };
@@ -848,7 +858,7 @@ export const LoginPage: React.FC = () => {
       await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
       if (res.hasExistingAdmin) {
         clearSavedInputs();
-        const msg = `Connected to existing Huduma PostgreSQL database "${res.target.database}". Sign in with your administrator credentials.`;
+        const msg = `Connected to existing Huduma PostgreSQL database "${res.target.database}". Sign in with your existing administrator or staff account.`;
         setNotice(msg);
         toast.success(msg);
         return;
@@ -857,7 +867,7 @@ export const LoginPage: React.FC = () => {
         ? `Created PostgreSQL database "${res.target.database}" and applied ${res.migrationsTotal} migrations.`
         : `Connected PostgreSQL database "${res.target.database}" (${res.migrationsTotal} migrations ready).`;
       toast.success(msg);
-      goToStep(4);
+      goToStep(2);
     } catch (err) {
       fail(err instanceof Error ? err.message : 'Failed to connect PostgreSQL database.');
     } finally {
@@ -1841,8 +1851,8 @@ export const LoginPage: React.FC = () => {
                 Set up your Huduma service hub.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Configure your centre identity, emblem, database storage, and primary administrator
-                account to launch the workspace.
+                Choose database storage first — connect an existing PostgreSQL replica directly to
+                sign in, or initialize a new Huduma Centre workspace.
               </p>
             </div>
             <nav aria-label="Setup progress" className="flex shrink-0 items-center gap-1.5 pt-3.5">
@@ -2022,235 +2032,82 @@ export const LoginPage: React.FC = () => {
               <AnimatePresence mode="wait">
                 {effectiveSetupStep === 1 && (
                   <motion.div key="setup-step-1" {...stepAnim} className="space-y-5">
-                    <div>
-                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">01.</span> Centre identity &amp; location
-                      </h2>
-                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Pick your Huduma Centre location first — the official centre name fills in automatically and can be adjusted if needed.
-                      </p>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Huduma Centre location (Kenya)" className="sm:col-span-2">
-                        {(id) => (
-                          <HudumaCentreSelect
-                            id={id}
-                            required
-                            value={centerLocation}
-                            onChange={handleLocationPicked}
-                            placeholder="Search 61 Huduma Centres in Kenya..."
-                          />
-                        )}
-                      </Field>
-                      <Field
-                        label="Huduma Centre name"
-                        hint={centerLocation ? 'Automatically populated from your picked location.' : 'Pick a Huduma Centre location above first.'}
-                        className="sm:col-span-2"
-                      >
-                        {(id) => (
-                          <input
-                            id={id}
-                            type="text"
-                            required
-                            value={appName}
-                            onChange={(e) => {
-                              const nextName = e.target.value;
-                              if (nextName.trim().toLowerCase() !== appName.trim().toLowerCase()) {
-                                clearAutoFilledSetupFields();
-                              }
-                              appNameEditedRef.current = Boolean(nextName.trim());
-                              setAppName(nextName);
-                            }}
-                            placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location above first'}
-                            className={inputCls}
-                          />
-                        )}
-                      </Field>
-                      <Field label="Official support email">
-                        {(id) => (
-                          <input
-                            id={id}
-                            type="email"
-                            required
-                            value={supportEmail}
-                            onChange={(e) => {
-                              supportEmailTouchedRef.current = true;
-                              delete autoFilledSetupRef.current.email;
-                              setSupportEmail(e.target.value);
-                            }}
-                            placeholder="support@hudumacentre.go.ke"
-                            className={inputCls}
-                          />
-                        )}
-                      </Field>
-                      <Field label="Support phone number (Kenyan or 4-digit)">
-                        {(id) => (
-                          <input
-                            id={id}
-                            type="tel"
-                            required
-                            value={supportPhone}
-                            onChange={(e) => {
-                              supportPhoneTouchedRef.current = true;
-                              delete autoFilledSetupRef.current.phone;
-                              setSupportPhone(e.target.value);
-                            }}
-                            placeholder="+254 712 345 678 or 1919"
-                            className={inputCls}
-                          />
-                        )}
-                      </Field>
-                    </div>
-
-                    <div className="flex justify-end pt-2">
-                      <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                        <span>Continue to centre emblem</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-
-                {effectiveSetupStep === 2 && (
-                  <motion.div key="setup-step-2" {...stepAnim} className="space-y-5">
-                    <div>
-                      <h2 className="font-display text-2xl font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
-                        <span className="text-red-600 dark:text-red-400">02.</span> Huduma Centre emblem
-                      </h2>
-                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Upload the official emblem for your Huduma Centre. It appears on the public
-                        centre page, #general lobby, Admin Console, and printable QR posters.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
-                      <CentreLogo
-                        logoUrl={appLogoPreview}
-                        centerName={appName || 'Huduma Centre'}
-                        size="lg"
-                        framed
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                          {appLogoPreview ? 'Live emblem preview' : 'Default Huduma crest preview'}
-                        </div>
-                        <div className="mt-0.5 truncate text-base font-bold text-black dark:text-white">
-                          {appName || 'Huduma Centre'}
-                        </div>
-                        <div className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
-                          {[centerLocation, supportEmail, supportPhone].filter(Boolean).join(' · ')}
-                        </div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                          <span className="text-red-600 dark:text-red-400">01.</span> Database storage
+                        </h2>
+                        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                          {setupDbChoice === 'sqlite'
+                            ? 'Starting fresh with built-in SQLite storage.'
+                            : 'Connecting an external PostgreSQL database (new centre or existing replica).'}
+                        </p>
                       </div>
-                    </div>
-
-                    <ImagePickerDropzone
-                      label="Huduma Centre emblem (optional, PNG, JPG, WEBP, SVG, ICO up to 5 MB)"
-                      file={appLogoFile}
-                      previewUrl={appLogoPreview}
-                      previewAlt={`${appName || 'Huduma Centre'} emblem preview`}
-                      emptyTitle="Choose a Huduma Centre emblem"
-                      emptyDescription="Drag & drop an image, paste, or click to browse. Leave blank to use the default Huduma Centre crest."
-                      filledDescription="Click, paste, or drag & drop a new image to replace, or remove to use the default crest."
-                      onSelectFile={handleFilePreview}
-                      onRemove={handleRemoveLogo}
-                      onError={(msg) => fail(msg, 'Emblem upload')}
-                    />
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                      <button type="button" onClick={() => goToStep(1)} className={outlineBtn}>
-                        <ArrowLeft className="h-4 w-4" />
-                        <span>Back</span>
-                      </button>
-                      <div className="flex items-center gap-2.5">
-                        {!appLogoFile && (
-                          <button type="button" onClick={() => goToStep(3)} className={outlineBtn}>
-                            <span>Skip for now</span>
-                          </button>
-                        )}
-                        <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                          <span>Continue to database setup</span>
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-
-                {effectiveSetupStep === 3 && (
-                  <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
-                    <div>
-                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">03.</span> Database storage
-                      </h2>
-                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Use the built-in SQLite database or connect an external PostgreSQL server
-                        now. If the named PostgreSQL database does not exist yet, it will be created
-                        automatically and all schema migrations will run.
-                      </p>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        disabled={setupDbBusy !== null}
-                        onClick={() => void handleUseSetupSqlite()}
-                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
-                          setupDbChoice === 'sqlite'
-                            ? 'border-red-600 bg-red-50/60 dark:border-red-500 dark:bg-red-950/30'
-                            : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700'
-                        }`}
-                      >
-                        <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-neutral-700 dark:text-neutral-300" />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-neutral-900 dark:text-white">
-                            Built-in SQLite
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                            Zero-config local database. Ready immediately, and you can migrate all
-                            data to PostgreSQL later in Admin Console.
-                          </p>
-                          {(bootstrap?.database?.driver ?? 'sqlite') === 'sqlite' && (
-                            <div className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                              Active engine
-                            </div>
-                          )}
-                        </div>
-                      </button>
-
                       <button
                         type="button"
                         disabled={setupDbBusy !== null}
                         onClick={() => {
-                          resetFeedback();
-                          setSetupDbChoice('postgres');
+                          if (setupDbChoice === 'sqlite') {
+                            resetFeedback();
+                            setSetupDbChoice('postgres');
+                          } else {
+                            void handleUseSetupSqlite();
+                          }
                         }}
-                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
-                          setupDbChoice === 'postgres'
-                            ? 'border-red-600 bg-red-50/60 dark:border-red-500 dark:bg-red-950/30'
-                            : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700'
-                        }`}
+                        className={outlineBtn}
                       >
-                        <Database className="mt-0.5 h-5 w-5 shrink-0 text-neutral-700 dark:text-neutral-300" />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-neutral-900 dark:text-white">
-                            External PostgreSQL
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                            Connect Neon, Supabase, Render, RDS, or self-hosted PostgreSQL via
-                            connection URL.
-                          </p>
-                          {bootstrap?.database?.driver === 'postgres' && (
-                            <div className="mt-2 truncate text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                              Connected · {bootstrap.database.target?.database || 'PostgreSQL'}
-                            </div>
-                          )}
-                        </div>
+                        {setupDbChoice === 'sqlite' ? (
+                          <>
+                            <Database className="h-3.5 w-3.5" />
+                            <span>Use external PostgreSQL</span>
+                          </>
+                        ) : (
+                          <>
+                            <HardDrive className="h-3.5 w-3.5" />
+                            <span>Use built-in SQLite</span>
+                          </>
+                        )}
                       </button>
                     </div>
 
-                    {setupDbChoice === 'postgres' && (
+                    {setupDbChoice === 'sqlite' ? (
                       <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                        <div className="flex items-start gap-3">
+                          <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-neutral-700 dark:text-neutral-300" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-neutral-900 dark:text-white">
+                              Built-in SQLite active
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              Zero-config local database ready immediately. You can migrate all
+                              records to an external PostgreSQL server anytime in Admin Console, or
+                              toggle to PostgreSQL above if this instance should connect to an
+                              existing database.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                          <button
+                            type="button"
+                            disabled={setupDbBusy !== null}
+                            onClick={handleNextSetupStep}
+                            className={primaryBtn}
+                          >
+                            <span>Continue to centre identity</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                          If this external PostgreSQL database already contains an administrator and
+                          Huduma Centre records, connecting automatically skips centre setup and
+                          opens Sign In for this replica instance. Empty databases are created if
+                          missing and initialized with all migrations.
+                        </p>
+
                         <Field
                           label="External PostgreSQL URL"
                           hint="Include the database name at the end (e.g. postgresql://user:pass@host:5432/huduma_hub)."
@@ -2345,79 +2202,234 @@ export const LoginPage: React.FC = () => {
                               )}
                               {!setupDbProbe.databaseExists && !setupDbProbe.canCreateDb && (
                                 <div className="font-medium text-amber-700 dark:text-amber-400">
-                                  Warning: this PostgreSQL user does not advertise CREATEDB privilege.
-                                  Pre-create "{setupDbProbe.target.database}" if creation fails.
+                                  Warning: this PostgreSQL user does not advertise CREATEDB
+                                  privilege. Pre-create "{setupDbProbe.target.database}" if creation
+                                  fails.
                                 </div>
                               )}
                               {setupDbProbe.hasExistingAdmin && (
                                 <div className="font-medium text-emerald-700 dark:text-emerald-400">
-                                  Existing administrator found in PostgreSQL ({setupDbProbe.existingUsersCount}{' '}
-                                  users). Connecting will switch straight to Sign In.
+                                  Existing administrator found in PostgreSQL (
+                                  {setupDbProbe.existingUsersCount} users). Connecting will attach
+                                  this replica and open Sign In directly.
                                 </div>
                               )}
                             </div>
                           </div>
                         )}
 
-                        {bootstrap?.database?.driver === 'postgres' && !setupDbUrl.trim() && (
+                        {activeServerDriver === 'postgres' && !setupDbUrl.trim() && (
                           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-                            PostgreSQL is currently active ({bootstrap.database.target?.host}:
-                            {bootstrap.database.target?.port}/{bootstrap.database.target?.database}
-                            ). You can continue to create the administrator account or paste a
-                            different connection link above.
+                            PostgreSQL is currently connected ({bootstrap?.database?.target?.host}:
+                            {bootstrap?.database?.target?.port}/
+                            {bootstrap?.database?.target?.database}). Continue to set up a new
+                            centre on it, or paste a different URL above.
                           </div>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                          <button
-                            type="button"
-                            disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
-                            onClick={() => void handleTestSetupPostgres()}
-                            className={outlineBtn}
-                          >
-                            <span>
-                              {setupDbBusy === 'test' ? 'Testing connection…' : 'Test connection'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
-                            onClick={() => void handleConnectSetupPostgres()}
-                            className={primaryBtn}
-                          >
-                            <span>
-                              {setupDbBusy === 'connect'
-                                ? 'Creating DB & migrating schema…'
-                                : 'Connect & run migrations'}
-                            </span>
-                            <ArrowRight className="h-4 w-4" />
-                          </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
+                              onClick={() => void handleTestSetupPostgres()}
+                              className={outlineBtn}
+                            >
+                              <span>
+                                {setupDbBusy === 'test'
+                                  ? 'Testing connection…'
+                                  : 'Test connection'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
+                              onClick={() => void handleConnectSetupPostgres()}
+                              className={primaryBtn}
+                            >
+                              <span>
+                                {setupDbBusy === 'connect'
+                                  ? 'Connecting & migrating…'
+                                  : 'Connect & run migrations'}
+                              </span>
+                              <ArrowRight className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          {activeServerDriver === 'postgres' && (
+                            <button
+                              type="button"
+                              disabled={setupDbBusy !== null}
+                              onClick={handleNextSetupStep}
+                              className={primaryBtn}
+                            >
+                              <span>Continue to centre identity</span>
+                              <ArrowRight className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
+                  </motion.div>
+                )}
+
+                {effectiveSetupStep === 2 && (
+                  <motion.div key="setup-step-2" {...stepAnim} className="space-y-5">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">02.</span> Centre identity &amp; location
+                      </h2>
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Pick your Huduma Centre location first — the official centre name fills in automatically and can be adjusted if needed.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Huduma Centre location (Kenya)" className="sm:col-span-2">
+                        {(id) => (
+                          <HudumaCentreSelect
+                            id={id}
+                            required
+                            value={centerLocation}
+                            onChange={handleLocationPicked}
+                            placeholder="Search 61 Huduma Centres in Kenya..."
+                          />
+                        )}
+                      </Field>
+                      <Field
+                        label="Huduma Centre name"
+                        hint={centerLocation ? 'Automatically populated from your picked location.' : 'Pick a Huduma Centre location above first.'}
+                        className="sm:col-span-2"
+                      >
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            value={appName}
+                            onChange={(e) => {
+                              const nextName = e.target.value;
+                              if (nextName.trim().toLowerCase() !== appName.trim().toLowerCase()) {
+                                clearAutoFilledSetupFields();
+                              }
+                              appNameEditedRef.current = Boolean(nextName.trim());
+                              setAppName(nextName);
+                            }}
+                            placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location above first'}
+                            className={inputCls}
+                          />
+                        )}
+                      </Field>
+                      <Field label="Official support email">
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="email"
+                            required
+                            value={supportEmail}
+                            onChange={(e) => {
+                              supportEmailTouchedRef.current = true;
+                              delete autoFilledSetupRef.current.email;
+                              setSupportEmail(e.target.value);
+                            }}
+                            placeholder="support@hudumacentre.go.ke"
+                            className={inputCls}
+                          />
+                        )}
+                      </Field>
+                      <Field label="Support phone number (Kenyan or 4-digit)">
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="tel"
+                            required
+                            value={supportPhone}
+                            onChange={(e) => {
+                              supportPhoneTouchedRef.current = true;
+                              delete autoFilledSetupRef.current.phone;
+                              setSupportPhone(e.target.value);
+                            }}
+                            placeholder="+254 712 345 678 or 1919"
+                            className={inputCls}
+                          />
+                        )}
+                      </Field>
+                    </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                      <button
-                        type="button"
-                        disabled={setupDbBusy !== null}
-                        onClick={() => goToStep(2)}
-                        className={outlineBtn}
-                      >
+                      <button type="button" onClick={() => goToStep(1)} className={outlineBtn}>
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
                       </button>
-                      {(setupDbChoice === 'sqlite' ||
-                        bootstrap?.database?.driver === 'postgres') && (
-                        <button
-                          type="button"
-                          disabled={setupDbBusy !== null}
-                          onClick={handleNextSetupStep}
-                          className={primaryBtn}
-                        >
+                      <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
+                        <span>Continue to centre emblem</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+
+                {effectiveSetupStep === 3 && (
+                  <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
+                        <span className="text-red-600 dark:text-red-400">03.</span> Huduma Centre emblem
+                      </h2>
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Upload the official emblem for your Huduma Centre. It appears on the public
+                        centre page, #general lobby, Admin Console, and printable QR posters.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                      <CentreLogo
+                        logoUrl={appLogoPreview}
+                        centerName={appName || 'Huduma Centre'}
+                        size="lg"
+                        framed
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                          {appLogoPreview ? 'Live emblem preview' : 'Default Huduma crest preview'}
+                        </div>
+                        <div className="mt-0.5 truncate text-base font-bold text-black dark:text-white">
+                          {appName || 'Huduma Centre'}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
+                          {[centerLocation, supportEmail, supportPhone].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <ImagePickerDropzone
+                      label="Huduma Centre emblem (optional, PNG, JPG, WEBP, SVG, ICO up to 5 MB)"
+                      file={appLogoFile}
+                      previewUrl={appLogoPreview}
+                      previewAlt={`${appName || 'Huduma Centre'} emblem preview`}
+                      emptyTitle="Choose a Huduma Centre emblem"
+                      emptyDescription="Drag & drop an image, paste, or click to browse. Leave blank to use the default Huduma Centre crest."
+                      filledDescription="Click, paste, or drag & drop a new image to replace, or remove to use the default crest."
+                      onSelectFile={handleFilePreview}
+                      onRemove={handleRemoveLogo}
+                      onError={(msg) => fail(msg, 'Emblem upload')}
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <button type="button" onClick={() => goToStep(2)} className={outlineBtn}>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+                      <div className="flex items-center gap-2.5">
+                        {!appLogoFile && (
+                          <button type="button" onClick={() => goToStep(4)} className={outlineBtn}>
+                            <span>Skip for now</span>
+                          </button>
+                        )}
+                        <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
                           <span>Continue to admin account</span>
                           <ArrowRight className="h-4 w-4" />
                         </button>
-                      )}
+                      </div>
                     </div>
                   </motion.div>
                 )}
