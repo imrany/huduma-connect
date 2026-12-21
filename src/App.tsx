@@ -76,6 +76,7 @@ import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
+import {CustomNotFoundPage} from './pages/NotFoundPage.tsx';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -745,7 +746,7 @@ const routeTree = rootRoute.addChildren([
 
 const router = createRouter({
   routeTree,
-  defaultNotFoundComponent: IndexRedirect,
+  defaultNotFoundComponent: CustomNotFoundPage,
 });
 
 declare module '@tanstack/react-router' {
