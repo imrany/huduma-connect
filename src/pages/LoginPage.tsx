@@ -26,6 +26,7 @@ import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {TermsCheckbox} from '../components/TermsConsentCheckbox.tsx';
 import {AuthField as Field} from '../components/ui/form-field.tsx';
+import {Select} from '../components/ui/input.tsx';
 import {AuthPasswordInput as PasswordInput} from '../components/ui/password-input.tsx';
 import {SegmentedTabs} from '../components/ui/segmented-tabs.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
@@ -2136,7 +2137,7 @@ export const LoginPage: React.FC = () => {
                         <div className="grid gap-4 sm:grid-cols-2">
                           <Field label="TLS / SSL mode">
                             {(id) => (
-                              <select
+                              <Select
                                 id={id}
                                 value={setupDbSslMode}
                                 onChange={(e) => {
@@ -2149,7 +2150,7 @@ export const LoginPage: React.FC = () => {
                                 <option value="require">Require verified TLS</option>
                                 <option value="no-verify">Allow self-signed TLS (no-verify)</option>
                                 <option value="disable">Disable TLS (local / private VPC)</option>
-                              </select>
+                              </Select>
                             )}
                           </Field>
 

@@ -48,7 +48,11 @@ import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
 import {AdminSettingsDatabasePage} from './pages/AdminSettingsDatabasePage.tsx';
 import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
 import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
+import {AdminSponsorCampaignDeletePage} from './pages/AdminSponsorCampaignDeletePage.tsx';
+import {AdminSponsorCampaignFormPage} from './pages/AdminSponsorCampaignFormPage.tsx';
 import {AdminSponsorCreatePage} from './pages/AdminSponsorCreatePage.tsx';
+import {AdminSponsorDeletePage} from './pages/AdminSponsorDeletePage.tsx';
+import {AdminSponsorEditPage} from './pages/AdminSponsorEditPage.tsx';
 import {AdminSponsorsPage} from './pages/AdminSponsorsPage.tsx';
 import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
 import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
@@ -599,6 +603,15 @@ const adminUserEditRoute = createRoute({
 const adminSponsorsRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/sponsors',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {tab?: 'partners' | 'campaigns' | 'simulator'} => {
+    const tab = search.tab;
+    if (tab === 'partners' || tab === 'campaigns' || tab === 'simulator') {
+      return {tab};
+    }
+    return {};
+  },
   component: AdminSponsorsPage,
 });
 
@@ -606,6 +619,40 @@ const adminSponsorCreateRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/sponsors/new',
   component: AdminSponsorCreatePage,
+});
+
+const adminSponsorEditRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/sponsors/$sponsorId/edit',
+  component: AdminSponsorEditPage,
+});
+
+const adminSponsorDeleteRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/sponsors/$sponsorId/delete',
+  component: AdminSponsorDeletePage,
+});
+
+const adminSponsorCampaignCreateRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/sponsors/campaigns/new',
+  validateSearch: (search: Record<string, unknown>): {sponsorId?: number} => {
+    const raw = Number(search.sponsorId);
+    return Number.isInteger(raw) && raw > 0 ? {sponsorId: raw} : {};
+  },
+  component: AdminSponsorCampaignFormPage,
+});
+
+const adminSponsorCampaignEditRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/sponsors/campaigns/$campaignId/edit',
+  component: AdminSponsorCampaignFormPage,
+});
+
+const adminSponsorCampaignDeleteRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/sponsors/campaigns/$campaignId/delete',
+  component: AdminSponsorCampaignDeletePage,
 });
 
 const adminInfoRoute = createRoute({
@@ -724,6 +771,11 @@ const routeTree = rootRoute.addChildren([
     adminPostersRoute,
     adminSponsorsRoute,
     adminSponsorCreateRoute,
+    adminSponsorEditRoute,
+    adminSponsorDeleteRoute,
+    adminSponsorCampaignCreateRoute,
+    adminSponsorCampaignEditRoute,
+    adminSponsorCampaignDeleteRoute,
     adminUsersRoute,
     adminUserCreateRoute,
     adminUserEditRoute,
