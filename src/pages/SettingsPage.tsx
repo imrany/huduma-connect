@@ -2347,20 +2347,6 @@ export const SettingsPage: React.FC = () => {
                           Test match
                         </Button>
                       )}
-                      {user.hasFaceReference && !hasAllFaceAngles && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={faceBusy || !isOnline}
-                          onClick={() => {
-                            setRemoveFacePassword('');
-                            setShowRemoveFaceConfirm(true);
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      )}
                       {user.hasFaceReference && (
                         <Button
                           type="button"
