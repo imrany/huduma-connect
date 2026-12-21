@@ -733,6 +733,12 @@ async function prepareEnrolledFaceSamples(
     }
   };
 
+  if (!primaryImageDataUrl || typeof primaryImageDataUrl !== 'string' || !primaryImageDataUrl.trim()) {
+    throw new FaceVerificationError(
+      'Capture your front-facing photo first before saving your face reference profile.',
+      400,
+    );
+  }
   let primarySaved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
   try {
     primarySaved = await storeFaceSnapshotDataUrl(primaryImageDataUrl, {
