@@ -1493,7 +1493,7 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={sponsorDialogOpen}
         onOpenChange={setSponsorDialogOpen}
-        maxWidthClassName="max-w-2xl"
+        fullScreen
       >
         <DialogHeader onClose={() => setSponsorDialogOpen(false)}>
           <DialogTitle>Edit partner</DialogTitle>
@@ -1502,7 +1502,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void handleSaveSponsor(e)} className="flex min-h-0 flex-1 flex-col">
-          <DialogBody className="space-y-4">
+          <DialogBody className="mx-auto w-full max-w-4xl space-y-4">
           {sponsorFormError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
               {sponsorFormError}
@@ -1735,7 +1735,7 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={campaignDialogOpen}
         onOpenChange={setCampaignDialogOpen}
-        maxWidthClassName="max-w-2xl"
+        fullScreen
       >
         <DialogHeader onClose={() => setCampaignDialogOpen(false)}>
           <DialogTitle>{editingCampaign ? 'Edit ad campaign' : 'New ad campaign'}</DialogTitle>
@@ -1745,7 +1745,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void handleSaveCampaign(e)} className="flex min-h-0 flex-1 flex-col">
-          <DialogBody className="space-y-4">
+          <DialogBody className="mx-auto w-full max-w-4xl space-y-4">
           {campaignFormError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
               {campaignFormError}
@@ -2378,15 +2378,25 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={Boolean(deleteSponsorTarget)}
         onOpenChange={(open) => !open && setDeleteSponsorTarget(null)}
-        maxWidthClassName="max-w-md"
+        fullScreen
       >
         <DialogHeader onClose={() => setDeleteSponsorTarget(null)}>
           <DialogTitle>Remove partner?</DialogTitle>
           <DialogDescription>
-            This permanently deletes <strong>{deleteSponsorTarget?.name}</strong> and all of its ad
-            campaigns and analytics.
+            Confirm permanent removal of this partner and its associated campaigns.
           </DialogDescription>
         </DialogHeader>
+        <DialogBody className="flex items-center justify-center">
+          <div className="w-full max-w-md space-y-2 text-center">
+            <p className="font-display text-lg font-bold text-black dark:text-white">
+              Remove {deleteSponsorTarget?.name}?
+            </p>
+            <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+              This permanently deletes <strong>{deleteSponsorTarget?.name}</strong> and all of its
+              ad campaigns and analytics.
+            </p>
+          </div>
+        </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setDeleteSponsorTarget(null)}>
             Cancel
@@ -2406,14 +2416,24 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={Boolean(deleteCampaignTarget)}
         onOpenChange={(open) => !open && setDeleteCampaignTarget(null)}
-        maxWidthClassName="max-w-md"
+        fullScreen
       >
         <DialogHeader onClose={() => setDeleteCampaignTarget(null)}>
           <DialogTitle>Delete campaign?</DialogTitle>
           <DialogDescription>
-            This permanently deletes <strong>{deleteCampaignTarget?.title}</strong> and its stats.
+            Confirm permanent removal of this ad campaign and its analytics.
           </DialogDescription>
         </DialogHeader>
+        <DialogBody className="flex items-center justify-center">
+          <div className="w-full max-w-md space-y-2 text-center">
+            <p className="font-display text-lg font-bold text-black dark:text-white">
+              Delete {deleteCampaignTarget?.title}?
+            </p>
+            <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+              This permanently deletes <strong>{deleteCampaignTarget?.title}</strong> and its stats.
+            </p>
+          </div>
+        </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setDeleteCampaignTarget(null)}>
             Cancel

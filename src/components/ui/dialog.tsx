@@ -10,6 +10,7 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
   maxWidthClassName?: string;
+  fullScreen?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -19,6 +20,7 @@ export const Dialog: React.FC<DialogProps> = ({
   onOpenChange,
   children,
   maxWidthClassName = 'max-w-lg',
+  fullScreen = false,
   className,
   style,
 }) => {
@@ -49,22 +51,28 @@ export const Dialog: React.FC<DialogProps> = ({
           exit={{opacity: 0}}
           transition={{duration: 0.14}}
           onClick={() => onOpenChange(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs sm:p-4"
+          className={cn(
+            'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs',
+            fullScreen ? 'p-0' : 'p-3 sm:p-4',
+          )}
         >
           <DialogTitleIdContext.Provider value={titleId}>
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
-              initial={{scale: 0.96, opacity: 0, y: 6}}
-              animate={{scale: 1, opacity: 1, y: 0}}
-              exit={{scale: 0.96, opacity: 0, y: 6}}
+              initial={fullScreen ? {opacity: 0, y: 12} : {scale: 0.96, opacity: 0, y: 6}}
+              animate={fullScreen ? {opacity: 1, y: 0} : {scale: 1, opacity: 1, y: 0}}
+              exit={fullScreen ? {opacity: 0, y: 12} : {scale: 0.96, opacity: 0, y: 6}}
               transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
               onClick={(e) => e.stopPropagation()}
               style={style}
               className={cn(
-                'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
-                maxWidthClassName,
+                'flex w-full flex-col overflow-hidden bg-white text-black dark:bg-neutral-900 dark:text-neutral-100',
+                fullScreen
+                  ? 'h-dvh max-h-none max-w-none rounded-none border-0 shadow-none'
+                  : 'max-h-[90vh] rounded-2xl border border-neutral-200 shadow-2xl dark:border-neutral-800',
+                !fullScreen && maxWidthClassName,
                 className,
               )}
             >
