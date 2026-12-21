@@ -96,6 +96,7 @@ import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLig
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {useMediaLightboxChrome} from '../lib/useMediaLightboxChrome.ts';
+import {useMediaViewerGestures} from '../lib/useMediaViewerGestures.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
@@ -746,6 +747,32 @@ export const ChatWorkspacePage: React.FC = () => {
   const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
   const lightboxChrome = useMediaLightboxChrome(Boolean(lightboxImage));
   const lightboxChromeVisible = lightboxChrome.visible;
+  const lightboxGestures = useMediaViewerGestures({
+    enabled: Boolean(lightboxImage),
+    resetKey: lightboxImage ? `${lightboxImage.index}-${lightboxImage.items[lightboxImage.index]?.url ?? ''}` : null,
+    allowZoom: true,
+    allowHorizontalNav: Boolean(lightboxImage && lightboxImage.items.length > 1),
+    allowDismiss: true,
+    onNext: () => {
+      setLightboxDirection(1);
+      setLightboxImage((prev) =>
+        prev && prev.items.length > 1
+          ? {...prev, index: (prev.index + 1) % prev.items.length}
+          : prev,
+      );
+    },
+    onPrev: () => {
+      setLightboxDirection(-1);
+      setLightboxImage((prev) =>
+        prev && prev.items.length > 1
+          ? {...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length}
+          : prev,
+      );
+    },
+    onDismiss: () => setLightboxImage(null),
+    onSwipeUp: lightboxChrome.show,
+    onSingleTap: lightboxChrome.toggle,
+  });
   const [lightboxVideo, setLightboxVideo] = useState<VideoLightboxItem | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
   const [selectedRecipient, setSelectedRecipient] = useState<ChatParticipant | null>(null);
@@ -9654,7 +9681,9 @@ export const ChatWorkspacePage: React.FC = () => {
               animate={{opacity: 1}}
               exit={prefersReducedMotion ? undefined : {opacity: 0}}
               transition={{duration: 0.18}}
-              onClick={() => setLightboxImage(null)}
+              onClick={() => {
+                if (!lightboxGestures.shouldSuppressBackdropClick()) setLightboxImage(null);
+              }}
               onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
                 if (e.key === 'Escape') {
                   e.preventDefault();
@@ -9670,6 +9699,11 @@ export const ChatWorkspacePage: React.FC = () => {
                   stepLightbox(-1);
                 }
               }}
+              style={
+                lightboxGestures.dismissProgress > 0
+                  ? {backgroundColor: `rgba(0, 0, 0, ${Math.max(0.22, 0.92 - lightboxGestures.dismissProgress * 0.65)})`}
+                  : undefined
+              }
               className="fixed inset-0 z-[80] flex flex-col bg-black/92 text-white backdrop-blur-md focus:outline-none"
             >
               {/* Slim overlay top control bar (hide / show) */}
@@ -9750,7 +9784,10 @@ export const ChatWorkspacePage: React.FC = () => {
               )}
 
               {/* Animated main media stage */}
-              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-4">
+              <div
+                className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-2 sm:p-4"
+                {...lightboxGestures.handlers}
+              >
                 {total > 1 && (
                   <>
                     <button
@@ -9782,19 +9819,26 @@ export const ChatWorkspacePage: React.FC = () => {
                   </>
                 )}
 
-                <AnimatePresence mode="popLayout" custom={lightboxDirection}>
-                  <LightboxStageImage
-                    key={`${lightboxImage.index}-${activeItem.url}`}
-                    url={activeItem.url}
-                    name={activeItem.name}
-                    index={lightboxImage.index}
-                    direction={lightboxDirection}
-                    prefersReducedMotion={prefersReducedMotion}
-                    streamMb={videoStreamChunkMb}
-                    sizeBytes={activeItem.size}
-                    onToggleChrome={lightboxChrome.toggle}
-                  />
-                </AnimatePresence>
+                <div
+                  className="flex h-full w-full items-center justify-center will-change-transform"
+                  style={lightboxGestures.stageTransformStyle}
+                >
+                  <AnimatePresence mode="popLayout" custom={lightboxDirection}>
+                    <LightboxStageImage
+                      key={`${lightboxImage.index}-${activeItem.url}`}
+                      url={activeItem.url}
+                      name={activeItem.name}
+                      index={lightboxImage.index}
+                      direction={lightboxDirection}
+                      prefersReducedMotion={prefersReducedMotion}
+                      streamMb={videoStreamChunkMb}
+                      sizeBytes={activeItem.size}
+                      onToggleChrome={lightboxChrome.toggle}
+                      onMediaClick={lightboxGestures.handleMediaClick}
+                      onMediaDoubleClick={lightboxGestures.handleMediaDoubleClick}
+                    />
+                  </AnimatePresence>
+                </div>
               </div>
 
               {/* Overlay thumbnail filmstrip for bundled photos */}

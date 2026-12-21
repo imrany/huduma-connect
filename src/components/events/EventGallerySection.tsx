@@ -9,10 +9,11 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import type {EventGalleryImage} from '../../lib/api.ts';
 import {formatBytesCompact, isSaveDataEnabled} from '../../lib/imageOptimize.ts';
 import {useMediaLightboxChrome} from '../../lib/useMediaLightboxChrome.ts';
+import {useMediaViewerGestures} from '../../lib/useMediaViewerGestures.ts';
 
 interface EventGallerySectionProps {
   images: EventGalleryImage[];
@@ -103,7 +104,6 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
   const chromeVisible = chrome.visible;
   const [fullLoadedUrl, setFullLoadedUrl] = useState<string | null>(null);
   const [fullErroredUrl, setFullErroredUrl] = useState<string | null>(null);
-  const touchStartX = useRef<number | null>(null);
 
   const saveData = useMemo(() => isSaveDataEnabled(), []);
   const totalThumbBytes = useMemo(
@@ -133,6 +133,19 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
       return (idx + 1) % images.length;
     });
   }, [images.length]);
+
+  const gestures = useMediaViewerGestures({
+    enabled: activeIndex !== null,
+    resetKey: activeImage?.url ?? activeIndex,
+    allowZoom: true,
+    allowHorizontalNav: images.length > 1,
+    allowDismiss: true,
+    onNext: showNext,
+    onPrev: showPrev,
+    onDismiss: closeLightbox,
+    onSwipeUp: chrome.show,
+    onSingleTap: chrome.toggle,
+  });
 
   // Keyboard navigation & body scroll lock when lightbox is open
   useEffect(() => {
@@ -222,8 +235,15 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={`${eventTitle} photo ${activeIndex + 1} of ${images.length}`}
-          className="fixed inset-0 z-[90] flex flex-col bg-neutral-950/96 text-white backdrop-blur-sm"
-          onClick={closeLightbox}
+          className="fixed inset-0 z-[90] flex flex-col bg-neutral-950/96 text-white backdrop-blur-sm transition-opacity duration-150"
+          style={
+            gestures.dismissProgress > 0
+              ? {backgroundColor: `rgba(10, 10, 10, ${Math.max(0.25, 0.96 - gestures.dismissProgress * 0.65)})`}
+              : undefined
+          }
+          onClick={() => {
+            if (!gestures.shouldSuppressBackdropClick()) closeLightbox();
+          }}
         >
           {/* Slim overlay top toolbar (hide / show) */}
           <div
@@ -309,21 +329,11 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
 
           {/* Main progressive photo stage */}
           <div
-            className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4"
-            onClick={closeLightbox}
-            onTouchStart={(e) => {
-              touchStartX.current = e.touches[0]?.clientX ?? null;
+            className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-2 sm:p-4"
+            onClick={() => {
+              if (!gestures.shouldSuppressBackdropClick()) closeLightbox();
             }}
-            onTouchEnd={(e) => {
-              if (touchStartX.current === null) return;
-              const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-              const dx = endX - touchStartX.current;
-              touchStartX.current = null;
-              if (Math.abs(dx) > 48) {
-                if (dx < 0) showNext();
-                else showPrev();
-              }
-            }}
+            {...gestures.handlers}
           >
             {images.length > 1 && (
               <button
@@ -342,11 +352,10 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
             )}
 
             <div
-              className="relative flex max-h-full max-w-full cursor-pointer items-center justify-center"
-              onClick={(e) => {
-                e.stopPropagation();
-                chrome.toggle();
-              }}
+              className="relative flex max-h-full max-w-full cursor-pointer items-center justify-center will-change-transform"
+              style={gestures.stageTransformStyle}
+              onClick={gestures.handleMediaClick}
+              onDoubleClick={gestures.handleMediaDoubleClick}
             >
               {/* Instant cached thumbnail base layer while high-res WebP loads */}
               <img

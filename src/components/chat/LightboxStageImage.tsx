@@ -16,7 +16,20 @@ export const LightboxStageImage: React.FC<{
   streamMb?: number;
   sizeBytes?: number | null;
   onToggleChrome?: () => void;
-}> = ({url, name, index, direction, prefersReducedMotion, streamMb, sizeBytes, onToggleChrome}) => {
+  onMediaClick?: (e: React.MouseEvent<HTMLElement>) => void;
+  onMediaDoubleClick?: (e: React.MouseEvent<HTMLElement>) => void;
+}> = ({
+  url,
+  name,
+  index,
+  direction,
+  prefersReducedMotion,
+  streamMb,
+  sizeBytes,
+  onToggleChrome,
+  onMediaClick,
+  onMediaDoubleClick,
+}) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const effectiveStreamMb = readPreferredMediaStreamMb(streamMb);
   const streamChunkBytes = Math.round(effectiveStreamMb * 1024 * 1024);
@@ -124,10 +137,20 @@ export const LightboxStageImage: React.FC<{
           src={effectiveSrc}
           alt={name}
           decoding="async"
+          draggable={false}
           referrerPolicy="no-referrer"
           onClick={(e) => {
+            if (onMediaClick) {
+              onMediaClick(e);
+              return;
+            }
             e.stopPropagation();
             onToggleChrome?.();
+          }}
+          onDoubleClick={(e) => {
+            if (onMediaDoubleClick) {
+              onMediaDoubleClick(e);
+            }
           }}
           onLoad={() => {
             if (effectiveSrc) setStatus('loaded');
@@ -150,7 +173,7 @@ export const LightboxStageImage: React.FC<{
           }
           transition={{duration: 0.2, ease: EASE_OUT_EXPO}}
           className={`max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl ${
-            onToggleChrome ? 'cursor-pointer' : ''
+            onToggleChrome || onMediaClick ? 'cursor-pointer' : ''
           }`}
         />
       )}

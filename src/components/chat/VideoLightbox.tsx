@@ -12,6 +12,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {claimMediaPlayback, releaseMediaPlayback} from '../../lib/mediaPlaybackManager.ts';
 import {useMediaLightboxChrome} from '../../lib/useMediaLightboxChrome.ts';
+import {useMediaViewerGestures} from '../../lib/useMediaViewerGestures.ts';
 import {cn} from '../../lib/utils.ts';
 
 export interface VideoLightboxItem {
@@ -93,6 +94,17 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
     }
     onClose();
   }, [exitFullscreenIfNeeded, onClose, unlockOrientation]);
+
+  const gestures = useMediaViewerGestures({
+    enabled: Boolean(video) && !landscapeRotated,
+    resetKey: video?.url ?? null,
+    allowZoom: false,
+    allowHorizontalNav: false,
+    allowDismiss: true,
+    ignoreBottomPx: 64,
+    onDismiss: handleClose,
+    onSwipeUp: chrome.show,
+  });
 
   const toggleLandscapeMode = useCallback(async () => {
     const next = !landscapeRotated;
@@ -198,8 +210,15 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
       aria-modal="true"
       aria-label={`Video player: ${displayName}`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
+        if (e.target === e.currentTarget && !gestures.shouldSuppressBackdropClick()) {
+          handleClose();
+        }
       }}
+      style={
+        gestures.dismissProgress > 0
+          ? {backgroundColor: `rgba(0, 0, 0, ${Math.max(0.25, 0.95 - gestures.dismissProgress * 0.65)})`}
+          : undefined
+      }
       className="fixed inset-0 z-[120] flex flex-col bg-black/95 text-white backdrop-blur-xs select-none"
     >
       {/* Slim overlay top toolbar (hide / show) */}
@@ -312,18 +331,20 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
 
       {/* Video stage */}
       <div
-        className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-4"
+        className="relative flex flex-1 touch-pan-x items-center justify-center overflow-hidden p-1 sm:p-4"
         onClick={(e) => {
-          if (e.target === e.currentTarget) {
+          if (e.target === e.currentTarget && !gestures.shouldSuppressBackdropClick()) {
             chrome.toggle();
           }
         }}
+        {...gestures.handlers}
       >
         <div
+          style={!landscapeRotated ? gestures.stageTransformStyle : undefined}
           className={cn(
-            'relative flex items-center justify-center transition-transform duration-300 ease-out',
+            'relative flex items-center justify-center will-change-transform',
             landscapeRotated
-              ? 'fixed left-1/2 top-1/2 h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 bg-black p-2'
+              ? 'fixed left-1/2 top-1/2 h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 bg-black p-2 transition-transform duration-300 ease-out'
               : 'max-h-full w-full max-w-6xl',
           )}
         >
