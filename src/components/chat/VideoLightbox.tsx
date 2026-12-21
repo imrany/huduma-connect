@@ -11,6 +11,7 @@ import {
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {claimMediaPlayback, releaseMediaPlayback} from '../../lib/mediaPlaybackManager.ts';
+import {useMediaLightboxChrome} from '../../lib/useMediaLightboxChrome.ts';
 import {cn} from '../../lib/utils.ts';
 
 export interface VideoLightboxItem {
@@ -58,7 +59,8 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
   const [landscapeRotated, setLandscapeRotated] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [orientationLocked, setOrientationLocked] = useState(false);
-  const [controlsVisible, setControlsVisible] = useState(true);
+  const chrome = useMediaLightboxChrome(Boolean(video));
+  const controlsVisible = chrome.visible;
 
   const unlockOrientation = useCallback(() => {
     try {
@@ -146,7 +148,6 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
   useEffect(() => {
     if (!video) return;
     setLandscapeRotated(false);
-    setControlsVisible(true);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -204,6 +205,8 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
       {/* Slim overlay top toolbar (hide / show) */}
       <div
         onClick={(e) => e.stopPropagation()}
+        onMouseEnter={chrome.onChromePointerEnter}
+        onMouseLeave={chrome.onChromePointerLeave}
         className={cn(
           'absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md transition-all duration-200',
           controlsVisible
@@ -271,7 +274,7 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
 
           <button
             type="button"
-            onClick={() => setControlsVisible(false)}
+            onClick={chrome.hide}
             title="Hide controls bar"
             aria-label="Hide controls bar"
             className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
@@ -297,7 +300,7 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setControlsVisible(true);
+            chrome.show();
           }}
           title="Show controls bar"
           aria-label="Show controls bar"
@@ -312,7 +315,7 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
         className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget) {
-            setControlsVisible((v) => !v);
+            chrome.toggle();
           }
         }}
       >

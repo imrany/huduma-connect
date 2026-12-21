@@ -12,6 +12,7 @@ import {
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {EventGalleryImage} from '../../lib/api.ts';
 import {formatBytesCompact, isSaveDataEnabled} from '../../lib/imageOptimize.ts';
+import {useMediaLightboxChrome} from '../../lib/useMediaLightboxChrome.ts';
 
 interface EventGallerySectionProps {
   images: EventGalleryImage[];
@@ -98,7 +99,8 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
   accentColor = '#DC2626',
 }) => {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [chromeVisible, setChromeVisible] = useState(true);
+  const chrome = useMediaLightboxChrome(activeIndex !== null);
+  const chromeVisible = chrome.visible;
   const [fullLoadedUrl, setFullLoadedUrl] = useState<string | null>(null);
   const [fullErroredUrl, setFullErroredUrl] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
@@ -116,7 +118,6 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
 
   const closeLightbox = useCallback(() => {
     setActiveIndex(null);
-    setChromeVisible(true);
   }, []);
 
   const showPrev = useCallback(() => {
@@ -211,10 +212,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
             key={image.id}
             image={image}
             index={idx}
-            onOpen={() => {
-              setChromeVisible(true);
-              setActiveIndex(idx);
-            }}
+            onOpen={() => setActiveIndex(idx)}
           />
         ))}
       </div>
@@ -235,6 +233,8 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                 : 'pointer-events-none -translate-y-full opacity-0'
             }`}
             onClick={(e) => e.stopPropagation()}
+            onMouseEnter={chrome.onChromePointerEnter}
+            onMouseLeave={chrome.onChromePointerLeave}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-300">
@@ -272,7 +272,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
 
               <button
                 type="button"
-                onClick={() => setChromeVisible(false)}
+                onClick={chrome.hide}
                 title="Hide controls bar"
                 aria-label="Hide controls bar"
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
@@ -297,7 +297,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setChromeVisible(true);
+                chrome.show();
               }}
               title="Show controls bar"
               aria-label="Show controls bar"
@@ -345,7 +345,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
               className="relative flex max-h-full max-w-full cursor-pointer items-center justify-center"
               onClick={(e) => {
                 e.stopPropagation();
-                setChromeVisible((v) => !v);
+                chrome.toggle();
               }}
             >
               {/* Instant cached thumbnail base layer while high-res WebP loads */}
@@ -410,6 +410,8 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                   : 'pointer-events-none translate-y-full opacity-0'
               }`}
               onClick={(e) => e.stopPropagation()}
+              onMouseEnter={chrome.onChromePointerEnter}
+              onMouseLeave={chrome.onChromePointerLeave}
             >
               {activeImage.caption && (
                 <p className="mx-auto max-w-2xl text-center text-xs leading-relaxed text-neutral-200">

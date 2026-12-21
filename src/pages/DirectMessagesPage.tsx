@@ -64,6 +64,7 @@ import {RailButton} from '../components/chat/RailButton.tsx';
 import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLightbox.tsx';
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
+import {useMediaLightboxChrome} from '../lib/useMediaLightboxChrome.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
@@ -559,7 +560,8 @@ export const DirectMessagesPage: React.FC = () => {
     index: number;
   } | null>(null);
   const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
-  const [lightboxChromeVisible, setLightboxChromeVisible] = useState(true);
+  const lightboxChrome = useMediaLightboxChrome(Boolean(lightboxImage));
+  const lightboxChromeVisible = lightboxChrome.visible;
   const [lightboxVideo, setLightboxVideo] = useState<VideoLightboxItem | null>(null);
 
   const [sending, setSending] = useState(false);
@@ -1224,7 +1226,6 @@ export const DirectMessagesPage: React.FC = () => {
     index: number,
   ) => {
     setLightboxDirection(0);
-    setLightboxChromeVisible(true);
     setLightboxImage({items, index});
   };
 
@@ -4602,6 +4603,8 @@ export const DirectMessagesPage: React.FC = () => {
               {/* Slim overlay top control bar (hide / show) */}
               <div
                 onClick={(e) => e.stopPropagation()}
+                onMouseEnter={lightboxChrome.onChromePointerEnter}
+                onMouseLeave={lightboxChrome.onChromePointerLeave}
                 className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md transition-all duration-200 sm:px-4 ${
                   lightboxChromeVisible
                     ? 'translate-y-0 opacity-100'
@@ -4637,7 +4640,7 @@ export const DirectMessagesPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setLightboxChromeVisible(false)}
+                    onClick={lightboxChrome.hide}
                     aria-label="Hide controls bar"
                     title="Hide controls bar"
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
@@ -4661,7 +4664,7 @@ export const DirectMessagesPage: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setLightboxChromeVisible(true);
+                    lightboxChrome.show();
                   }}
                   aria-label="Show controls bar"
                   title="Show controls bar"
@@ -4712,7 +4715,7 @@ export const DirectMessagesPage: React.FC = () => {
                     prefersReducedMotion={prefersReducedMotion}
                     streamMb={videoStreamChunkMb}
                     sizeBytes={activeItem.size}
-                    onToggleChrome={() => setLightboxChromeVisible((v) => !v)}
+                    onToggleChrome={lightboxChrome.toggle}
                   />
                 </AnimatePresence>
               </div>
@@ -4720,6 +4723,8 @@ export const DirectMessagesPage: React.FC = () => {
               {total > 1 && (
                 <div
                   onClick={(e) => e.stopPropagation()}
+                  onMouseEnter={lightboxChrome.onChromePointerEnter}
+                  onMouseLeave={lightboxChrome.onChromePointerLeave}
                   className={`absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-1.5 overflow-x-auto border-t border-white/10 bg-black/70 px-3 py-2 backdrop-blur-md transition-all duration-200 ${
                     lightboxChromeVisible
                       ? 'translate-y-0 opacity-100'
