@@ -16,15 +16,19 @@ export const TermsPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
-  const backNav = useGoBack('/centre', 'Huduma Centre', {
-    isAuthenticated: Boolean(user),
-    centreName: bootstrap?.branding?.centerName,
-  });
-
   const branding = bootstrap?.branding;
   const appTitle = 'Huduma Hub';
   const centreName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+  const backNav = useGoBack(
+    isFirstRunSetup ? '/info' : '/centre',
+    isFirstRunSetup ? 'About Huduma Hub' : 'Huduma Centre',
+    {
+      isAuthenticated: Boolean(user),
+      centreName: bootstrap?.branding?.centerName,
+      ignorePathnames: isFirstRunSetup ? ['/centre', '/register'] : undefined,
+    },
+  );
 
   useDocumentSeo(
     {

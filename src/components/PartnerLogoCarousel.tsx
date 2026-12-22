@@ -1,9 +1,10 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
 import {ChevronLeft, ChevronRight, Handshake} from 'lucide-react';
-import {useReducedMotion} from 'motion/react';
+import {motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {api, type PublicPartnerCard} from '../lib/api.ts';
+import {FAST_TRANSITION, sectionReveal} from '../lib/motion.ts';
 import {MediaImage} from './MediaPlaceholder.tsx';
 
 function tierLabel(tier: PublicPartnerCard['tier']): string {
@@ -66,7 +67,8 @@ export const PartnerLogoCarousel: React.FC<{
   if (partners.length === 0) {
     if (!canManage) return null;
     return (
-      <section
+      <motion.section
+        {...sectionReveal}
         aria-label="Huduma partners and sponsors"
         className="border-b border-neutral-200 py-8 dark:border-neutral-800"
       >
@@ -91,7 +93,7 @@ export const PartnerLogoCarousel: React.FC<{
             Manage sponsors &rarr;
           </Link>
         </div>
-      </section>
+      </motion.section>
     );
   }
 
@@ -105,7 +107,8 @@ export const PartnerLogoCarousel: React.FC<{
   };
 
   return (
-    <section
+    <motion.section
+      {...sectionReveal}
       aria-labelledby="huduma-partners-heading"
       className="border-b border-neutral-200 py-9 dark:border-neutral-800"
       onMouseEnter={() => setPaused(true)}
@@ -168,55 +171,62 @@ export const PartnerLogoCarousel: React.FC<{
       <div
         ref={trackRef}
         onScroll={updateScrollBounds}
-        className="mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]"
+        className="mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto pt-1 pb-2 [scrollbar-width:thin]"
       >
         {partners.map((partner) => {
           const logoBroken = Boolean(failedLogos[partner.id]);
           const accent = partner.accentColor || '#059669';
           return (
-            <Link
+            <motion.div
               key={partner.id}
-              to="/partners/$slug"
-              params={{slug: partner.slug}}
-              aria-label={`Visit ${partner.name} partner page`}
-              className="group relative flex min-w-[196px] max-w-[230px] shrink-0 snap-start items-center gap-3 overflow-hidden rounded-xl border border-neutral-200 bg-white px-3.5 py-3 transition hover:border-neutral-400 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600"
+              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              transition={FAST_TRANSITION}
+              className="shrink-0 snap-start"
             >
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
-                style={{backgroundColor: accent}}
-              />
-              {partner.logoUrl && !logoBroken ? (
-                <MediaImage
-                  src={partner.logoUrl}
-                  alt={partner.name}
-                  referrerPolicy="no-referrer"
-                  wrapperClassName="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-neutral-950"
-                  placeholderContent={<Handshake className="h-4 w-4 opacity-40" aria-hidden />}
-                  onError={() => setFailedLogos((prev) => ({...prev, [partner.id]: true}))}
-                  className="h-full w-full object-contain"
-                />
-              ) : (
-                <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-neutral-200 font-display text-sm font-bold text-white dark:border-neutral-800"
+              <Link
+                to="/partners/$slug"
+                params={{slug: partner.slug}}
+                aria-label={`Visit ${partner.name} partner page`}
+                className="group relative flex min-w-[196px] max-w-[230px] items-center gap-3 overflow-hidden rounded-xl border border-neutral-200 bg-white px-3.5 py-3 transition hover:border-neutral-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
                   style={{backgroundColor: accent}}
-                >
-                  {partner.name.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+                />
+                {partner.logoUrl && !logoBroken ? (
+                  <MediaImage
+                    src={partner.logoUrl}
+                    alt={partner.name}
+                    referrerPolicy="no-referrer"
+                    wrapperClassName="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-neutral-950"
+                    placeholderContent={<Handshake className="h-4 w-4 opacity-40" aria-hidden />}
+                    onError={() => setFailedLogos((prev) => ({...prev, [partner.id]: true}))}
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-neutral-200 font-display text-sm font-bold text-white dark:border-neutral-800"
+                    style={{backgroundColor: accent}}
+                  >
+                    {partner.name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
 
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold text-black group-hover:underline dark:text-white">
-                  {partner.name}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-semibold text-black group-hover:underline dark:text-white">
+                    {partner.name}
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                    {tierLabel(partner.tier)} · {partner.category}
+                  </div>
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                  {tierLabel(partner.tier)} · {partner.category}
-                </div>
-              </div>
-            </Link>
+              </Link>
+            </motion.div>
           );
         })}
       </div>
-    </section>
+    </motion.section>
   );
 };
+

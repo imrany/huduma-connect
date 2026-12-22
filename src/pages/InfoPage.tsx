@@ -11,7 +11,6 @@ import {
   ChevronDown,
   Clock,
   FileText,
-  Globe,
   Handshake,
   Hash,
   KeyRound,
@@ -29,7 +28,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {HudumaLogoMark} from '../components/HudumaLogo.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
@@ -37,16 +36,48 @@ import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {
+  bentoCard,
+  bentoContainer,
   EASE_OUT_EXPO,
   FAST_TRANSITION,
+  heroContainer,
+  heroItem,
   sectionReveal,
   SPRING_SNAPPY,
+  staggerContainer,
+  staggerItem,
+  VIEWPORT_ONCE,
 } from '../lib/motion.ts';
 import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
 type PreviewTab = 'lobby' | 'custom' | 'private' | 'dm';
+type DaypartKey = 'morning' | 'lunch' | 'holiday';
 type RoleTab = 'citizen' | 'department' | 'admin';
 type OutboxStep = 'idle' | 'queued' | 'syncing' | 'synced';
+
+const DAYPART_DEMOS: Record<
+  DaypartKey,
+  {label: string; context: string; sponsor: string; offer: string}
+> = {
+  morning: {
+    label: '08:30 EAT',
+    context: 'Morning queue · #general',
+    sponsor: 'Early Bird Stationery',
+    offer: '10% off certified ID & KRA document photocopies before 10:00 AM',
+  },
+  lunch: {
+    label: '12:30 EAT',
+    context: 'Midday break · #general',
+    sponsor: 'Huduma Corner Café',
+    offer: 'Express lunch plate ready in 5 mins across Courtyard West',
+  },
+  holiday: {
+    label: 'Jamhuri Day',
+    context: 'Public holiday schedule',
+    sponsor: 'Safaricom Civic Connect',
+    offer: 'Special holiday eCitizen bundle & branch reopening notice',
+  },
+};
 
 const ROLE_DATA: Record<
   RoleTab,
@@ -198,9 +229,17 @@ export const InfoPage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>('lobby');
+  const [daypart, setDaypart] = useState<DaypartKey>('lunch');
   const [roleTab, setRoleTab] = useState<RoleTab>('citizen');
   const [outboxStep, setOutboxStep] = useState<OutboxStep>('idle');
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const outboxTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      outboxTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -237,19 +276,24 @@ export const InfoPage: React.FC = () => {
 
   const triggerOutboxSimulation = () => {
     if (outboxStep === 'syncing') return;
+    outboxTimersRef.current.forEach((id) => window.clearTimeout(id));
+    outboxTimersRef.current = [];
     setOutboxStep('queued');
-    window.setTimeout(() => {
+    const t1 = window.setTimeout(() => {
       setOutboxStep('syncing');
-      window.setTimeout(() => {
+      const t2 = window.setTimeout(() => {
         setOutboxStep('synced');
-      }, 450);
-    }, 450);
+      }, 520);
+      outboxTimersRef.current.push(t2);
+    }, 460);
+    outboxTimersRef.current.push(t1);
   };
 
   const activeRole = ROLE_DATA[roleTab];
+  const activeDaypart = DAYPART_DEMOS[daypart];
 
   return (
-    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip text-black dark:text-neutral-100">
       <SiteHeader
         branding={branding}
         activeTab="info"
@@ -258,54 +302,85 @@ export const InfoPage: React.FC = () => {
         hideExplore
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-20 pb-10 lg:pt-24 lg:pb-14">
+      {/* Subtle architectural hairline grid backdrop behind hero */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] opacity-[0.045] [background-image:linear-gradient(to_right,currentColor_1px,transparent_1px),linear-gradient(to_bottom,currentColor_1px,transparent_1px)] [background-size:44px_44px] [mask-image:radial-gradient(ellipse_75%_80%_at_50%_15%,black,transparent)] dark:opacity-[0.06]"
+      />
+
+      <main className="relative mx-auto w-full max-w-6xl flex-1 px-6 pt-22 pb-12 lg:pt-28 lg:pb-16">
         {/* Hero Split with Interactive Channel Preview */}
-        <motion.section
-          initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
-          animate={{opacity: 1, y: 0}}
-          transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="grid gap-10 border-b border-neutral-200 pb-12 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
-        >
-          <div className="lg:col-span-7">
-            <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-              Huduma Hub · Citizen Service Workspace
-            </div>
-            <h1
-              className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
+        <section className="grid gap-10 border-b border-neutral-200 pb-14 dark:border-neutral-800 lg:grid-cols-12 lg:items-center">
+          <motion.div
+            variants={heroContainer}
+            initial={prefersReducedMotion ? false : 'hidden'}
+            animate="visible"
+            className="lg:col-span-7"
+          >
+            <motion.div variants={heroItem} className="inline-flex items-center gap-2">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                {!prefersReducedMotion && (
+                  <motion.span
+                    animate={{scale: [1, 1.8, 1], opacity: [0.65, 0, 0.65]}}
+                    transition={{duration: 2.4, repeat: Infinity, ease: 'easeInOut'}}
+                    className="absolute inline-flex h-full w-full rounded-full bg-emerald-500"
+                  />
+                )}
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
+              </span>
+              <span className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Huduma Hub · Citizen Service Workspace
+              </span>
+            </motion.div>
+
+            <motion.h1
+              variants={heroItem}
+              className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl sm:leading-[1.08]"
               style={{textWrap: 'balance'}}
             >
               Every Huduma desk, one verified conversation away.
-            </h1>
-            <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
+            </motion.h1>
+
+            <motion.p
+              variants={heroItem}
+              className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300"
+            >
               Huduma Hub streamlines reception queues with organized service spaces—combining{' '}
-              <span className="font-mono font-semibold">#chatrooms</span>, polls, centre events with
-              supporting partners, private 1-to-1 department desks, live official guides, timely
-              partner updates, direct private chats, and optional two-factor sign-in.
-            </p>
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <span className="font-mono font-semibold text-black dark:text-white">#chatrooms</span>,
+              polls, centre events with supporting partners, private 1-to-1 department desks, live
+              official guides, timely partner updates, direct private chats, and optional two-factor
+              sign-in.
+            </motion.p>
+
+            <motion.div variants={heroItem} className="mt-7 flex flex-wrap items-center gap-3">
               {user ? (
                 <Button
                   size="lg"
+                  className="group"
                   onClick={() =>
                     void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
                   }
                 >
                   <span>Return to Channels</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </Button>
               ) : isFirstRunSetup ? (
                 <Link to="/login">
-                  <Button size="lg">
+                  <Button size="lg" className="group">
                     <span>Launch First-Time Setup</span>
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                   </Button>
                 </Link>
               ) : null}
               {!isFirstRunSetup && bootstrap?.hasAdmin && (
                 <Link to="/centre">
-                  <Button variant={user ? 'outline' : 'default'} size="lg">
+                  <Button
+                    variant={user ? 'outline' : 'default'}
+                    size="lg"
+                    className="group"
+                  >
                     <span>Visit {centreDisplayName}</span>
-                    {!user && <ArrowRight className="h-4 w-4" />}
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                   </Button>
                 </Link>
               )}
@@ -317,266 +392,363 @@ export const InfoPage: React.FC = () => {
                   </Button>
                 </Link>
               )}
-            </div>
-          </div>
+            </motion.div>
+
+            <motion.div
+              variants={heroItem}
+              className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-neutral-200/80 pt-5 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400"
+            >
+              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" aria-hidden />
+                <span>Ad-free private &amp; desk threads</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
+                <Wifi className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
+                <span>Offline message outbox</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
+                <ScanFace className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" aria-hidden />
+                <span>Optional 2FA protection</span>
+              </span>
+            </motion.div>
+          </motion.div>
 
           {/* Interactive Workspace Channel Switcher Preview */}
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-                <span className="text-xs font-semibold text-black dark:text-white">
-                  Room Preview
-                </span>
-                <div
-                  role="tablist"
-                  aria-label="Preview room type"
-                  className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-neutral-200/70 p-1 dark:bg-neutral-800"
-                >
-                  {(
-                    [
-                      {id: 'lobby', label: '#general'},
-                      {id: 'custom', label: '#custom'},
-                      {id: 'private', label: 'Desk'},
-                      {id: 'dm', label: 'Private'},
-                    ] as const
-                  ).map((tab) => {
-                    const active = previewTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setPreviewTab(tab.id)}
-                        className={`relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                          active
-                            ? 'text-black dark:text-white'
-                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
-                        }`}
+          <motion.div
+            initial={prefersReducedMotion ? false : {opacity: 0, y: 16}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.36, delay: 0.08, ease: EASE_OUT_EXPO}}
+            className="lg:col-span-5"
+          >
+            <div className="relative overflow-hidden rounded-2xl border border-neutral-200 bg-white/95 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.16)] backdrop-blur-sm dark:border-neutral-800 dark:bg-neutral-900/95 dark:shadow-[0_20px_50px_-24px_rgba(0,0,0,0.7)]">
+              <div
+                aria-hidden="true"
+                className="h-0.5 w-full bg-gradient-to-r from-red-600 via-neutral-900 to-[#15803D] dark:via-neutral-400"
+              />
+
+              <div className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-black dark:text-white">
+                    <span className="h-2 w-2 rounded-full bg-[#15803D] dark:bg-emerald-400" aria-hidden />
+                    <span>Live Room Preview</span>
+                  </span>
+                  <div
+                    role="tablist"
+                    aria-label="Preview room type"
+                    className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-800"
+                  >
+                    {(
+                      [
+                        {id: 'lobby', label: '#general'},
+                        {id: 'custom', label: '#custom'},
+                        {id: 'private', label: 'Desk'},
+                        {id: 'dm', label: 'Private'},
+                      ] as const
+                    ).map((tab) => {
+                      const active = previewTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setPreviewTab(tab.id)}
+                          className={`relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                            active
+                              ? 'text-black dark:text-white'
+                              : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="info-preview-tab"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-700"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-4 min-h-[252px]">
+                  <AnimatePresence mode="wait">
+                    {previewTab === 'lobby' ? (
+                      <motion.div
+                        key="preview-lobby"
+                        initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                        animate={{opacity: 1, y: 0}}
+                        exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                        transition={FAST_TRANSITION}
+                        className="space-y-3"
                       >
-                        {active && (
-                          <motion.span
-                            layoutId="info-preview-tab"
-                            transition={SPRING_SNAPPY}
-                            className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-700"
-                          />
-                        )}
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    );
-                  })}
+                        <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                            <Hash className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                            <span>general</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
+                            <span>Context-aware partner ads</span>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/85 px-3 py-2 text-[11px] dark:bg-emerald-950/35">
+                          <span className="truncate font-semibold text-emerald-900 dark:text-emerald-200">
+                            Sponsored · Jamhuri Day · Lunch EAT
+                          </span>
+                          <span className="shrink-0 font-medium text-[#15803D] dark:text-emerald-400">
+                            Partner page &rarr;
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-neutral-100 rounded-xl bg-neutral-50/80 px-3.5 py-2.5 text-xs dark:divide-neutral-800 dark:bg-neutral-950/60">
+                          <div className="pb-2.5">
+                            <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                              <span className="font-semibold text-black dark:text-white">
+                                Amina Wanjiku
+                              </span>
+                              <span className="font-mono tabular-nums">12:14</span>
+                            </div>
+                            <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
+                              Which counter handles NSSF member card updates today, and do I need a
+                              photocopy of my National ID?
+                            </p>
+                          </div>
+                          <motion.div
+                            initial={prefersReducedMotion ? false : {opacity: 0, y: 4}}
+                            animate={{opacity: 1, y: 0}}
+                            transition={{delay: 0.12, ...FAST_TRANSITION}}
+                            className="pt-2.5"
+                          >
+                            <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                              <span className="font-semibold text-[#15803D] dark:text-emerald-400">
+                                Reception Officer
+                              </span>
+                              <span className="font-mono tabular-nums">12:15</span>
+                            </div>
+                            <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              Counter 07 in West Wing — bring your original ID and NSSF number.
+                            </p>
+                          </motion.div>
+                        </div>
+                      </motion.div>
+                    ) : previewTab === 'custom' ? (
+                      <motion.div
+                        key="preview-custom"
+                        initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                        animate={{opacity: 1, y: 0}}
+                        exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                        transition={FAST_TRANSITION}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                            <Hash className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
+                            <span>huduma-outreach</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Lock className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
+                            <span>Public or Invited Members</span>
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-50/80 p-3.5 text-xs dark:bg-neutral-950/60">
+                          <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                            <span className="font-semibold text-red-600 dark:text-red-400">
+                              Centre Administrator
+                            </span>
+                            <span className="font-mono tabular-nums">08:45</span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
+                            Saturday mobile registration clinic starts at 09:00 in Courtyard B. Check
+                            Access &amp; Visibility and required documents inside Edit chatroom or
+                            Rules.
+                          </p>
+                          <div className="mt-3 space-y-1.5 border-t border-neutral-200/80 pt-2.5 dark:border-neutral-800">
+                            <div className="flex items-center justify-between text-[11px] font-medium text-neutral-700 dark:text-neutral-300">
+                              <span>Poll: Morning vs Afternoon slot</span>
+                              <span className="font-mono tabular-nums text-neutral-500">142 votes</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                              <motion.div
+                                initial={{scaleX: 0}}
+                                animate={{scaleX: 0.68}}
+                                transition={{duration: 0.5, ease: EASE_OUT_EXPO}}
+                                className="h-full origin-left rounded-full bg-red-600 dark:bg-red-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ScrollText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                            <span>Edit name, description &amp; rules with Live Viewer Preview</span>
+                          </span>
+                        </div>
+                      </motion.div>
+                    ) : previewTab === 'private' ? (
+                      <motion.div
+                        key="preview-private"
+                        initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                        animate={{opacity: 1, y: 0}}
+                        exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                        transition={FAST_TRANSITION}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                            <Lock className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
+                            <span>KRA Desk · Private Thread</span>
+                          </span>
+                          <span>1-to-1 · Live Official Guide</span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-50/80 p-3.5 text-xs dark:bg-neutral-950/60">
+                          <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                            <span className="font-semibold text-black dark:text-white">
+                              You (Citizen)
+                            </span>
+                            <span className="font-mono tabular-nums">09:18</span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
+                            Attached my signed PIN amendment letter and ID scan for Counter 04
+                            review.
+                          </p>
+                          <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-neutral-200/80 pt-2.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                            <span className="inline-flex items-center gap-1.5">
+                              <FileText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                              <span>national-id-scan.pdf</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <Mic className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
+                              <span className="font-mono tabular-nums">0:14 voice note</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
+                            <span>Strictly visible to you and KRA Desk Officers</span>
+                          </span>
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="preview-dm"
+                        initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                        animate={{opacity: 1, y: 0}}
+                        exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                        transition={FAST_TRANSITION}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                            <HudumaLogoMark variant="monochrome" className="h-4.5 w-4.5 rounded" />
+                            <span>Grace Otieno</span>
+                            <ChevronDown className="h-3 w-3 text-neutral-400" aria-hidden />
+                          </span>
+                          <span>Ad-free · Private 1-on-1 chat</span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-50/80 p-3.5 text-xs dark:bg-neutral-950/60">
+                          <div className="mb-2.5 border-b border-neutral-200/80 pb-2 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                            <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                              Quoted from #general · Amina Wanjiku
+                            </span>
+                            <p className="truncate">
+                              Which counter handles NSSF member card updates?
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                            <span className="font-semibold text-black dark:text-white">
+                              Grace Otieno
+                            </span>
+                            <span className="font-mono tabular-nums">09:20</span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
+                            Following up here—bring the slip from last week and we will verify your
+                            record right away.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Pin className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
+                            <span>Pin or mute</span>
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <BellOff className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
+                            <span>Clear or delete for your view</span>
+                          </span>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
-
-              <div className="mt-4 min-h-[228px]">
-                <AnimatePresence mode="wait">
-                  {previewTab === 'lobby' ? (
-                    <motion.div
-                      key="preview-lobby"
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                      transition={FAST_TRANSITION}
-                      className="space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                          <Hash className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          <span>general</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
-                          <span>Context-aware partner ads</span>
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                        <span className="truncate font-semibold text-emerald-900 dark:text-emerald-200">
-                          Sponsored · Jamhuri Day · Lunch EAT
-                        </span>
-                        <span className="shrink-0 font-medium text-emerald-700 dark:text-emerald-400">
-                          Partner page
-                        </span>
-                      </div>
-
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-black dark:text-white">Amina Wanjiku</span>
-                          <span className="font-mono tabular-nums">12:14</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                          Which counter handles NSSF member card updates today, and do I need a
-                          photocopy of my National ID?
-                        </p>
-                      </div>
-                    </motion.div>
-                  ) : previewTab === 'custom' ? (
-                    <motion.div
-                      key="preview-custom"
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                      transition={FAST_TRANSITION}
-                      className="space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                          <Hash className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
-                          <span>huduma-outreach</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Lock className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
-                          <span>Public or Invited Members</span>
-                        </span>
-                      </div>
-
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-red-600 dark:text-red-400">
-                            Centre Administrator
-                          </span>
-                          <span className="font-mono tabular-nums">08:45</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                          Saturday mobile registration clinic starts at 09:00 in Courtyard B. Check
-                          Access &amp; Visibility and required documents inside Edit chatroom or Rules.
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5">
-                          <ScrollText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          <span>Edit name, description &amp; rules with Live Viewer Preview</span>
-                        </span>
-                      </div>
-                    </motion.div>
-                  ) : previewTab === 'private' ? (
-                    <motion.div
-                      key="preview-private"
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                      transition={FAST_TRANSITION}
-                      className="space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                          <Lock className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
-                          <span>KRA Desk · Private Thread</span>
-                        </span>
-                        <span>1-to-1 · Live Official Guide</span>
-                      </div>
-
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-black dark:text-white">You (Citizen)</span>
-                          <span className="font-mono tabular-nums">09:18</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                          Attached my signed PIN amendment letter and ID scan for Counter 04 review.
-                        </p>
-                        <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-neutral-100 pt-2 text-[11px] font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
-                          <span className="inline-flex items-center gap-1">
-                            <FileText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                            <span>national-id-scan.pdf</span>
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Mic className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
-                            <span className="font-mono tabular-nums">0:14 voice note</span>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5">
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
-                          <span>Only visible to you and KRA Desk Officers</span>
-                        </span>
-                      </div>
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="preview-dm"
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                      transition={FAST_TRANSITION}
-                      className="space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                          <HudumaLogoMark variant="monochrome" className="h-4.5 w-4.5 rounded" />
-                          <span>Grace Otieno</span>
-                          <ChevronDown className="h-3 w-3 text-neutral-400" aria-hidden />
-                        </span>
-                        <span>Ad-free · Private 1-on-1 chat</span>
-                      </div>
-
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="mb-2 rounded-lg border border-neutral-200/80 bg-neutral-50 px-2.5 py-2 text-[11px] text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/60 dark:text-neutral-400">
-                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">
-                            #general · Amina Wanjiku
-                          </span>
-                          <p className="truncate">Which counter handles NSSF member card updates?</p>
-                        </div>
-                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-black dark:text-white">Grace Otieno</span>
-                          <span className="font-mono tabular-nums">09:20</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                          Following up here—bring the slip from last week and we will verify your
-                          record right away.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
-                        <span className="inline-flex items-center gap-1">
-                          <Pin className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
-                          <span>Pin or mute</span>
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <BellOff className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
-                          <span>Clear or delete for your view</span>
-                        </span>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
             </div>
-          </div>
-        </motion.section>
+          </motion.div>
+        </section>
 
         {/* Bento Architecture Grid (01 - 08) */}
-        <motion.section {...sectionReveal} className="py-12">
-          <div className="max-w-2xl">
-            <h2
-              className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
-              style={{textWrap: 'balance'}}
-            >
-              How Huduma Hub spaces, partners, and security work
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Every chatroom, event, service desk, partner sponsorship, and private conversation
-              enforces clear rules—backed by offline syncing, real-time alerts, and self-managed
-              security.
-            </p>
+        <motion.section
+          initial={prefersReducedMotion ? false : {opacity: 0, y: 12}}
+          whileInView={{opacity: 1, y: 0}}
+          viewport={VIEWPORT_ONCE}
+          transition={{duration: 0.24, ease: EASE_OUT_EXPO}}
+          className="py-14"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Platform Architecture
+              </div>
+              <h2
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl"
+                style={{textWrap: 'balance'}}
+              >
+                How Huduma Hub spaces, partners, and security work
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                Every chatroom, event, service desk, partner sponsorship, and private conversation
+                enforces clear rules—backed by offline syncing, real-time alerts, and self-managed
+                security.
+              </p>
+            </div>
           </div>
 
-          <div className="mt-8 grid gap-5 lg:grid-cols-12">
+          <motion.div
+            variants={bentoContainer}
+            initial={prefersReducedMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={VIEWPORT_ONCE}
+            className="mt-8 grid gap-5 lg:grid-cols-12"
+          >
             {/* 01 Chatrooms, Polls & Events */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-7"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 lg:col-span-7"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-red-600/75 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     01. Chatrooms, Polls &amp; Events
                   </span>
-                  <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <div className="flex items-center gap-2 text-red-600 transition-transform group-hover:scale-105 dark:text-red-400">
                     <Hash className="h-4 w-4" />
                     <BarChart3 className="h-4 w-4" />
                     <CalendarDays className="h-4 w-4" />
@@ -592,27 +764,49 @@ export const InfoPage: React.FC = () => {
                   with a live viewer preview.
                 </p>
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>#room Format</span>
-                <span aria-hidden="true">·</span>
-                <span>Polls &amp; Pins</span>
-                <span aria-hidden="true">·</span>
-                <span>Events &amp; Event Sponsors</span>
+              <div className="mt-5 space-y-2 border-t border-neutral-100 pt-4 dark:border-neutral-800">
+                <div className="flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <span>Live room engagement · Polls &amp; Event RSVPs</span>
+                  <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                    74% morning turnout
+                  </span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
+                  <motion.div
+                    initial={prefersReducedMotion ? {scaleX: 0.74} : {scaleX: 0}}
+                    whileInView={{scaleX: 0.74}}
+                    viewport={VIEWPORT_ONCE}
+                    transition={{duration: 0.7, ease: EASE_OUT_EXPO}}
+                    className="h-full origin-left rounded-full bg-red-600 dark:bg-red-500"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  <span>#room Format</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Polls &amp; Pins</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Events &amp; Event Sponsors</span>
+                </div>
               </div>
             </motion.div>
 
             {/* 02 Thread Isolation */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 lg:col-span-5"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900/75 dark:hover:shadow-black/30 lg:col-span-5"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-[#15803D]/80 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-emerald-400">
                     02. Thread Isolation
                   </span>
-                  <Lock className="h-4 w-4 text-[#15803D] dark:text-emerald-400" />
+                  <Lock className="h-4 w-4 text-[#15803D] transition-transform group-hover:scale-105 dark:text-emerald-400" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Personal 1-to-1 Department Desks
@@ -630,18 +824,23 @@ export const InfoPage: React.FC = () => {
               </div>
             </motion.div>
 
-            {/* 03 Sponsors & Time-Aware Ads Engine */}
+            {/* 03 Sponsors & Time-Aware Ads Engine (Interactive Daypart Selector) */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 dark:border-emerald-900/60 dark:bg-emerald-950/20 lg:col-span-7"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/55 p-6 transition-shadow hover:shadow-md dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:hover:shadow-black/30 lg:col-span-7"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-emerald-600/80 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-emerald-800 tabular-nums dark:text-emerald-300">
                     03. Community Partners &amp; Timely Offers
                   </span>
-                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                  <div className="flex items-center gap-2 text-emerald-700 transition-transform group-hover:scale-105 dark:text-emerald-400">
                     <Handshake className="h-4 w-4" />
                     <Clock className="h-4 w-4" />
                   </div>
@@ -656,27 +855,84 @@ export const InfoPage: React.FC = () => {
                   keeping private chats and desk threads ad-free.
                 </p>
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-200/70 pt-4 text-xs font-medium text-emerald-900 dark:border-emerald-900/50 dark:text-emerald-300">
-                <span>Time &amp; Holiday Aware</span>
-                <span aria-hidden="true">·</span>
-                <span>Event Partners</span>
-                <span aria-hidden="true">·</span>
-                <span>Ad-Free Private Chats</span>
+
+              <div className="mt-5 space-y-2.5 border-t border-emerald-200/70 pt-4 dark:border-emerald-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="Preview EAT schedule context"
+                    className="inline-flex items-center gap-0.5 rounded-lg bg-emerald-100/80 p-0.5 dark:bg-emerald-950/60"
+                  >
+                    {(['morning', 'lunch', 'holiday'] as const).map((key) => {
+                      const active = daypart === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDaypart(key)}
+                          className={`relative whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                            active
+                              ? 'text-emerald-950 dark:text-white'
+                              : 'text-emerald-800/80 hover:text-emerald-950 dark:text-emerald-300/80 dark:hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="info-daypart-tab"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-emerald-800/80"
+                            />
+                          )}
+                          <span className="relative z-10">{DAYPART_DEMOS[key].label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="font-mono text-[11px] font-medium text-emerald-900 dark:text-emerald-300">
+                    {activeDaypart.context}
+                  </span>
+                </div>
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={daypart}
+                    initial={prefersReducedMotion ? false : {opacity: 0, y: 4}}
+                    animate={{opacity: 1, y: 0}}
+                    exit={prefersReducedMotion ? undefined : {opacity: 0, y: -4}}
+                    transition={FAST_TRANSITION}
+                    className="text-xs leading-relaxed text-emerald-950 dark:text-emerald-100"
+                  >
+                    <span className="font-semibold">{activeDaypart.sponsor}:</span>{' '}
+                    <span className="text-emerald-900/90 dark:text-emerald-200/90">
+                      {activeDaypart.offer}
+                    </span>
+                  </motion.div>
+                </AnimatePresence>
               </div>
             </motion.div>
 
             {/* 04 Live Official Guides & Media Gestures */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-5"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 lg:col-span-5"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-red-600/75 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     04. Live Guides &amp; Media UX
                   </span>
-                  <BookOpen className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden />
+                  <BookOpen
+                    className="h-4 w-4 text-red-600 transition-transform group-hover:scale-105 dark:text-red-400"
+                    aria-hidden
+                  />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Real-Time Desk Guides &amp; Touch Gestures
@@ -697,16 +953,21 @@ export const InfoPage: React.FC = () => {
 
             {/* 05 Private Direct Chats */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 lg:col-span-5"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900/75 dark:hover:shadow-black/30 lg:col-span-5"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-neutral-900/80 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-neutral-300/80"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-neutral-700 tabular-nums dark:text-neutral-300">
                     05. Private Direct Chats
                   </span>
-                  <MessageCircle className="h-4 w-4 text-neutral-700 dark:text-neutral-300" />
+                  <MessageCircle className="h-4 w-4 text-neutral-700 transition-transform group-hover:scale-105 dark:text-neutral-300" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   1-to-1 Messaging &amp; Chat Controls
@@ -726,16 +987,21 @@ export const InfoPage: React.FC = () => {
 
             {/* 06 Offline Sync, Alerts & Sharing */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-7"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 lg:col-span-7"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-red-600/75 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     06. Offline Sync, Alerts &amp; Sharing
                   </span>
-                  <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <div className="flex items-center gap-2 text-red-600 transition-transform group-hover:scale-105 dark:text-red-400">
                     <Wifi className="h-4 w-4" />
                     <Share2 className="h-4 w-4" />
                   </div>
@@ -750,8 +1016,8 @@ export const InfoPage: React.FC = () => {
                 </p>
               </div>
 
-              <div className="mt-5 space-y-2.5 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-                <div className="flex items-center justify-between gap-2">
+              <div className="mt-5 space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={triggerOutboxSimulation}
@@ -771,28 +1037,54 @@ export const InfoPage: React.FC = () => {
                     </span>
                   </button>
 
-                  <span className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
-                    {outboxStep === 'idle' && 'Ready offline or online'}
-                    {outboxStep === 'queued' && '1. Saved on this device'}
-                    {outboxStep === 'syncing' && '2. Reconnecting...'}
-                    {outboxStep === 'synced' && '3. Delivered & synced'}
-                  </span>
+                  <div className="flex items-center gap-3 font-mono text-[11px] font-semibold">
+                    {[
+                      {id: 'queued', label: '1. Saved'},
+                      {id: 'syncing', label: '2. Reconnecting'},
+                      {id: 'synced', label: '3. Delivered'},
+                    ].map((stage, i) => {
+                      const rank =
+                        outboxStep === 'idle'
+                          ? -1
+                          : outboxStep === 'queued'
+                            ? 0
+                            : outboxStep === 'syncing'
+                              ? 1
+                              : 2;
+                      const reached = rank >= i;
+                      return (
+                        <span
+                          key={stage.id}
+                          className={`inline-flex items-center gap-1 transition-colors ${
+                            reached
+                              ? 'text-[#15803D] dark:text-emerald-400'
+                              : 'text-neutral-400 dark:text-neutral-600'
+                          }`}
+                        >
+                          {reached && (
+                            <Check className="h-3 w-3 shrink-0" aria-hidden />
+                          )}
+                          <span>{stage.label}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
                   <motion.div
-                    className="h-full origin-left bg-[#15803D]"
+                    className="h-full origin-left bg-[#15803D] dark:bg-emerald-500"
                     initial={false}
                     animate={{
                       scaleX:
                         outboxStep === 'idle'
                           ? 0
                           : outboxStep === 'queued'
-                            ? 0.35
+                            ? 0.34
                             : outboxStep === 'syncing'
-                              ? 0.72
+                              ? 0.68
                               : 1,
                     }}
-                    transition={{duration: 0.25, ease: EASE_OUT_EXPO}}
+                    transition={{duration: 0.28, ease: EASE_OUT_EXPO}}
                   />
                 </div>
               </div>
@@ -800,16 +1092,21 @@ export const InfoPage: React.FC = () => {
 
             {/* 07 Verification & Self-Managed Face 2FA */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-7"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 lg:col-span-7"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-neutral-900/80 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-neutral-300/80"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-black tabular-nums dark:text-white">
                     07. Verification, 2FA &amp; Device Security
                   </span>
-                  <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <div className="flex items-center gap-2 text-red-600 transition-transform group-hover:scale-105 dark:text-red-400">
                     <ScanFace className="h-4 w-4" />
                     <KeyRound className="h-4 w-4" />
                   </div>
@@ -834,16 +1131,21 @@ export const InfoPage: React.FC = () => {
 
             {/* 08 Media, Posters & Themes */}
             <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              variants={bentoCard}
+              whileHover={prefersReducedMotion ? undefined : {y: -3}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 lg:col-span-5"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 p-6 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900/75 dark:hover:shadow-black/30 lg:col-span-5"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-0.5 bg-[#15803D]/80 opacity-0 transition-opacity group-hover:opacity-100"
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-emerald-400">
                     08. Media, Posters &amp; Themes
                   </span>
-                  <div className="flex items-center gap-2 text-[#15803D] dark:text-emerald-400">
+                  <div className="flex items-center gap-2 text-[#15803D] transition-transform group-hover:scale-105 dark:text-emerald-400">
                     <QrCode className="h-4 w-4" />
                     <Palette className="h-4 w-4" />
                   </div>
@@ -863,15 +1165,18 @@ export const InfoPage: React.FC = () => {
                 <span>5 Visual Themes</span>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         </motion.section>
 
         {/* Interactive Access Role Explorer */}
-        <motion.section {...sectionReveal}>
+        <motion.section {...sectionReveal} className="border-t border-neutral-200 pt-12 dark:border-neutral-800">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Built for Every Participant
+              </div>
               <h2
-                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl"
                 style={{textWrap: 'balance'}}
               >
                 Access Roles Across the Platform
@@ -915,7 +1220,7 @@ export const InfoPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-7 rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
+          <div className="mt-7 overflow-hidden rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={roleTab}
@@ -929,15 +1234,18 @@ export const InfoPage: React.FC = () => {
                   <div className="text-xs font-semibold text-red-600 dark:text-red-400">
                     {activeRole.label}
                   </div>
-                  <h3 className="font-display text-2xl font-bold text-black dark:text-white">
+                  <h3
+                    className="font-display text-2xl font-bold text-black dark:text-white"
+                    style={{textWrap: 'balance'}}
+                  >
                     {activeRole.headline}
                   </h3>
                   <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                     {activeRole.summary}
                   </p>
-                  <ul className="space-y-2 border-t border-neutral-200 pt-4 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                  <ul className="space-y-2.5 border-t border-neutral-200 pt-4 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                     {activeRole.highlights.map((item) => (
-                      <li key={item} className="flex items-start gap-2">
+                      <li key={item} className="flex items-start gap-2.5">
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15803D] dark:text-emerald-400" />
                         <span>{item}</span>
                       </li>
@@ -945,11 +1253,19 @@ export const InfoPage: React.FC = () => {
                   </ul>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-3 lg:col-span-7">
+                <motion.div
+                  variants={staggerContainer}
+                  initial={prefersReducedMotion ? false : 'hidden'}
+                  animate="visible"
+                  className="grid gap-4 sm:grid-cols-3 lg:col-span-7"
+                >
                   {activeRole.steps.map((step) => (
-                    <div
+                    <motion.div
                       key={step.num}
-                      className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
+                      variants={staggerItem}
+                      whileHover={prefersReducedMotion ? undefined : {y: -2}}
+                      transition={FAST_TRANSITION}
+                      className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/75 p-4 transition-colors hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-950/60 dark:hover:border-neutral-700"
                     >
                       <div>
                         <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
@@ -962,20 +1278,23 @@ export const InfoPage: React.FC = () => {
                           {step.detail}
                         </p>
                       </div>
-                    </div>
+                    </motion.div>
                   ))}
-                </div>
+                </motion.div>
               </motion.div>
             </AnimatePresence>
           </div>
         </motion.section>
 
         {/* System FAQs Accordion */}
-        <motion.section {...sectionReveal} className="py-12">
+        <motion.section {...sectionReveal} className="py-14">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-4">
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Help &amp; Reference
+              </div>
               <h2
-                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl"
                 style={{textWrap: 'balance'}}
               >
                 Common Platform Questions
@@ -991,12 +1310,17 @@ export const InfoPage: React.FC = () => {
               {SYSTEM_FAQS.map((faq, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
-                  <div key={faq.q}>
+                  <div
+                    key={faq.q}
+                    className={`transition-colors ${
+                      isOpen ? 'bg-neutral-50/60 dark:bg-neutral-900/40' : ''
+                    }`}
+                  >
                     <button
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[48px] dark:text-white dark:hover:text-red-400"
+                      className="flex w-full items-center justify-between gap-4 px-3 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[48px] dark:text-white dark:hover:text-red-400 sm:px-4"
                     >
                       <span>{faq.q}</span>
                       <ChevronDown
@@ -1008,13 +1332,15 @@ export const InfoPage: React.FC = () => {
                     <AnimatePresence initial={false}>
                       {isOpen && (
                         <motion.div
-                          initial={prefersReducedMotion ? false : {opacity: 0, y: -4}}
-                          animate={{opacity: 1, y: 0}}
-                          exit={prefersReducedMotion ? undefined : {opacity: 0, y: -4}}
-                          transition={FAST_TRANSITION}
-                          className="pb-4 pr-8 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300"
+                          initial={prefersReducedMotion ? false : {opacity: 0, height: 0}}
+                          animate={{opacity: 1, height: 'auto'}}
+                          exit={prefersReducedMotion ? undefined : {opacity: 0, height: 0}}
+                          transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
+                          className="overflow-hidden"
                         >
-                          {faq.a}
+                          <div className="px-3 pb-4 pr-8 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300 sm:px-4">
+                            {faq.a}
+                          </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -1029,7 +1355,7 @@ export const InfoPage: React.FC = () => {
         {bootstrap && (
           <motion.section {...sectionReveal}>
             {isFirstRunSetup ? (
-              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
+              <div className="group flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/75 p-6 transition-colors hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 sm:p-8">
                 <div className="max-w-2xl">
                   <div className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
                     <ShieldCheck className="h-4 w-4" />
@@ -1046,12 +1372,12 @@ export const InfoPage: React.FC = () => {
                 <Link to="/login">
                   <Button size="lg">
                     <span>Launch First-Time Setup</span>
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                   </Button>
                 </Link>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
+              <div className="group flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/75 p-6 transition-colors hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 sm:p-8">
                 <div className="max-w-2xl">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D] dark:text-emerald-400">
                     <Building2 className="h-4 w-4" />
@@ -1068,7 +1394,7 @@ export const InfoPage: React.FC = () => {
                 <Link to="/centre">
                   <Button variant="outline" size="lg">
                     <span>Visit {centreDisplayName}</span>
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                   </Button>
                 </Link>
               </div>

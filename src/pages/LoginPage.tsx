@@ -105,11 +105,12 @@ export const LoginPage: React.FC = () => {
   });
   const isFirstRunSetupEarly = Boolean(bootstrap && !bootstrap.hasAdmin);
   const backNav = useGoBack(
-    '/centre',
-    bootstrap?.branding?.centerName || 'home',
+    isFirstRunSetupEarly ? '/info' : '/centre',
+    isFirstRunSetupEarly ? 'About Huduma Hub' : bootstrap?.branding?.centerName || 'home',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
+      ignorePathnames: isFirstRunSetupEarly ? ['/centre', '/register'] : undefined,
     },
   );
 

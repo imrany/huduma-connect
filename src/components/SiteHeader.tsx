@@ -317,7 +317,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </Link>
         ) : (
           <Link
-            to={centreIsConfigured ? '/centre' : '/login'}
+            to={centreIsConfigured ? '/centre' : '/info'}
             aria-label="Huduma Hub home"
             className={brandClass}
           >

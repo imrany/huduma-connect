@@ -52,10 +52,15 @@ import {
   todayIsoDate,
 } from '../lib/events.ts';
 import {
+  bentoCard,
+  bentoContainer,
   EASE_OUT_EXPO,
   FAST_TRANSITION,
+  heroContainer,
+  heroItem,
   sectionReveal,
   SPRING_SNAPPY,
+  VIEWPORT_ONCE,
 } from '../lib/motion.ts';
 import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
@@ -114,7 +119,7 @@ const ARRIVAL_STEPS = [
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 const HERO_PRIMARY =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  'group inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 const HERO_GLASS =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-white/40 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
@@ -313,7 +318,11 @@ export const CentrePublicPage: React.FC = () => {
     }
   };
 
-  const currentGuide = ARRIVAL_STEPS.find((s) => s.id === activeGuideStep) || ARRIVAL_STEPS[0];
+  const currentGuideIndex = Math.max(
+    0,
+    ARRIVAL_STEPS.findIndex((s) => s.id === activeGuideStep),
+  );
+  const currentGuide = ARRIVAL_STEPS[currentGuideIndex] || ARRIVAL_STEPS[0];
 
   const allEvents = eventsData?.events || [];
   const todayStr = todayIsoDate();
@@ -353,7 +362,7 @@ export const CentrePublicPage: React.FC = () => {
   const hasFilters = searchQuery.trim() !== '' || activeWing !== 'all';
 
   return (
-    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col overflow-x-clip text-black dark:text-neutral-100">
       <a
         href="#desks"
         className="sr-only z-[60] rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-neutral-900 dark:text-white"
@@ -371,7 +380,7 @@ export const CentrePublicPage: React.FC = () => {
 
       {/* Hero: runs under the navbar */}
       <section
-        className={`group/hero relative flex min-h-[380px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[460px] ${
+        className={`group/hero relative flex min-h-[400px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[470px] ${
           canEditHero ? 'cursor-pointer' : ''
         }`}
         onDoubleClick={(e) => {
@@ -415,42 +424,50 @@ export const CentrePublicPage: React.FC = () => {
           }
         }}
       >
-        {branding?.heroImageUrl ? (
-          <MediaImage
-            src={branding.heroImageUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            wrapperClassName="absolute inset-0 z-0 h-full w-full"
-            placeholderClassName="bg-neutral-900 text-neutral-500"
-            placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
-            fallback={
-              <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
-                <Building2 className="h-12 w-12 text-red-500" aria-hidden />
-              </div>
-            }
-            className="h-full w-full object-cover"
-          />
-        ) : !backdropFailed ? (
-          <MediaImage
-            src={civicBackdropImg}
-            alt=""
-            referrerPolicy="no-referrer"
-            wrapperClassName="absolute inset-0 z-0 h-full w-full"
-            placeholderClassName="bg-neutral-900 text-neutral-500"
-            placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
-            fallback={
-              <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
-                <Building2 className="h-12 w-12 text-red-500" aria-hidden />
-              </div>
-            }
-            onError={() => setBackdropFailed(true)}
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
-            <Building2 className="h-12 w-12 text-red-500" aria-hidden />
-          </div>
-        )}
+        {/* Subtle ambient settle motion on hero backdrop */}
+        <motion.div
+          initial={prefersReducedMotion ? false : {scale: 1.045}}
+          animate={{scale: 1}}
+          transition={{duration: 1.1, ease: EASE_OUT_EXPO}}
+          className="absolute inset-0 z-0 h-full w-full"
+        >
+          {branding?.heroImageUrl ? (
+            <MediaImage
+              src={branding.heroImageUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              wrapperClassName="h-full w-full"
+              placeholderClassName="bg-neutral-900 text-neutral-500"
+              placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
+              fallback={
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+                  <Building2 className="h-12 w-12 text-red-500" aria-hidden />
+                </div>
+              }
+              className="h-full w-full object-cover"
+            />
+          ) : !backdropFailed ? (
+            <MediaImage
+              src={civicBackdropImg}
+              alt=""
+              referrerPolicy="no-referrer"
+              wrapperClassName="h-full w-full"
+              placeholderClassName="bg-neutral-900 text-neutral-500"
+              placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
+              fallback={
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+                  <Building2 className="h-12 w-12 text-red-500" aria-hidden />
+                </div>
+              }
+              onError={() => setBackdropFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+              <Building2 className="h-12 w-12 text-red-500" aria-hidden />
+            </div>
+          )}
+        </motion.div>
 
         {/* Scrim: darker bottom-to-top gradient over the hero image plus top gradient for the transparent navbar */}
         <div
@@ -531,18 +548,29 @@ export const CentrePublicPage: React.FC = () => {
           </>
         )}
 
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 pt-28 text-white">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+        <motion.div
+          variants={heroContainer}
+          initial={prefersReducedMotion ? false : 'hidden'}
+          animate="visible"
+          className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 pt-28 text-white"
+        >
+          <motion.div variants={heroItem} className="flex flex-col gap-5 sm:flex-row sm:items-center">
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {scale: 1.03}}
               transition={FAST_TRANSITION}
               className="shrink-0"
             >
-              <CentreLogo logoUrl={branding?.logoUrl} centerName={centerName} alt={centerName} size="xl" framed />
+              <CentreLogo
+                logoUrl={branding?.logoUrl}
+                centerName={centerName}
+                alt={centerName}
+                size="xl"
+                framed
+              />
             </motion.div>
             <div>
               <h1
-                className="font-display text-3xl font-bold tracking-tight text-white sm:text-5xl"
+                className="font-display text-3xl font-bold tracking-tight text-white sm:text-5xl sm:leading-[1.08]"
                 style={{textWrap: 'balance'}}
               >
                 {centerName}
@@ -554,29 +582,32 @@ export const CentrePublicPage: React.FC = () => {
                 </p>
               )}
             </div>
-          </div>
+          </motion.div>
 
-          <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200">
+          <motion.p
+            variants={heroItem}
+            className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200"
+          >
             {branding?.centerDescription ||
               `${centerName} uses Huduma Hub to connect citizens directly with counter officers across government agencies, with a shared reception lobby and private 1-to-1 service desk chats.`}
-          </p>
+          </motion.p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3">
+          <motion.div variants={heroItem} className="mt-7 flex flex-wrap items-center gap-3">
             {user ? (
               <Link to="/channels/$channelId" params={{channelId: 'general'}} className={HERO_PRIMARY}>
                 <span>{hasPublicGeneral ? 'Enter #general reception' : 'Open chat workspace'}</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
             ) : isFirstRunSetup ? (
               <Link to="/login" className={HERO_PRIMARY}>
                 <span>Start centre setup</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
             ) : (
               <>
                 <Link to="/register" search={{mode: 'citizen'}} className={HERO_PRIMARY}>
                   <span>Register &amp; connect to desks</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </Link>
                 <Link to="/login" className={HERO_GLASS}>
                   <span>Sign in</span>
@@ -590,17 +621,25 @@ export const CentrePublicPage: React.FC = () => {
                 <span>Centre QR poster</span>
               </Link>
             )}
-          </div>
+          </motion.div>
 
           {canEditHero && !branding?.heroImageUrl && (
-            <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-xs text-neutral-200">
+            <motion.div
+              variants={heroItem}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-xs text-neutral-200"
+            >
               <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>Drag &amp; drop an image here, or double-click anywhere on the hero to choose one.</span>
-            </div>
+              <span>
+                Drag &amp; drop an image here, or double-click anywhere on the hero to choose one.
+              </span>
+            </motion.div>
           )}
 
           {(branding?.serviceHours || branding?.supportEmail || branding?.supportPhone) && (
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/20 pt-5 text-xs text-neutral-200">
+            <motion.div
+              variants={heroItem}
+              className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/20 pt-5 text-xs text-neutral-200"
+            >
               {branding?.serviceHours && (
                 <span className="inline-flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
@@ -608,7 +647,10 @@ export const CentrePublicPage: React.FC = () => {
                 </span>
               )}
               {branding?.supportEmail && (
-                <a href={`mailto:${branding.supportEmail}`} className="inline-flex items-center gap-1.5 hover:text-white">
+                <a
+                  href={`mailto:${branding.supportEmail}`}
+                  className="inline-flex items-center gap-1.5 transition hover:text-white"
+                >
                   <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
                   <span>{branding.supportEmail}</span>
                 </a>
@@ -616,29 +658,71 @@ export const CentrePublicPage: React.FC = () => {
               {branding?.supportPhone && (
                 <a
                   href={`tel:${branding.supportPhone.replace(/\s+/g, '')}`}
-                  className="inline-flex items-center gap-1.5 hover:text-white"
+                  className="inline-flex items-center gap-1.5 transition hover:text-white"
                 >
                   <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
                   <span className="font-mono tabular-nums">{branding.supportPhone}</span>
                 </a>
               )}
-            </div>
+            </motion.div>
           )}
-        </div>
+        </motion.div>
       </section>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 pb-10 lg:pb-14">
         {/* Live activity */}
         <motion.section
           aria-label="Live centre activity"
-          initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
+          initial={prefersReducedMotion ? false : {opacity: 0, y: 12}}
           animate={{opacity: 1, y: 0}}
-          transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl shadow-black/10 dark:border-neutral-800 dark:bg-neutral-900 dark:shadow-black/40"
+          transition={{duration: 0.28, delay: 0.06, ease: EASE_OUT_EXPO}}
+          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white/95 p-6 shadow-xl shadow-black/10 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-900/95 dark:shadow-black/40"
         >
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-            <ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
-            <span>Live centre activity</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                {!prefersReducedMotion && (
+                  <motion.span
+                    animate={{scale: [1, 1.8, 1], opacity: [0.65, 0, 0.65]}}
+                    transition={{duration: 2.2, repeat: Infinity, ease: 'easeInOut'}}
+                    className="absolute inline-flex h-full w-full rounded-full bg-emerald-500"
+                  />
+                )}
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
+              </span>
+              <ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
+              <span>Live centre activity</span>
+            </div>
+
+            {bootstrap?.hasAdmin && (
+              <nav
+                aria-label="Centre sections"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-neutral-600 dark:text-neutral-400"
+              >
+                {publicCustomRooms.length > 0 && (
+                  <a
+                    href="#chatrooms"
+                    className="transition hover:text-black hover:underline dark:hover:text-white"
+                  >
+                    Chatrooms
+                  </a>
+                )}
+                {allEvents.length > 0 && (
+                  <a
+                    href="#events"
+                    className="transition hover:text-black hover:underline dark:hover:text-white"
+                  >
+                    Events
+                  </a>
+                )}
+                <a
+                  href="#desks"
+                  className="transition hover:text-black hover:underline dark:hover:text-white"
+                >
+                  Service desks
+                </a>
+              </nav>
+            )}
           </div>
 
           {isLoading ? (
@@ -651,7 +735,7 @@ export const CentrePublicPage: React.FC = () => {
               ))}
             </div>
           ) : bootstrap?.hasAdmin ? (
-            <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
+            <dl className="mt-4 grid grid-cols-2 gap-y-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 sm:divide-x sm:divide-neutral-200 dark:border-neutral-800 dark:sm:divide-neutral-800">
               {[
                 {
                   label: 'Listed desks',
@@ -663,12 +747,17 @@ export const CentrePublicPage: React.FC = () => {
                 },
                 {label: 'Citizens', value: bootstrap.stats?.citizenCount ?? 0},
                 {label: 'Messages', value: bootstrap.stats?.messageCount ?? 0},
-              ].map((m) => (
-                <div key={m.label}>
+              ].map((m, i) => (
+                <div
+                  key={m.label}
+                  className={i === 0 ? 'pr-4' : i === 3 ? 'sm:pl-6' : 'pr-4 sm:px-6'}
+                >
                   <dd className="order-1 text-2xl font-bold text-black dark:text-white sm:text-3xl">
                     <AnimatedMetric value={m.value} />
                   </dd>
-                  <dt className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{m.label}</dt>
+                  <dt className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                    {m.label}
+                  </dt>
                 </div>
               ))}
             </dl>
@@ -685,9 +774,15 @@ export const CentrePublicPage: React.FC = () => {
         />
 
         {/* How it works */}
-        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10 dark:border-neutral-800">
+        <motion.section
+          {...sectionReveal}
+          className="border-b border-neutral-200 py-11 dark:border-neutral-800"
+        >
+          <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+            Arrival Guide
+          </div>
           <h2
-            className="font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl"
+            className="mt-1 font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl"
             style={{textWrap: 'balance'}}
           >
             How service works at {centerName}
@@ -709,23 +804,30 @@ export const CentrePublicPage: React.FC = () => {
                     aria-selected={active}
                     aria-controls="guide-panel"
                     onClick={() => setActiveGuideStep(item.id)}
-                    className={`flex items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
+                    className={`relative flex items-center gap-3.5 overflow-hidden rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
                       active
-                        ? 'border-neutral-900 bg-neutral-950 text-white dark:border-red-600 dark:bg-neutral-900 dark:text-white'
+                        ? 'border-neutral-900 text-white dark:border-red-600/80 dark:text-white'
                         : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-200 dark:hover:border-neutral-600'
                     }`}
                   >
+                    {active && (
+                      <motion.span
+                        layoutId="centre-guide-active"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 bg-neutral-950 dark:bg-neutral-800"
+                      />
+                    )}
                     <span
-                      className={`font-mono text-xs font-semibold tabular-nums ${
+                      className={`relative z-10 font-mono text-xs font-semibold tabular-nums ${
                         active ? 'text-red-400' : 'text-red-600 dark:text-red-400'
                       }`}
                     >
                       {item.step}
                     </span>
-                    <span className="text-sm font-semibold">{item.title}</span>
+                    <span className="relative z-10 text-sm font-semibold">{item.title}</span>
                     <ArrowRight
                       aria-hidden
-                      className={`ml-auto h-4 w-4 shrink-0 transition-transform ${
+                      className={`relative z-10 ml-auto h-4 w-4 shrink-0 transition-transform ${
                         active ? 'translate-x-0 text-white' : '-translate-x-1 text-neutral-400'
                       }`}
                     />
@@ -740,23 +842,40 @@ export const CentrePublicPage: React.FC = () => {
               aria-labelledby={`guide-tab-${currentGuide.id}`}
               className="lg:col-span-7"
             >
-              <div className="min-h-[176px] rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 sm:p-7">
-                <AnimatePresence mode="wait">
+              <div className="min-h-[192px] overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 dark:border-neutral-800 dark:bg-neutral-900/75">
+                <div className="h-1 w-full bg-neutral-200 dark:bg-neutral-800">
                   <motion.div
-                    key={currentGuide.id}
-                    initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                    animate={{opacity: 1, y: 0}}
-                    exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                    transition={FAST_TRANSITION}
-                    className="space-y-3"
-                  >
-                    <div className="text-xs font-semibold text-red-600 dark:text-red-400">
-                      Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
-                    </div>
-                    <h3 className="font-display text-xl font-bold text-black dark:text-white">{currentGuide.summary}</h3>
-                    <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{currentGuide.detail}</p>
-                  </motion.div>
-                </AnimatePresence>
+                    initial={false}
+                    animate={{scaleX: (currentGuideIndex + 1) / ARRIVAL_STEPS.length}}
+                    transition={SPRING_SNAPPY}
+                    className="h-full origin-left bg-red-600 dark:bg-red-500"
+                  />
+                </div>
+                <div className="p-6 sm:p-7">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={currentGuide.id}
+                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                      transition={FAST_TRANSITION}
+                      className="space-y-3"
+                    >
+                      <div className="text-xs font-semibold text-red-600 dark:text-red-400">
+                        Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
+                      </div>
+                      <h3
+                        className="font-display text-xl font-bold text-black dark:text-white"
+                        style={{textWrap: 'balance'}}
+                      >
+                        {currentGuide.summary}
+                      </h3>
+                      <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                        {currentGuide.detail}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
               </div>
             </div>
           </div>
@@ -765,12 +884,14 @@ export const CentrePublicPage: React.FC = () => {
         {/* Reception + QR */}
         <motion.section
           {...sectionReveal}
-          className="grid gap-8 border-b border-neutral-200 py-10 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
+          className="grid gap-8 border-b border-neutral-200 py-11 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
         >
           <div className="lg:col-span-7">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
               <Hash className="h-4 w-4" aria-hidden />
-              <span>{hasPublicGeneral ? 'Public reception room' : 'Private lobby · Service messaging'}</span>
+              <span>
+                {hasPublicGeneral ? 'Public reception room' : 'Private lobby · Service messaging'}
+              </span>
             </div>
             <h2
               className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
@@ -826,6 +947,7 @@ export const CentrePublicPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
+                className="group"
                 onClick={() =>
                   user
                     ? void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
@@ -841,7 +963,7 @@ export const CentrePublicPage: React.FC = () => {
                       ? 'Sign in to join #general'
                       : 'Sign in to chat'}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
               </Button>
               {hasPublicGeneral && generalChannel && (
                 <Button
@@ -858,7 +980,11 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           <div className="lg:col-span-5 lg:flex lg:justify-end">
-            <div className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900 sm:max-w-md">
+            <motion.div
+              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              transition={FAST_TRANSITION}
+              className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 sm:max-w-md"
+            >
               <div className="shrink-0 rounded-xl border border-neutral-200 bg-white p-2">
                 <QrCodeSvg value={centreJoinUrl} size={96} className="block" />
               </div>
@@ -875,20 +1001,36 @@ export const CentrePublicPage: React.FC = () => {
                   onClick={() => void handleCopyJoinLink()}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500 ${FOCUS_RING}`}
                 >
-                  {copiedJoinUrl ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-green-700 dark:text-green-400" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
-                      <span>Copy link</span>
-                    </>
-                  )}
+                  <AnimatePresence mode="wait" initial={false}>
+                    {copiedJoinUrl ? (
+                      <motion.span
+                        key="copied"
+                        initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
+                        animate={{scale: 1, opacity: 1}}
+                        exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
+                        transition={FAST_TRANSITION}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
+                        <span>Copied</span>
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="copy"
+                        initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
+                        animate={{scale: 1, opacity: 1}}
+                        exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
+                        transition={FAST_TRANSITION}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
+                        <span>Copy link</span>
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                 </button>
               </div>
-            </div>
+            </motion.div>
           </div>
         </motion.section>
 
@@ -897,7 +1039,7 @@ export const CentrePublicPage: React.FC = () => {
           <motion.section
             id="chatrooms"
             {...sectionReveal}
-            className="scroll-mt-24 border-b border-neutral-200 py-10 dark:border-neutral-800"
+            className="scroll-mt-24 border-b border-neutral-200 py-11 dark:border-neutral-800"
           >
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -908,7 +1050,8 @@ export const CentrePublicPage: React.FC = () => {
                   Public centre chatrooms
                 </h2>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                  Open topic rooms for all registered visitors and officers. Private rooms are only visible to invited members.
+                  Open topic rooms for all registered visitors and officers. Private rooms are only
+                  visible to invited members.
                 </p>
               </div>
               {hasAdminRight(user, 'canManageChatrooms') && (
@@ -921,17 +1064,26 @@ export const CentrePublicPage: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <motion.div
+              variants={bentoContainer}
+              initial={prefersReducedMotion ? false : 'hidden'}
+              whileInView="visible"
+              viewport={VIEWPORT_ONCE}
+              className="mt-6 grid gap-4 md:grid-cols-2"
+            >
               {publicCustomRooms.map((room) => {
                 const ruleCount = parseRoomRules(room.rules).length;
                 return (
-                  <article
+                  <motion.article
                     key={room.id}
-                    className="relative flex flex-col justify-between overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600"
+                    variants={bentoCard}
+                    whileHover={prefersReducedMotion ? undefined : {y: -3}}
+                    transition={FAST_TRANSITION}
+                    className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-400 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30"
                   >
                     <div
                       aria-hidden="true"
-                      className="absolute inset-x-0 top-0 h-0.5 bg-red-600/80"
+                      className="absolute inset-x-0 top-0 h-0.5 bg-red-600/80 opacity-85 transition-opacity group-hover:opacity-100"
                     />
                     <div>
                       <div className="flex items-start justify-between gap-3">
@@ -984,6 +1136,7 @@ export const CentrePublicPage: React.FC = () => {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="group/btn"
                         onClick={() =>
                           user
                             ? void navigate({
@@ -994,13 +1147,13 @@ export const CentrePublicPage: React.FC = () => {
                         }
                       >
                         <span>{user ? 'Open room' : 'Sign in to join'}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/btn:translate-x-0.5" />
                       </Button>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })}
-            </div>
+            </motion.div>
           </motion.section>
         )}
 
@@ -1009,7 +1162,7 @@ export const CentrePublicPage: React.FC = () => {
           <motion.section
             id="events"
             {...sectionReveal}
-            className="scroll-mt-24 border-b border-neutral-200 py-10 dark:border-neutral-800"
+            className="scroll-mt-24 border-b border-neutral-200 py-11 dark:border-neutral-800"
           >
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -1046,21 +1199,32 @@ export const CentrePublicPage: React.FC = () => {
                 )}
               </Card>
             ) : (
-              <div className="mt-6 grid gap-5 md:grid-cols-2">
+              <motion.div
+                variants={bentoContainer}
+                initial={prefersReducedMotion ? false : 'hidden'}
+                whileInView="visible"
+                viewport={VIEWPORT_ONCE}
+                className="mt-6 grid gap-5 md:grid-cols-2"
+              >
                 {displayedEvents.map((ev) => {
                   const accent = ev.accentColor || '#DC2626';
                   const parts = getEventCalendarParts(ev.eventDate);
                   const schedule = getEventScheduleState(ev);
                   const coverBroken = Boolean(failedEventCovers[ev.id]);
                   const hasCapacity = Boolean(ev.capacity && ev.capacity > 0);
-                  const isFull = Boolean(hasCapacity && ev.rsvpCount >= (ev.capacity || 0) && !ev.isRsvped);
+                  const isFull = Boolean(
+                    hasCapacity && ev.rsvpCount >= (ev.capacity || 0) && !ev.isRsvped,
+                  );
                   const rsvpDisabled =
                     ev.isCancelled || schedule === 'past' || isFull || rsvpBusyId === ev.id;
 
                   return (
-                    <article
+                    <motion.article
                       key={ev.id}
-                      className={`group relative flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${
+                      variants={bentoCard}
+                      whileHover={prefersReducedMotion ? undefined : {y: -3}}
+                      transition={FAST_TRANSITION}
+                      className={`group relative flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:border-neutral-400 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30 ${
                         ev.isCancelled || schedule === 'past' ? 'opacity-80' : ''
                       }`}
                     >
@@ -1081,7 +1245,7 @@ export const CentrePublicPage: React.FC = () => {
                             onError={() =>
                               setFailedEventCovers((prev) => ({...prev, [ev.id]: true}))
                             }
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                           />
                         </div>
                       )}
@@ -1158,7 +1322,10 @@ export const CentrePublicPage: React.FC = () => {
                           )}
                           {ev.requirements && (
                             <div className="flex items-start gap-2">
-                              <CalendarDays className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
+                              <CalendarDays
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400"
+                                aria-hidden
+                              />
                               <span>
                                 <strong className="font-semibold text-neutral-800 dark:text-neutral-200">
                                   Bring:
@@ -1179,11 +1346,7 @@ export const CentrePublicPage: React.FC = () => {
                               <>
                                 <span aria-hidden="true">·</span>
                                 <Link
-                                  to={
-                                    user
-                                      ? '/channels/$channelId'
-                                      : '/departments/$slug'
-                                  }
+                                  to={user ? '/channels/$channelId' : '/departments/$slug'}
                                   params={
                                     user
                                       ? {channelId: ev.linkedChannelSlug}
@@ -1237,10 +1400,10 @@ export const CentrePublicPage: React.FC = () => {
                           </div>
                         </div>
                       </div>
-                    </article>
+                    </motion.article>
                   );
                 })}
-              </div>
+              </motion.div>
             )}
           </motion.section>
         )}
@@ -1249,14 +1412,18 @@ export const CentrePublicPage: React.FC = () => {
         <motion.section id="desks" {...sectionReveal} className="scroll-mt-24 py-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Agency Directory
+              </div>
               <h2
-                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
                 style={{textWrap: 'balance'}}
               >
                 Service desks &amp; counters
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Publicly listed desks with 1-to-1 private inquiry rooms. Unlisted desks remain reachable via direct link or counter QR poster.
+                Publicly listed desks with 1-to-1 private inquiry rooms. Unlisted desks remain
+                reachable via direct link or counter QR poster.
               </p>
             </div>
 
@@ -1361,16 +1528,23 @@ export const CentrePublicPage: React.FC = () => {
                   aria-label="Search service desks"
                   className="pl-9 pr-8 text-xs [&::-webkit-search-cancel-button]:hidden"
                 />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    aria-label="Clear desk search"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black dark:hover:text-white"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <AnimatePresence>
+                  {searchQuery && (
+                    <motion.button
+                      key="clear-search"
+                      type="button"
+                      initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.75}}
+                      animate={{opacity: 1, scale: 1}}
+                      exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.75}}
+                      transition={FAST_TRANSITION}
+                      aria-label="Clear desk search"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black dark:hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
           )}
@@ -1384,7 +1558,10 @@ export const CentrePublicPage: React.FC = () => {
           {isLoading ? (
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900" />
+                <div
+                  key={idx}
+                  className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900"
+                />
               ))}
             </div>
           ) : liveDepts.length === 0 ? (
@@ -1428,13 +1605,13 @@ export const CentrePublicPage: React.FC = () => {
                       initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.98}}
                       animate={{opacity: 1, scale: 1}}
                       exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.98}}
-                      whileHover={prefersReducedMotion ? undefined : {y: -2}}
+                      whileHover={prefersReducedMotion ? undefined : {y: -3}}
                       transition={FAST_TRANSITION}
                     >
                       <Link
                         to="/departments/$slug"
                         params={{slug: dept.slug}}
-                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-black dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${FOCUS_RING}`}
+                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-black hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30 ${FOCUS_RING}`}
                       >
                         <div
                           aria-hidden="true"
@@ -1454,7 +1631,9 @@ export const CentrePublicPage: React.FC = () => {
                                 <Building2 className="h-5 w-5" aria-hidden />
                               </div>
                             }
-                            onError={() => setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))}
+                            onError={() =>
+                              setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))
+                            }
                             className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
                           />
                         ) : (
@@ -1482,25 +1661,37 @@ export const CentrePublicPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                               {dept.counterNumber && (
                                 <span className="inline-flex items-center gap-1 font-medium text-black dark:text-white">
-                                  <MessageSquare className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                                  <MessageSquare
+                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
+                                    aria-hidden
+                                  />
                                   {dept.counterNumber}
                                 </span>
                               )}
                               {(dept.floorWing || dept.officeLocation) && (
                                 <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                                  <MapPin
+                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
+                                    aria-hidden
+                                  />
                                   {[dept.floorWing, dept.officeLocation].filter(Boolean).join(', ')}
                                 </span>
                               )}
                               {dept.serviceHours && (
                                 <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                                  <Clock
+                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
+                                    aria-hidden
+                                  />
                                   {dept.serviceHours}
                                 </span>
                               )}
                               {parseRoomRules(dept.rules).length > 0 && (
                                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                                  <ScrollText className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                                  <ScrollText
+                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
+                                    aria-hidden
+                                  />
                                   {parseRoomRules(dept.rules).length}{' '}
                                   {parseRoomRules(dept.rules).length === 1 ? 'rule' : 'rules'}
                                 </span>

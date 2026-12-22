@@ -16,11 +16,6 @@ export const PrivacyPolicyPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
-  const backNav = useGoBack('/centre', 'Huduma Centre', {
-    isAuthenticated: Boolean(user),
-    centreName: bootstrap?.branding?.centerName,
-  });
-
   const branding = bootstrap?.branding;
   const appTitle = 'Huduma Hub';
   const centreName = branding?.centerName || 'Huduma Centre';
@@ -30,6 +25,15 @@ export const PrivacyPolicyPage: React.FC = () => {
   const odpcReg = branding?.odpcRegistrationNumber?.trim() || '';
   const hasDpoSetup = Boolean(dpoName || dpoEmail || dpoPhone || odpcReg);
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+  const backNav = useGoBack(
+    isFirstRunSetup ? '/info' : '/centre',
+    isFirstRunSetup ? 'About Huduma Hub' : 'Huduma Centre',
+    {
+      isAuthenticated: Boolean(user),
+      centreName: bootstrap?.branding?.centerName,
+      ignorePathnames: isFirstRunSetup ? ['/centre', '/register'] : undefined,
+    },
+  );
 
   useDocumentSeo(
     {
