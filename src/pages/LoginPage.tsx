@@ -82,9 +82,9 @@ const RECOVERY_STEPS = [
 const inputCls =
   'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-500';
 const primaryBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[40px]';
 const outlineBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-4 text-xs font-medium whitespace-nowrap text-neutral-700 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black [@media(pointer:coarse)]:min-h-[40px]';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -2505,7 +2505,7 @@ export const LoginPage: React.FC = () => {
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
                       </button>
-                      <button type="submit" disabled={submitting || !isOnline} className={`${primaryBtn} py-3`}>
+                      <button type="submit" disabled={submitting || !isOnline} className={`${primaryBtn}`}>
                         <span>{submitting ? 'Launching service hub…' : 'Complete setup & launch'}</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>
@@ -2579,7 +2579,7 @@ export const LoginPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting || emailVerificationCode.trim().length !== 6 || !isOnline}
-                className={`${primaryBtn} w-full py-3`}
+                className={`${primaryBtn} w-full`}
               >
                 <span>{submitting ? 'Verifying…' : 'Verify email & sign in'}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -2688,7 +2688,7 @@ export const LoginPage: React.FC = () => {
                     ? !email2faRecoveryCode.trim()
                     : email2faCode.trim().length !== 6)
                 }
-                className={`${primaryBtn} w-full py-3`}
+                className={`${primaryBtn} w-full`}
               >
                 <ShieldCheck className="h-4 w-4" />
                 <span>{submitting ? 'Verifying…' : 'Verify & sign in'}</span>
@@ -2725,7 +2725,7 @@ export const LoginPage: React.FC = () => {
                     loginMethod === 'passcode' ? clientIdentifier : passwordIdentifier,
                   )
                 }
-                className={`${primaryBtn} w-full py-3`}
+                className={`${primaryBtn} w-full`}
               >
                 <ScanFace className="h-4 w-4" />
                 <span>Open camera &amp; verify face</span>
@@ -2819,7 +2819,7 @@ export const LoginPage: React.FC = () => {
                         type="button"
                         disabled={submitting || !isOnline}
                         onClick={() => void handleDeviceChallengeSubmit('face_confirm')}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <ShieldCheck className="h-4 w-4" />
                         <span>
@@ -2839,7 +2839,7 @@ export const LoginPage: React.FC = () => {
                         type="button"
                         disabled={submitting || !isOnline}
                         onClick={() => launchLoginFaceCapture('device_challenge')}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <ScanFace className="h-4 w-4" />
                         <span>Verify face &amp; link device</span>
@@ -2871,7 +2871,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submitting || !challengePassword || !isOnline}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <span>{submitting ? 'Verifying…' : 'Verify & link device'}</span>
                         <ArrowRight className="h-4 w-4" />
@@ -2907,7 +2907,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submitting || !challengePasscode || !isOnline}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <span>{submitting ? 'Verifying…' : 'Verify & link device'}</span>
                         <ArrowRight className="h-4 w-4" />
@@ -2954,7 +2954,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submitting || challengeEmailCode.length !== 6 || !isOnline}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <span>{submitting ? 'Verifying…' : 'Verify code & link device'}</span>
                         <ArrowRight className="h-4 w-4" />
@@ -2987,7 +2987,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={submitting || !challengeRecoveryCode.trim() || !isOnline}
-                      className={`${primaryBtn} w-full py-3`}
+                      className={`${primaryBtn} w-full`}
                     >
                       <span>{submitting ? 'Verifying…' : 'Verify code & link device'}</span>
                       <ArrowRight className="h-4 w-4" />
@@ -3082,7 +3082,7 @@ export const LoginPage: React.FC = () => {
                       type="button"
                       disabled={submitting || !unlockIdentifier.trim() || !isOnline}
                       onClick={() => void openFaceCaptureAfterCheck('unlock', unlockIdentifier)}
-                      className={`${primaryBtn} w-full py-3`}
+                      className={`${primaryBtn} w-full`}
                     >
                       <ScanFace className="h-4 w-4" />
                       <span>{submitting ? 'Checking account…' : 'Verify face & unlock account'}</span>
@@ -3106,7 +3106,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submitting || !unlockIdentifier.trim() || !unlockRecoveryCode.trim() || !isOnline}
-                        className={`${primaryBtn} w-full py-3`}
+                        className={`${primaryBtn} w-full`}
                       >
                         <ShieldCheck className="h-4 w-4" />
                         <span>{submitting ? 'Unlocking…' : 'Verify code & unlock account'}</span>
@@ -3405,7 +3405,7 @@ export const LoginPage: React.FC = () => {
                     whileTap={{scale: 0.98}}
                     transition={FAST_TRANSITION}
                     disabled={submitting || !isOnline}
-                    className={`${primaryBtn} w-full py-3`}
+                    className={`${primaryBtn} w-full`}
                   >
                     {loginMethod === 'face' ? (
                       <>

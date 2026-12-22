@@ -384,14 +384,6 @@ export const InfoPage: React.FC = () => {
                   </Button>
                 </Link>
               )}
-              {user?.role === 'admin' && (
-                <Link to="/admin/sponsors">
-                  <Button variant="outline" size="lg">
-                    <Handshake className="h-4 w-4" />
-                    <span>Sponsors &amp; ads</span>
-                  </Button>
-                </Link>
-              )}
             </motion.div>
 
             <motion.div
@@ -1021,7 +1013,7 @@ export const InfoPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={triggerOutboxSimulation}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 text-red-600 dark:text-red-400 ${

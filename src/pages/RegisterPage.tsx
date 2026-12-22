@@ -79,9 +79,9 @@ type RegisterMode = 'citizen' | 'department';
 const inputCls =
   'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-500';
 const primaryBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[40px]';
 const outlineBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-4 text-xs font-medium whitespace-nowrap text-neutral-700 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black [@media(pointer:coarse)]:min-h-[40px]';
 
 const VERIFIED_DEPT_ACCOUNT_STORAGE_KEY = 'reg-verifiedDeptAccount';
 
@@ -2332,7 +2332,7 @@ export const RegisterPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting || emailVerificationCode.trim().length !== 6 || !isOnline}
-                  className={`${primaryBtn} ml-auto py-3`}
+                  className={`${primaryBtn} ml-auto`}
                 >
                   <span>{submitting ? 'Verifying…' : 'Verify email & continue'}</span>
                   <ArrowRight className="h-4 w-4" />
@@ -2972,7 +2972,7 @@ export const RegisterPage: React.FC = () => {
                         whileTap={{scale: 0.98}}
                         transition={FAST_TRANSITION}
                         disabled={submitting || !isOnline}
-                        className={`${primaryBtn} py-3`}
+                        className={`${primaryBtn}`}
                       >
                         <span>{submitting ? 'Creating account…' : 'Create citizen account'}</span>
                         <ArrowRight className="h-4 w-4" />
@@ -4209,7 +4209,7 @@ export const RegisterPage: React.FC = () => {
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
                       </button>
-                      <button type="submit" disabled={submitting || !isOnline} className={`${primaryBtn} py-3`}>
+                      <button type="submit" disabled={submitting || !isOnline} className={`${primaryBtn}`}>
                         <span>{submitting ? 'Submitting…' : 'Submit department for approval'}</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>

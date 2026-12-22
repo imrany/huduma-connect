@@ -119,9 +119,9 @@ const ARRIVAL_STEPS = [
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 const HERO_PRIMARY =
-  'group inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  'group inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(pointer:coarse)]:min-h-[40px]';
 const HERO_GLASS =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-white/40 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/40 bg-white/10 px-4 text-xs font-semibold whitespace-nowrap text-white backdrop-blur transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(pointer:coarse)]:min-h-[40px]';
 
 export const CentrePublicPage: React.FC = () => {
   const navigate = useNavigate();
@@ -999,7 +999,7 @@ export const CentrePublicPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleCopyJoinLink()}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500 ${FOCUS_RING}`}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     {copiedJoinUrl ? (
@@ -1127,7 +1127,7 @@ export const CentrePublicPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setInspectingRoom(room)}
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 ${FOCUS_RING}`}
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
                       >
                         <ScrollText className="h-3.5 w-3.5" aria-hidden />
                         <span>Rules &amp; details</span>
@@ -1366,7 +1366,7 @@ export const CentrePublicPage: React.FC = () => {
                               type="button"
                               onClick={() => downloadEventIcs(ev, centerName)}
                               title="Download calendar invite (.ics)"
-                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black [@media(pointer:coarse)]:min-h-[40px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 ${FOCUS_RING}`}
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white [@media(pointer:coarse)]:min-h-[40px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
                             >
                               <Download className="h-3.5 w-3.5" aria-hidden />
                               <span>.ics</span>

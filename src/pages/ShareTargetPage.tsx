@@ -43,7 +43,7 @@ function formatBytes(bytes: number | null | undefined): string {
 }
 
 export const ShareTargetPage: React.FC = () => {
-  const {user, isAuthLoading} = useHuduma();
+  const {user, isAuthLoading, doodleBackdropScope} = useHuduma();
   const navigate = useNavigate();
   const search = useSearch({from: '/share-target'});
 
@@ -187,7 +187,7 @@ export const ShareTargetPage: React.FC = () => {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-neutral-50 px-4 py-8 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <ChatDoodleBackdrop />
+      {doodleBackdropScope === 'all' && <ChatDoodleBackdrop variant="app" />}
 
       <div className="relative z-10 w-full max-w-xl rounded-2xl border border-neutral-200 bg-white/95 p-6 shadow-xl backdrop-blur-sm dark:border-neutral-800 dark:bg-neutral-900/95">
         <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">

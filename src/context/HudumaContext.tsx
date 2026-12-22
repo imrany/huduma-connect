@@ -83,6 +83,8 @@ interface HudumaContextValue {
   setUserThemePreference: (mode: ThemeMode) => void;
   uiTheme: UiThemeId;
   setUiTheme: (theme: UiThemeId) => void;
+  doodleBackdropScope: DoodleBackdropScope;
+  setDoodleBackdropScope: (scope: DoodleBackdropScope) => void;
   doodleBackdropEnabled: boolean;
   setDoodleBackdropEnabled: (enabled: boolean) => void;
   videoStreamChunkMb: number;
@@ -101,11 +103,14 @@ interface HudumaContextValue {
   refreshOutboxCount: () => Promise<void>;
 }
 
+export type DoodleBackdropScope = 'off' | 'chat' | 'all';
+
 export const VIDEO_STREAM_CHUNK_MB_PRESETS = [0.5, 1, 2, 4, 8] as const;
 
 const USER_THEME_STORAGE_KEY = 'huduma-user-theme';
 const USER_UI_THEME_STORAGE_KEY = 'huduma-ui-theme';
 const USER_DOODLE_BACKDROP_STORAGE_KEY = 'huduma-doodle-backdrop';
+const USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY = 'huduma-doodle-backdrop-scope';
 const USER_VIDEO_STREAM_MB_STORAGE_KEY = 'huduma-video-stream-mb';
 
 function readStoredUserTheme(): ThemeMode {
@@ -128,12 +133,19 @@ function readStoredUiTheme(): UiThemeId {
   return 'classic';
 }
 
-function readStoredDoodleBackdrop(): boolean {
+function readStoredDoodleBackdropScope(): DoodleBackdropScope {
   try {
-    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true';
+    const scopeRaw = window.localStorage.getItem(USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY);
+    if (scopeRaw === 'off' || scopeRaw === 'chat' || scopeRaw === 'all') {
+      return scopeRaw;
+    }
+    if (window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true') {
+      return 'chat';
+    }
   } catch {
-    return false;
+    // ignore storage errors
   }
+  return 'off';
 }
 
 function readStoredVideoStreamChunkMb(): number {
@@ -185,9 +197,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
   const [uiTheme, setUiThemeState] = useState<UiThemeId>(readStoredUiTheme);
-  const [doodleBackdropEnabled, setDoodleBackdropState] = useState<boolean>(
-    readStoredDoodleBackdrop,
+  const [doodleBackdropScope, setDoodleBackdropScopeState] = useState<DoodleBackdropScope>(
+    readStoredDoodleBackdropScope,
   );
+  const doodleBackdropEnabled = doodleBackdropScope !== 'off';
   const [videoStreamChunkMb, setVideoStreamChunkMbState] = useState<number>(
     readStoredVideoStreamChunkMb,
   );
@@ -283,14 +296,22 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     }
   }, []);
 
-  const setDoodleBackdropEnabled = useCallback((enabled: boolean) => {
-    setDoodleBackdropState(enabled);
+  const setDoodleBackdropScope = useCallback((scope: DoodleBackdropScope) => {
+    setDoodleBackdropScopeState(scope);
     try {
-      window.localStorage.setItem(USER_DOODLE_BACKDROP_STORAGE_KEY, enabled ? 'true' : 'false');
+      window.localStorage.setItem(USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY, scope);
+      window.localStorage.setItem(USER_DOODLE_BACKDROP_STORAGE_KEY, scope === 'off' ? 'false' : 'true');
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  const setDoodleBackdropEnabled = useCallback(
+    (enabled: boolean) => {
+      setDoodleBackdropScope(enabled ? 'chat' : 'off');
+    },
+    [setDoodleBackdropScope],
+  );
 
   const setVideoStreamChunkMb = useCallback((mb: number) => {
     const normalized = (VIDEO_STREAM_CHUNK_MB_PRESETS as readonly number[]).includes(mb) ? mb : 2;
@@ -1331,6 +1352,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         setUserThemePreference,
         uiTheme,
         setUiTheme,
+        doodleBackdropScope,
+        setDoodleBackdropScope,
         doodleBackdropEnabled,
         setDoodleBackdropEnabled,
         videoStreamChunkMb,

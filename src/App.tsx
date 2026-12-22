@@ -150,7 +150,7 @@ function AnimatedRootShell() {
     recordVisitedRoute(href);
     lastRecordedHrefRef.current = href;
   }
-  const {doodleBackdropEnabled} = useHuduma();
+  const {doodleBackdropScope} = useHuduma();
   const isChatWorkspace =
     (pathname.startsWith('/channels/') &&
       !pathname.endsWith('/rules') &&
@@ -169,7 +169,7 @@ function AnimatedRootShell() {
 
   return (
     <>
-      {doodleBackdropEnabled && !isChatWorkspace && (
+      {doodleBackdropScope === 'all' && !isChatWorkspace && (
         <ChatDoodleBackdrop
           variant="app"
           className="fixed inset-0 z-0 bg-neutral-50 dark:bg-neutral-950 print:hidden"

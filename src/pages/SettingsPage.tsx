@@ -60,7 +60,12 @@ import {FormField as Field} from '../components/ui/form-field.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {PasswordInput} from '../components/ui/password-input.tsx';
 import {Switch} from '../components/ui/switch.tsx';
-import {useHuduma, VIDEO_STREAM_CHUNK_MB_PRESETS} from '../context/HudumaContext.tsx';
+import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
+import {
+  type DoodleBackdropScope,
+  useHuduma,
+  VIDEO_STREAM_CHUNK_MB_PRESETS,
+} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
@@ -124,8 +129,8 @@ export const SettingsPage: React.FC = () => {
     setUserThemePreference,
     uiTheme,
     setUiTheme,
-    doodleBackdropEnabled,
-    setDoodleBackdropEnabled,
+    doodleBackdropScope,
+    setDoodleBackdropScope,
     videoStreamChunkMb,
     setVideoStreamChunkMb,
     maxMessageMediaMb,
@@ -1776,10 +1781,10 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setUserThemePreference(opt.value)}
-                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[44px] ${
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] ${
                           active
                             ? 'border-red-600 bg-red-600 text-white'
-                            : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                         }`}
                       >
                         {opt.icon}
@@ -1855,23 +1860,83 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
-              <SettingRow
-                icon={<PenTool className="h-4 w-4" />}
-                title="Scribble & doodle background"
-                description={
-                  doodleBackdropEnabled
-                    ? 'On. Faint doodles appear across chat and app backgrounds.'
-                    : 'Off. Turn on to show faint doodles across chat and app backgrounds.'
-                }
-                control={
-                  <Switch
-                    checked={doodleBackdropEnabled}
-                    onChange={() => setDoodleBackdropEnabled(!doodleBackdropEnabled)}
-                    label="Scribble and doodle background"
+            <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                  <PenTool className="h-4 w-4" aria-hidden />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-black dark:text-white">
+                    Scribble &amp; doodle background
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    {doodleBackdropScope === 'off'
+                      ? 'Off. Clean solid canvas across chatrooms and all pages.'
+                      : doodleBackdropScope === 'chat'
+                        ? 'Chat only. Faint Kenyan heritage doodles appear behind chatrooms and direct messages.'
+                        : 'Entire app. Faint doodles appear across chatrooms and all app pages.'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Scribble and doodle background placement"
+                className="grid grid-cols-3 gap-2.5"
+              >
+                {(
+                  [
+                    {value: 'off', label: 'Off'},
+                    {value: 'chat', label: 'Chat only'},
+                    {value: 'all', label: 'Entire app'},
+                  ] as const satisfies ReadonlyArray<{value: DoodleBackdropScope; label: string}>
+                ).map((opt) => {
+                  const active = doodleBackdropScope === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setDoodleBackdropScope(opt.value)}
+                      className={`flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-semibold whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] ${
+                        active
+                          ? 'border-red-600 bg-red-600 text-white'
+                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                {doodleBackdropScope !== 'off' && (
+                  <ChatDoodleBackdrop
+                    variant={doodleBackdropScope === 'all' ? 'app' : 'chat'}
                   />
-                }
-              />
+                )}
+                <div className="relative z-10 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                      {doodleBackdropScope === 'off'
+                        ? 'Preview · Solid canvas'
+                        : doodleBackdropScope === 'chat'
+                          ? 'Preview · Chatrooms & DMs'
+                          : 'Preview · All pages'}
+                    </p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                      {doodleBackdropScope === 'off'
+                        ? 'No background illustration strokes shown behind messages.'
+                        : 'Tinted automatically to match your active surface theme.'}
+                    </p>
+                  </div>
+                  <span className="self-start shrink-0 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 sm:self-auto">
+                    Jambo! Queue is moving fast
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">
@@ -1919,7 +1984,7 @@ export const SettingsPage: React.FC = () => {
                       className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition ${
                         active
                           ? 'border-red-600 bg-red-600 text-white'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                          : 'group border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                       }`}
                     >
                       <span className="font-mono text-xs font-semibold tabular-nums">
@@ -1927,7 +1992,7 @@ export const SettingsPage: React.FC = () => {
                       </span>
                       <span
                         className={`text-[10px] ${
-                          active ? 'text-red-100' : 'text-neutral-500 dark:text-neutral-400'
+                          active ? 'text-red-100' : 'text-neutral-500 group-hover:text-neutral-300 group-focus-visible:text-neutral-300 dark:text-neutral-400 dark:group-hover:text-neutral-600 dark:group-focus-visible:text-neutral-600'
                         }`}
                       >
                         {subtitle}

@@ -3133,7 +3133,7 @@ export const DirectMessagesPage: React.FC = () => {
                         className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
                           dmCall
                             ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-white'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                         }`}
                       >
                         <Phone className={`h-3.5 w-3.5 ${dmCall ? 'animate-pulse text-emerald-600 dark:text-emerald-400' : ''}`} />
@@ -3519,7 +3519,7 @@ export const DirectMessagesPage: React.FC = () => {
                                   type="button"
                                   disabled={loadingOlderMessages}
                                   onClick={() => void loadOlderMessages()}
-                                  className={`inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 hover:text-black disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                                  className={`inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
                                 >
                                   {loadingOlderMessages ? (
                                     <>
@@ -3962,7 +3962,7 @@ export const DirectMessagesPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={jumpToBottom}
-                            className={`pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-md backdrop-blur-sm transition hover:bg-neutral-50 hover:text-black dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-100 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                            className={`pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-md backdrop-blur-sm transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
                           >
                             <ArrowDown className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
                             <span>

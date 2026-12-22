@@ -153,7 +153,7 @@ export const DepartmentPublicPage: React.FC = () => {
   const headerDividerColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.18)`;
   const logoBorderColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.22)`;
   const heroSecondaryBtnClass =
-    'w-full bg-white/85 backdrop-blur-xs hover:bg-white dark:bg-neutral-900/80 dark:hover:bg-neutral-900';
+    'w-full bg-white/85 backdrop-blur-xs hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:bg-neutral-900/80 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black';
 
   const deptCentreName = branding?.centerName || 'Huduma Centre';
   const deptTitle = dept
@@ -1192,7 +1192,7 @@ export const DepartmentPublicPage: React.FC = () => {
                                 href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
                               >
                                 <span>{link.label}</span>
                                 <ExternalLink className="h-3 w-3 text-neutral-400" aria-hidden />

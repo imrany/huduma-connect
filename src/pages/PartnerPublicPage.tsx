@@ -165,7 +165,7 @@ export const PartnerPublicPage: React.FC = () => {
           </p>
           <Link
             to="/centre"
-            className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-black px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-black"
+            className="mt-6 inline-flex h-9 items-center gap-1.5 rounded-lg border border-black bg-black px-4 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-white hover:text-black focus-visible:bg-white focus-visible:text-black dark:border-white dark:bg-white dark:text-black dark:hover:bg-black dark:hover:text-white dark:focus-visible:bg-black dark:focus-visible:text-white"
           >
             <span>Explore {centerName}</span>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
@@ -273,7 +273,7 @@ export const PartnerPublicPage: React.FC = () => {
                 href={websiteHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-white px-4 py-2.5 text-xs font-semibold text-black shadow transition hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-transparent bg-white px-3.5 text-xs font-semibold whitespace-nowrap text-black shadow transition hover:border-white/50 hover:bg-black hover:text-white focus-visible:border-white/60 focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden />
                 <span>Visit website</span>
@@ -282,7 +282,7 @@ export const PartnerPublicPage: React.FC = () => {
             ) : partner.contactPhone ? (
               <a
                 href={`tel:${partner.contactPhone.replace(/\s+/g, '')}`}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-white px-4 py-2.5 text-xs font-semibold text-black shadow transition hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-transparent bg-white px-3.5 text-xs font-semibold whitespace-nowrap text-black shadow transition hover:border-white/50 hover:bg-black hover:text-white focus-visible:border-white/60 focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
               >
                 <Phone className="h-3.5 w-3.5" aria-hidden />
                 <span>Call partner</span>
@@ -290,7 +290,7 @@ export const PartnerPublicPage: React.FC = () => {
             ) : partner.contactEmail ? (
               <a
                 href={`mailto:${partner.contactEmail}`}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-white px-4 py-2.5 text-xs font-semibold text-black shadow transition hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-transparent bg-white px-3.5 text-xs font-semibold whitespace-nowrap text-black shadow transition hover:border-white/50 hover:bg-black hover:text-white focus-visible:border-white/60 focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:self-end [@media(pointer:coarse)]:min-h-[40px]"
               >
                 <Mail className="h-3.5 w-3.5" aria-hidden />
                 <span>Email partner</span>
@@ -404,7 +404,7 @@ export const PartnerPublicPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => void handlePromoClick(promo.id, promoUrl)}
-                                className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-neutral-500 dark:hover:bg-neutral-900"
+                                className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
                               >
                                 <span>{promo.ctaLabel || 'Learn more'}</span>
                                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />

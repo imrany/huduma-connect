@@ -531,8 +531,8 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   onClick={() => toggleWeekday(w.value)}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     selected
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                      : 'border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                      ? 'border border-neutral-900 bg-neutral-900 text-white hover:bg-white hover:text-neutral-900 focus-visible:bg-white focus-visible:text-neutral-900 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-black dark:hover:text-white dark:focus-visible:bg-black dark:focus-visible:text-white'
+                      : 'border border-neutral-200 bg-white text-neutral-600 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                   }`}
                 >
                   {w.short}
@@ -700,8 +700,8 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                         }
                         className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                           selected
-                            ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                            : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                            ? 'border border-neutral-900 bg-neutral-900 text-white hover:bg-white hover:text-neutral-900 focus-visible:bg-white focus-visible:text-neutral-900 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-black dark:hover:text-white dark:focus-visible:bg-black dark:focus-visible:text-white'
+                            : 'border border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                         }`}
                       >
                         {meta.shortLabel}
@@ -818,8 +818,8 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                           }
                           className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                             selected
-                              ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                              : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                              ? 'border border-neutral-900 bg-neutral-900 text-white hover:bg-white hover:text-neutral-900 focus-visible:bg-white focus-visible:text-neutral-900 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-black dark:hover:text-white dark:focus-visible:bg-black dark:focus-visible:text-white'
+                              : 'border border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                           }`}
                         >
                           {cat}
@@ -909,8 +909,8 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                       }
                       className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                         selected
-                          ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                          : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                          ? 'border border-neutral-900 bg-neutral-900 text-white hover:bg-white hover:text-neutral-900 focus-visible:bg-white focus-visible:text-neutral-900 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-black dark:hover:text-white dark:focus-visible:bg-black dark:focus-visible:text-white'
+                          : 'border border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                       }`}
                     >
                       {rt.label}
