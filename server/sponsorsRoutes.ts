@@ -548,6 +548,16 @@ export function registerSponsorRoutes({
           .map((s) => Number(s.trim()))
           .filter((n) => Number.isInteger(n) && n > 0),
       );
+      const excludeSponsorsRaw = String(req.query.excludeSponsors || '').trim().slice(0, 500);
+      const excludeSponsorIds = new Set(
+        excludeSponsorsRaw
+          .split(',')
+          .slice(0, 50)
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isInteger(n) && n > 0),
+      );
+      const strictRaw = String(req.query.strict || '').trim().toLowerCase();
+      const strictExclude = strictRaw === '1' || strictRaw === 'true';
 
       const clock = getEatClockContext();
       const [viewer, activeSponsors, activeEvents, todayImpressionsMap, roomRow] =
@@ -608,7 +618,10 @@ export function registerSponsorRoutes({
         })
         .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-      const chosen = selectBestAdCandidate(eligible, excludeIds);
+      const chosen = selectBestAdCandidate(eligible, excludeIds, {
+        excludeSponsorIds,
+        strictExclude,
+      });
       if (!chosen) {
         res.json({ad: null, clock});
         return;

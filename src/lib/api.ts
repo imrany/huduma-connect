@@ -3474,6 +3474,8 @@ export const api = {
     channel: string;
     placement: 'banner' | 'inline';
     excludeIds?: number[];
+    excludeSponsorIds?: number[];
+    strict?: boolean;
     device?: 'mobile' | 'desktop';
   }) => {
     const params = new URLSearchParams({
@@ -3482,6 +3484,12 @@ export const api = {
     });
     if (options.excludeIds && options.excludeIds.length > 0) {
       params.set('exclude', options.excludeIds.join(','));
+    }
+    if (options.excludeSponsorIds && options.excludeSponsorIds.length > 0) {
+      params.set('excludeSponsors', options.excludeSponsorIds.join(','));
+    }
+    if (options.strict) {
+      params.set('strict', '1');
     }
     if (options.device) {
       params.set('device', options.device);
@@ -3502,6 +3510,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+
+  getInquiryFeedback: (channelSlug: string) =>
+    apiFetch<{feedback: InquiryFeedbackRecord | null}>(
+      `/api/channels/${encodeURIComponent(channelSlug)}/inquiry-feedback`,
+    ),
+
+  submitInquiryFeedback: (
+    channelSlug: string,
+    body: {rating: 'helpful' | 'needs_help'; comment?: string},
+  ) =>
+    apiFetch<{ok: boolean; feedback: InquiryFeedbackRecord}>(
+      `/api/channels/${encodeURIComponent(channelSlug)}/inquiry-feedback`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  getAdminInquiryFeedbackSummary: () =>
+    apiFetch<AdminInquiryFeedbackSummary>('/api/admin/inquiry-feedback/summary'),
 
   getAdminSponsors: () =>
     apiFetch<AdminSponsorsOverviewResponse>('/api/admin/sponsors'),
@@ -3892,5 +3920,26 @@ export interface AdminAdPreviewResponse {
   }>;
   winner: AdminAdPreviewCandidate | null;
   candidates: AdminAdPreviewCandidate[];
+}
+
+export interface InquiryFeedbackRecord {
+  rating: 'helpful' | 'needs_help';
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminInquiryFeedbackSummary {
+  helpfulCount: number;
+  needsHelpCount: number;
+  totalCount: number;
+  satisfactionRate: number | null;
+  recent: Array<{
+    id: number;
+    departmentName: string;
+    rating: 'helpful' | 'needs_help';
+    comment: string;
+    createdAt: string;
+  }>;
 }
 

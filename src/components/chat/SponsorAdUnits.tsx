@@ -1,7 +1,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link, useNavigate} from '@tanstack/react-router';
 import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Tag, X} from 'lucide-react';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
 import {MediaImage} from '../MediaPlaceholder.tsx';
 import {Button, buttonVariants} from '../ui/button.tsx';
@@ -65,6 +65,166 @@ function useAdClickHandler(navigate: ReturnType<typeof useNavigate>) {
   };
 }
 
+interface ActiveSlotAd {
+  campaignId: number;
+  sponsorId: number;
+}
+
+interface ChannelAdState {
+  bannerMountedCount: number;
+  bannerSettled: boolean;
+  bannerAd: ActiveSlotAd | null;
+  inlineAd: ActiveSlotAd | null;
+  dismissedIds: number[];
+  bannerDismissSeq: number;
+  inlineDismissSeq: number;
+  bannerCapped: boolean;
+  inlineCapped: boolean;
+}
+
+const DEFAULT_CHANNEL_AD_STATE: ChannelAdState = Object.freeze({
+  bannerMountedCount: 0,
+  bannerSettled: false,
+  bannerAd: null,
+  inlineAd: null,
+  dismissedIds: [],
+  bannerDismissSeq: 0,
+  inlineDismissSeq: 0,
+  bannerCapped: false,
+  inlineCapped: false,
+});
+
+const MAX_DISMISSED_IDS = 50;
+// Stop loading replacement ads in a slot after 3 dismissals in the same room session.
+const MAX_DISMISSALS_PER_SLOT = 3;
+const channelAdStore = new Map<string, ChannelAdState>();
+const channelAdListeners = new Map<string, Set<() => void>>();
+
+function getChannelAdState(channelSlug: string): ChannelAdState {
+  if (!channelSlug) return DEFAULT_CHANNEL_AD_STATE;
+  return channelAdStore.get(channelSlug) ?? DEFAULT_CHANNEL_AD_STATE;
+}
+
+function updateChannelAdState(
+  channelSlug: string,
+  updater: (prev: ChannelAdState) => ChannelAdState,
+) {
+  if (!channelSlug) return;
+  const prev = getChannelAdState(channelSlug);
+  const next = updater(prev);
+  if (next === prev) return;
+  channelAdStore.set(channelSlug, next);
+  const listeners = channelAdListeners.get(channelSlug);
+  if (listeners) {
+    listeners.forEach((listener) => listener());
+  }
+}
+
+function subscribeChannelAdState(channelSlug: string, listener: () => void): () => void {
+  if (!channelSlug) return () => {};
+  let listeners = channelAdListeners.get(channelSlug);
+  if (!listeners) {
+    listeners = new Set();
+    channelAdListeners.set(channelSlug, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners?.delete(listener);
+    if (listeners && listeners.size === 0) {
+      channelAdListeners.delete(channelSlug);
+    }
+  };
+}
+
+function useChannelAdState(channelSlug: string): ChannelAdState {
+  return useSyncExternalStore(
+    (onStoreChange) => subscribeChannelAdState(channelSlug, onStoreChange),
+    () => getChannelAdState(channelSlug),
+    () => DEFAULT_CHANNEL_AD_STATE,
+  );
+}
+
+function registerBannerMount(channelSlug: string): () => void {
+  if (!channelSlug) return () => {};
+  updateChannelAdState(channelSlug, (prev) => ({
+    ...prev,
+    bannerMountedCount: prev.bannerMountedCount + 1,
+  }));
+  return () => {
+    updateChannelAdState(channelSlug, (prev) => ({
+      ...prev,
+      bannerMountedCount: Math.max(0, prev.bannerMountedCount - 1),
+    }));
+  };
+}
+
+function setSlotAdResult(
+  channelSlug: string,
+  placement: 'banner' | 'inline',
+  ad: ActiveSlotAd | null,
+  markBannerSettled = false,
+) {
+  updateChannelAdState(channelSlug, (prev) => {
+    const current = placement === 'banner' ? prev.bannerAd : prev.inlineAd;
+    const sameAd =
+      current?.campaignId === ad?.campaignId && current?.sponsorId === ad?.sponsorId;
+    const nextSettled = markBannerSettled ? true : prev.bannerSettled;
+    if (sameAd && nextSettled === prev.bannerSettled) return prev;
+    return placement === 'banner'
+      ? {...prev, bannerAd: ad, bannerSettled: nextSettled}
+      : {...prev, inlineAd: ad};
+  });
+}
+
+function dismissSlotAd(
+  channelSlug: string,
+  placement: 'banner' | 'inline',
+  campaignId: number,
+) {
+  updateChannelAdState(channelSlug, (prev) => {
+    const dismissedIds = prev.dismissedIds.includes(campaignId)
+      ? prev.dismissedIds
+      : [...prev.dismissedIds, campaignId].slice(-MAX_DISMISSED_IDS);
+    if (placement === 'banner') {
+      const nextSeq = prev.bannerDismissSeq + 1;
+      return {
+        ...prev,
+        dismissedIds,
+        bannerAd: null,
+        bannerSettled: true,
+        bannerDismissSeq: nextSeq,
+        bannerCapped: nextSeq >= MAX_DISMISSALS_PER_SLOT,
+      };
+    }
+    const nextSeq = prev.inlineDismissSeq + 1;
+    return {
+      ...prev,
+      dismissedIds,
+      inlineAd: null,
+      inlineDismissSeq: nextSeq,
+      inlineCapped: nextSeq >= MAX_DISMISSALS_PER_SLOT,
+    };
+  });
+}
+
+function buildAdExclusions(
+  channelSlug: string,
+  otherPlacement: 'banner' | 'inline',
+): {excludeIds: number[]; excludeSponsorIds: number[]} {
+  const state = getChannelAdState(channelSlug);
+  const otherAd = otherPlacement === 'banner' ? state.bannerAd : state.inlineAd;
+  const excludeIds = new Set<number>(state.dismissedIds);
+  const excludeSponsorIds = new Set<number>();
+  if (otherAd) {
+    excludeIds.add(otherAd.campaignId);
+    excludeSponsorIds.add(otherAd.sponsorId);
+  }
+  return {
+    excludeIds: Array.from(excludeIds),
+    excludeSponsorIds: Array.from(excludeSponsorIds),
+  };
+}
+
 /**
  * Slim context-aware sponsored banner shown beneath the chatroom header.
  * Reacts to Nairobi time-of-day, Kenyan public holidays, moments, audience, and live events.
@@ -73,26 +233,49 @@ export const ChatroomSponsorBanner: React.FC<{
   channelSlug: string;
 }> = ({channelSlug}) => {
   const navigate = useNavigate();
-  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const handleClick = useAdClickHandler(navigate);
   const device = useMemo(() => detectClientDevice(), []);
+  const channelState = useChannelAdState(channelSlug);
 
-  const {data} = useQuery({
-    queryKey: ['chatroom-ad', channelSlug, 'banner', device],
-    queryFn: () =>
-      api.serveChatroomAd({
+  useEffect(() => registerBannerMount(channelSlug), [channelSlug]);
+
+  const {data, isFetched} = useQuery({
+    queryKey: ['chatroom-ad', channelSlug, 'banner', device, channelState.bannerDismissSeq],
+    queryFn: () => {
+      const {excludeIds, excludeSponsorIds} = buildAdExclusions(channelSlug, 'inline');
+      return api.serveChatroomAd({
         channel: channelSlug,
         placement: 'banner',
         device,
-      }),
-    enabled: Boolean(channelSlug),
+        excludeIds,
+        excludeSponsorIds,
+        strict: true,
+      });
+    },
+    enabled: Boolean(channelSlug) && !channelState.bannerCapped,
     // Refresh periodically so lunch/holiday/event ads swap automatically.
     staleTime: 1000 * 60 * 5,
-    refetchInterval: 1000 * 60 * 5,
+    refetchInterval: channelState.bannerCapped ? false : 1000 * 60 * 5,
     retry: 0,
   });
 
-  const ad = data?.ad && !dismissedIds.includes(data.ad.campaignId) ? data.ad : null;
+  const ad =
+    !channelState.bannerCapped &&
+    data?.ad &&
+    !channelState.dismissedIds.includes(data.ad.campaignId)
+      ? data.ad
+      : null;
+
+  useEffect(() => {
+    if (!channelSlug || !isFetched) return;
+    setSlotAdResult(
+      channelSlug,
+      'banner',
+      ad ? {campaignId: ad.campaignId, sponsorId: ad.sponsorId} : null,
+      true,
+    );
+  }, [channelSlug, isFetched, ad?.campaignId, ad?.sponsorId]);
+
   useTrackImpression(ad);
 
   if (!ad) return null;
@@ -174,7 +357,7 @@ export const ChatroomSponsorBanner: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => setDismissedIds((prev) => [...prev, ad.campaignId])}
+            onClick={() => dismissSlotAd(channelSlug, 'banner', ad.campaignId)}
             aria-label="Hide partner banner"
             title="Dismiss"
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
@@ -202,25 +385,60 @@ export const ChatroomSponsoredCard: React.FC<{
   channelSlug: string;
 }> = ({channelSlug}) => {
   const navigate = useNavigate();
-  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const handleClick = useAdClickHandler(navigate);
   const device = useMemo(() => detectClientDevice(), []);
+  const channelState = useChannelAdState(channelSlug);
+  const [standaloneReady, setStandaloneReady] = useState(false);
 
-  const {data} = useQuery({
-    queryKey: ['chatroom-ad', channelSlug, 'inline', device],
-    queryFn: () =>
-      api.serveChatroomAd({
+  // Give a sibling banner a brief moment to mount and settle before fetching inline
+  // so both slots deduplicate cleanly on initial channel load.
+  useEffect(() => {
+    setStandaloneReady(false);
+    const timer = window.setTimeout(() => setStandaloneReady(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [channelSlug]);
+
+  const readyToFetch =
+    Boolean(channelSlug) &&
+    !channelState.inlineCapped &&
+    (channelState.bannerSettled ||
+      (channelState.bannerMountedCount === 0 && standaloneReady));
+
+  const {data, isFetched} = useQuery({
+    queryKey: ['chatroom-ad', channelSlug, 'inline', device, channelState.inlineDismissSeq],
+    queryFn: () => {
+      const {excludeIds, excludeSponsorIds} = buildAdExclusions(channelSlug, 'banner');
+      return api.serveChatroomAd({
         channel: channelSlug,
         placement: 'inline',
         device,
-      }),
-    enabled: Boolean(channelSlug),
+        excludeIds,
+        excludeSponsorIds,
+        strict: true,
+      });
+    },
+    enabled: readyToFetch,
     staleTime: 1000 * 60 * 5,
-    refetchInterval: 1000 * 60 * 5,
+    refetchInterval: channelState.inlineCapped ? false : 1000 * 60 * 5,
     retry: 0,
   });
 
-  const ad = data?.ad && !dismissedIds.includes(data.ad.campaignId) ? data.ad : null;
+  const ad =
+    !channelState.inlineCapped &&
+    data?.ad &&
+    !channelState.dismissedIds.includes(data.ad.campaignId)
+      ? data.ad
+      : null;
+
+  useEffect(() => {
+    if (!channelSlug || !isFetched) return;
+    setSlotAdResult(
+      channelSlug,
+      'inline',
+      ad ? {campaignId: ad.campaignId, sponsorId: ad.sponsorId} : null,
+    );
+  }, [channelSlug, isFetched, ad?.campaignId, ad?.sponsorId]);
+
   useTrackImpression(ad);
 
   if (!ad) return null;
@@ -415,7 +633,7 @@ export const ChatroomSponsoredCard: React.FC<{
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setDismissedIds((prev) => [...prev, ad.campaignId])}
+              onClick={() => dismissSlotAd(channelSlug, 'inline', ad.campaignId)}
             >
               <span>Dismiss</span>
             </Button>

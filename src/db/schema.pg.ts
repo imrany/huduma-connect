@@ -925,3 +925,24 @@ export const eventSponsors = pgTable(
   ],
 );
 
+export const inquiryFeedback = pgTable(
+  'inquiry_feedback',
+  {
+    id: serial('id').primaryKey(),
+    channelId: integer('channel_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    citizenId: integer('citizen_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    rating: text('rating').$type<'helpful' | 'needs_help'>().notNull(),
+    comment: text('comment').notNull().default(''),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('inquiry_feedback_channel_citizen_idx').on(table.channelId, table.citizenId),
+    index('inquiry_feedback_created_idx').on(table.createdAt),
+  ],
+);
+

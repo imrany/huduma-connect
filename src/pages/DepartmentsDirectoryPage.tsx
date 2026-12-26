@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {SavedItemsStrip} from '../components/SavedItemsStrip.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
@@ -219,6 +220,8 @@ export const DepartmentsDirectoryPage: React.FC = () => {
             </div>
           </div>
         </header>
+
+        <SavedItemsStrip kindFilter="department" />
 
         {isLoading ? (
           <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">

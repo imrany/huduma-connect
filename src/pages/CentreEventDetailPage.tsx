@@ -21,6 +21,7 @@ import {AdminContextMenu, type AdminMenuEntry} from '../components/AdminUiPrimit
 import {EventGallerySection} from '../components/events/EventGallerySection.tsx';
 import {SponsorMiniAvatar} from '../components/events/EventSponsorsPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {SaveItemButton} from '../components/SavedItemsStrip.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -485,6 +486,15 @@ export const CentreEventDetailPage: React.FC = () => {
                     <Download className="h-3.5 w-3.5" />
                     <span>Add to calendar (.ics)</span>
                   </Button>
+
+                  <SaveItemButton
+                    kind="event"
+                    id={ev.id}
+                    title={ev.title}
+                    subtitle={`${parts.monthShort} ${parts.dayNum} · ${ev.category}`}
+                    href={`/events/${ev.id}`}
+                    accentColor={accent}
+                  />
 
                   {ev.linkedChannelSlug && ev.linkedChannelName && (
                     <Button

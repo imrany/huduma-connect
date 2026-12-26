@@ -20,6 +20,7 @@ export type {
   FaceVerificationMethod,
   FaceVerificationPurpose,
   FaceVerificationStatus,
+  InquiryFeedbackRating,
   InquiryPriority,
   InquiryQueueLane,
   InquiryStatus,
@@ -103,3 +104,4 @@ export const sponsors = createDialectProxyTable('sponsors');
 export const sponsorAdCampaigns = createDialectProxyTable('sponsorAdCampaigns');
 export const adDailyStats = createDialectProxyTable('adDailyStats');
 export const eventSponsors = createDialectProxyTable('eventSponsors');
+export const inquiryFeedback = createDialectProxyTable('inquiryFeedback');

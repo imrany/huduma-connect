@@ -17,6 +17,7 @@ import {
   ScanFace,
   Settings,
   ShieldAlert,
+  ThumbsUp,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -66,6 +67,14 @@ export const AdminDashboardPage: React.FC = () => {
     queryKey: ['admin-config'],
     enabled: Boolean(ready && canManageSettings && isOnline),
     queryFn: () => api.getAdminConfig(),
+  });
+
+  const feedbackSummaryQuery = useQuery({
+    queryKey: ['admin-inquiry-feedback-summary'],
+    enabled: Boolean(ready && isOnline),
+    queryFn: () => api.getAdminInquiryFeedbackSummary(),
+    staleTime: 1000 * 60,
+    retry: 0,
   });
 
   const {
@@ -610,6 +619,72 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </section>
         </div>
+
+        {feedbackSummaryQuery.data && (
+          <section
+            aria-label="Citizen satisfaction feedback"
+            className="mt-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ThumbsUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">
+                  Citizen satisfaction
+                </h2>
+              </div>
+              {feedbackSummaryQuery.data.totalCount > 0 ? (
+                <div className="flex items-center gap-2 text-xs text-neutral-600 tabular-nums dark:text-neutral-400">
+                  <span className="font-semibold text-black dark:text-white">
+                    {feedbackSummaryQuery.data.satisfactionRate}% helpful
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{feedbackSummaryQuery.data.helpfulCount} helpful</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{feedbackSummaryQuery.data.needsHelpCount} needs help</span>
+                </div>
+              ) : (
+                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                  No ratings yet
+                </span>
+              )}
+            </div>
+
+            {feedbackSummaryQuery.data.recent.length > 0 ? (
+              <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+                {feedbackSummaryQuery.data.recent.map((entry) => (
+                  <li key={entry.id} className="px-3 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                      <span
+                        className={`font-semibold ${
+                          entry.rating === 'helpful'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {entry.rating === 'helpful' ? 'Helpful' : 'Needs more help'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                        {entry.departmentName}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {formatAdminDateTime(entry.createdAt)}
+                      </span>
+                    </div>
+                    <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
+                      {entry.comment}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                Feedback appears here automatically after citizens rate resolved department inquiries.
+              </p>
+            )}
+          </section>
+        )}
       </div>
     </AdminLayout>
   );

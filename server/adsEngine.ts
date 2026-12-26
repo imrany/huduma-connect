@@ -1038,34 +1038,97 @@ export interface ServedAdCandidate {
   match: CampaignMatchResult;
 }
 
-/**
- * Picks the best matching ad using weighted top-tier rotation (honoring rotationWeight)
- * so high-context campaigns win consistently without monopolizing every view.
- */
-export function selectBestAdCandidate(
-  candidates: ServedAdCandidate[],
-  excludeCampaignIds: ReadonlySet<number> = new Set(),
-): ServedAdCandidate | null {
-  if (candidates.length === 0) return null;
+export interface AdSelectionOptions {
+  /** Prefer candidates from sponsors not in this set (falls back to same sponsor if none left). */
+  excludeSponsorIds?: ReadonlySet<number>;
+  /** When true, return null if every eligible campaign is excluded instead of recycling them. */
+  strictExclude?: boolean;
+}
 
-  const nonExcluded = candidates.filter((c) => !excludeCampaignIds.has(c.campaign.id));
-  const pool = nonExcluded.length > 0 ? nonExcluded : candidates;
-
-  const sorted = [...pool].sort((a, b) => b.match.score - a.match.score);
-  const topScore = sorted[0].match.score;
-
-  // Rotate among campaigns within 25 points of the top score, weighted by score × rotationWeight.
-  const contenders = sorted.filter((c) => c.match.score >= topScore - 25);
-  if (contenders.length === 1) return contenders[0];
-
-  const totalWeight = contenders.reduce(
+function pickWeightedCandidate(items: ServedAdCandidate[]): ServedAdCandidate {
+  if (items.length === 1) return items[0];
+  const totalWeight = items.reduce(
     (sum, c) => sum + Math.max(1, c.match.score) * (c.match.rotationWeight || 1),
     0,
   );
   let pick = Math.random() * totalWeight;
-  for (const contender of contenders) {
-    pick -= Math.max(1, contender.match.score) * (contender.match.rotationWeight || 1);
-    if (pick <= 0) return contender;
+  for (const item of items) {
+    pick -= Math.max(1, item.match.score) * (item.match.rotationWeight || 1);
+    if (pick <= 0) return item;
   }
-  return contenders[0];
+  return items[0];
+}
+
+/**
+ * Picks the best matching ad using partner-balanced weighted top-tier rotation:
+ * 1. Filters out excluded campaign IDs (returning null when strictExclude is set).
+ * 2. Prefers partners not in excludeSponsorIds (for banner/inline deduplication).
+ * 3. Within 25 points of the top score, picks a partner weighted by its strongest
+ *    eligible contender (so extra campaigns from one partner cannot crowd out others),
+ *    then picks a campaign within that partner weighted by score × rotationWeight.
+ */
+export function selectBestAdCandidate(
+  candidates: ServedAdCandidate[],
+  excludeCampaignIds: ReadonlySet<number> = new Set(),
+  options: AdSelectionOptions = {},
+): ServedAdCandidate | null {
+  if (candidates.length === 0) return null;
+
+  const nonExcludedCampaigns = candidates.filter(
+    (c) => !excludeCampaignIds.has(c.campaign.id),
+  );
+  if (nonExcludedCampaigns.length === 0 && options.strictExclude) {
+    return null;
+  }
+
+  const basePool =
+    nonExcludedCampaigns.length > 0 ? nonExcludedCampaigns : candidates;
+
+  const excludeSponsorIds = options.excludeSponsorIds;
+  const partnerDiversePool =
+    excludeSponsorIds && excludeSponsorIds.size > 0
+      ? basePool.filter((c) => !excludeSponsorIds.has(c.sponsor.id))
+      : basePool;
+  const pool = partnerDiversePool.length > 0 ? partnerDiversePool : basePool;
+
+  const sorted = [...pool].sort((a, b) => b.match.score - a.match.score);
+  const topScore = sorted[0].match.score;
+
+  const contenders = sorted.filter((c) => c.match.score >= topScore - 25);
+  if (contenders.length === 1) return contenders[0];
+
+  const byPartner = new Map<number, ServedAdCandidate[]>();
+  for (const contender of contenders) {
+    const existing = byPartner.get(contender.sponsor.id);
+    if (existing) {
+      existing.push(contender);
+    } else {
+      byPartner.set(contender.sponsor.id, [contender]);
+    }
+  }
+
+  if (byPartner.size === 1) {
+    return pickWeightedCandidate(contenders);
+  }
+
+  // Stage 1: choose a partner anchored to its strongest contender's weight.
+  const partnerGroups = Array.from(byPartner.values()).map((items) => ({
+    items,
+    groupWeight: Math.max(
+      ...items.map((c) => Math.max(1, c.match.score) * (c.match.rotationWeight || 1)),
+    ),
+  }));
+  const totalPartnerWeight = partnerGroups.reduce((sum, g) => sum + g.groupWeight, 0);
+  let pick = Math.random() * totalPartnerWeight;
+  let winningGroup = partnerGroups[0];
+  for (const group of partnerGroups) {
+    pick -= group.groupWeight;
+    if (pick <= 0) {
+      winningGroup = group;
+      break;
+    }
+  }
+
+  // Stage 2: choose a campaign within the winning partner.
+  return pickWeightedCandidate(winningGroup.items);
 }

@@ -18,6 +18,7 @@ const encryptedText = customType<{data: string; driverData: string}>({
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
 export type AttachmentKind = 'image' | 'video' | 'audio' | 'document';
 export type InquiryStatus = 'open' | 'resolved';
+export type InquiryFeedbackRating = 'helpful' | 'needs_help';
 export type RoomType = 'general' | 'department' | 'custom';
 export type EventCategory =
   | 'Service Clinic'
@@ -982,6 +983,27 @@ export const eventSponsors = sqliteTable(
     uniqueIndex('event_sponsors_unique_idx').on(table.eventId, table.sponsorId),
     index('event_sponsors_event_order_idx').on(table.eventId, table.sortOrder, table.id),
     index('event_sponsors_sponsor_idx').on(table.sponsorId),
+  ],
+);
+
+export const inquiryFeedback = sqliteTable(
+  'inquiry_feedback',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    channelId: integer('channel_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    citizenId: integer('citizen_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    rating: text('rating').$type<InquiryFeedbackRating>().notNull(),
+    comment: text('comment').notNull().default(''),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('inquiry_feedback_channel_citizen_idx').on(table.channelId, table.citizenId),
+    index('inquiry_feedback_created_idx').on(table.createdAt),
   ],
 );
 

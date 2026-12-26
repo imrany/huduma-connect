@@ -257,6 +257,7 @@ import {
   eventRsvps,
   eventSponsors,
   faceVerifications,
+  inquiryFeedback,
   inquiryTickets,
   mediaAssets,
   messages,
@@ -14134,6 +14135,177 @@ async function startServer() {
       }
 
       res.json({ok: true, status});
+    },
+  );
+
+  // Post-resolution citizen satisfaction feedback
+  app.get(
+    '/api/channels/:slug/inquiry-feedback',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        const dept = await getDepartmentBySlug(String(req.params.slug));
+        if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+          res.status(404).json({error: 'Department not found'});
+          return;
+        }
+        const rows = await db
+          .select({
+            rating: inquiryFeedback.rating,
+            comment: inquiryFeedback.comment,
+            createdAt: inquiryFeedback.createdAt,
+            updatedAt: inquiryFeedback.updatedAt,
+          })
+          .from(inquiryFeedback)
+          .where(
+            and(eq(inquiryFeedback.channelId, dept.id), eq(inquiryFeedback.citizenId, user.id)),
+          )
+          .limit(1);
+        res.json({feedback: rows[0] ?? null});
+      } catch (err) {
+        console.error('Failed to load inquiry feedback:', err);
+        res.status(500).json({error: 'Unable to load feedback right now.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/channels/:slug/inquiry-feedback',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        if (user.role !== 'citizen') {
+          res.status(403).json({error: 'Only citizens can rate their resolved inquiries.'});
+          return;
+        }
+        const dept = await getDepartmentBySlug(String(req.params.slug));
+        if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+          res.status(404).json({error: 'Department not found'});
+          return;
+        }
+
+        const ratingRaw = String(req.body?.rating || '').trim();
+        if (ratingRaw !== 'helpful' && ratingRaw !== 'needs_help') {
+          res.status(400).json({error: 'Please select Helpful or Needs more help.'});
+          return;
+        }
+        const rating: 'helpful' | 'needs_help' = ratingRaw;
+        const comment =
+          typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 500) : '';
+
+        // Ensure the citizen actually has a resolved inquiry in this department.
+        const [ticketRow] = await db
+          .select({status: inquiryTickets.status})
+          .from(inquiryTickets)
+          .where(and(eq(inquiryTickets.channelId, dept.id), eq(inquiryTickets.citizenId, user.id)))
+          .limit(1);
+
+        let isResolved = ticketRow?.status === 'resolved';
+        if (!isResolved) {
+          const [lastMsg] = await db
+            .select({status: messages.status})
+            .from(messages)
+            .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
+            .orderBy(desc(messages.id))
+            .limit(1);
+          isResolved = lastMsg?.status === 'resolved';
+        }
+
+        if (!isResolved) {
+          res.status(400).json({error: 'Feedback is available once your inquiry is marked resolved.'});
+          return;
+        }
+
+        const now = new Date().toISOString();
+        const [existing] = await db
+          .select({id: inquiryFeedback.id, createdAt: inquiryFeedback.createdAt})
+          .from(inquiryFeedback)
+          .where(
+            and(eq(inquiryFeedback.channelId, dept.id), eq(inquiryFeedback.citizenId, user.id)),
+          )
+          .limit(1);
+
+        if (existing) {
+          await db
+            .update(inquiryFeedback)
+            .set({rating, comment, updatedAt: now})
+            .where(eq(inquiryFeedback.id, existing.id));
+          res.json({
+            ok: true,
+            feedback: {rating, comment, createdAt: existing.createdAt, updatedAt: now},
+          });
+          return;
+        }
+
+        await db.insert(inquiryFeedback).values({
+          channelId: dept.id,
+          citizenId: user.id,
+          rating,
+          comment,
+          createdAt: now,
+          updatedAt: now,
+        });
+        res.json({
+          ok: true,
+          feedback: {rating, comment, createdAt: now, updatedAt: now},
+        });
+      } catch (err) {
+        console.error('Failed to save inquiry feedback:', err);
+        res.status(500).json({error: 'Unable to save feedback right now.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/admin/inquiry-feedback/summary',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        if (user.role !== 'admin' && user.role !== 'manager') {
+          res.status(403).json({error: 'Admin or manager access required.'});
+          return;
+        }
+
+        const rows = await db
+          .select({
+            id: inquiryFeedback.id,
+            rating: inquiryFeedback.rating,
+            comment: inquiryFeedback.comment,
+            createdAt: inquiryFeedback.updatedAt,
+            departmentName: departments.name,
+          })
+          .from(inquiryFeedback)
+          .innerJoin(departments, eq(departments.id, inquiryFeedback.channelId))
+          .orderBy(desc(inquiryFeedback.updatedAt));
+
+        let helpfulCount = 0;
+        let needsHelpCount = 0;
+        for (const row of rows) {
+          if (row.rating === 'helpful') helpfulCount += 1;
+          else needsHelpCount += 1;
+        }
+        const totalCount = helpfulCount + needsHelpCount;
+        const satisfactionRate =
+          totalCount > 0 ? Math.round((helpfulCount / totalCount) * 100) : null;
+        const recent = rows
+          .filter((r) => Boolean(r.comment && r.comment.trim()))
+          .slice(0, 5)
+          .map((r) => ({
+            id: r.id,
+            departmentName: r.departmentName,
+            rating: r.rating,
+            comment: r.comment,
+            createdAt: r.createdAt,
+          }));
+
+        res.json({helpfulCount, needsHelpCount, totalCount, satisfactionRate, recent});
+      } catch (err) {
+        console.error('Failed to load feedback summary:', err);
+        res.status(500).json({error: 'Unable to load citizen feedback summary.'});
+      }
     },
   );
 

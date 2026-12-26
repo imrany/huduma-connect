@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Copy,
   CornerUpLeft,
   Download,
@@ -92,10 +93,12 @@ import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageCont
 import {PollCard} from '../components/chat/PollCard.tsx';
 import {PollComposerDialog} from '../components/chat/PollComposerDialog.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
+import {InquiryFeedbackCard} from '../components/chat/InquiryFeedbackCard.tsx';
 import {ChatroomSponsorBanner, ChatroomSponsoredCard} from '../components/chat/SponsorAdUnits.tsx';
 import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLightbox.tsx';
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
+import {getDeskOpenStatus} from '../lib/serviceHours.ts';
 import {useMediaLightboxChrome} from '../lib/useMediaLightboxChrome.ts';
 import {useMediaViewerGestures} from '../lib/useMediaViewerGestures.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
@@ -6346,8 +6349,26 @@ export const ChatWorkspacePage: React.FC = () => {
           </div>
           <div className="flex items-start justify-between gap-2">
             <dt className="text-neutral-500 dark:text-neutral-400">Hours</dt>
-            <dd className="text-right font-medium text-black dark:text-white">
-              {activeChannel.serviceHours?.trim() || 'Not set'}
+            <dd className="text-right">
+              <span className="block font-medium text-black dark:text-white">
+                {activeChannel.serviceHours?.trim() || 'Not set'}
+              </span>
+              {(() => {
+                const status = getDeskOpenStatus(activeChannel.serviceHours);
+                if (status.isOpen === null) return null;
+                return (
+                  <span
+                    className={`mt-0.5 block text-[11px] tabular-nums ${
+                      status.isOpen
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-neutral-500 dark:text-neutral-400'
+                    }`}
+                  >
+                    <span className="font-semibold">{status.label}</span>
+                    {status.detail ? ` · ${status.detail}` : ''}
+                  </span>
+                );
+              })()}
             </dd>
           </div>
           <div className="flex items-start justify-between gap-2">
@@ -8800,6 +8821,17 @@ export const ChatWorkspacePage: React.FC = () => {
                   (activeChannel.isGeneral || isCustomRoom || user.role === 'citizen') && (
                     <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
                   )}
+                {activeChannel &&
+                  isDepartmentRoom &&
+                  user.role === 'citizen' &&
+                  allMessages.length > 0 &&
+                  allMessages[allMessages.length - 1]?.status === 'resolved' && (
+                    <InquiryFeedbackCard
+                      channelSlug={activeChannel.slug}
+                      departmentName={activeChannel.name}
+                      accentColor={deptAccent || '#059669'}
+                    />
+                  )}
                 </div>
                 </div>
 
@@ -8837,6 +8869,29 @@ export const ChatWorkspacePage: React.FC = () => {
               {/* Composer */}
               {activeChannel && !(canManageInquiries && selectedCitizenId === null) && (
                 <div className="relative z-10 shrink-0 px-4 pb-1 pt-1">
+                  {isDepartmentRoom &&
+                    user.role === 'citizen' &&
+                    !isDeptBlocked &&
+                    (() => {
+                      const status = getDeskOpenStatus(activeChannel.serviceHours);
+                      if (status.isOpen !== false) return null;
+                      return (
+                        <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 px-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+                          <Clock className="h-3 w-3 shrink-0" aria-hidden />
+                          <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                            Desk closed now
+                          </span>
+                          {status.detail && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">{status.detail}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>You can still leave a message and officers will reply when open.</span>
+                        </div>
+                      );
+                    })()}
                   {isReadOnlyManager ? (
                     <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
                       <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />

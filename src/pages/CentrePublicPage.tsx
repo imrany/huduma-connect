@@ -34,6 +34,7 @@ import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PartnerLogoCarousel} from '../components/PartnerLogoCarousel.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {RoomRulesDrawer, parseRoomRules} from '../components/RoomRulesView.tsx';
+import {SavedItemsStrip} from '../components/SavedItemsStrip.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -772,6 +773,8 @@ export const CentrePublicPage: React.FC = () => {
           centerName={centerName}
           canManage={hasAdminRight(user, 'canManageSettings')}
         />
+
+        <SavedItemsStrip className="my-6" />
 
         {/* How it works */}
         <motion.section

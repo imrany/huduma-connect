@@ -31,10 +31,13 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
+import {DepartmentChecklist} from '../components/DepartmentChecklist.tsx';
 import {parseServicesList} from '../components/DepartmentServicesEditor.tsx';
 import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
+import {SaveItemButton} from '../components/SavedItemsStrip.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {hasAdminRight} from '../lib/permissions.ts';
+import {getDeskOpenStatus} from '../lib/serviceHours.ts';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -407,15 +410,63 @@ export const DepartmentPublicPage: React.FC = () => {
                 style={{borderColor: headerDividerColor}}
               >
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
+                  <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                     <span className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
                       <Users className="h-4 w-4" style={{color: deptAccent}} />
                       <span>Citizens Connected</span>
                     </span>
-                    <span className="font-mono text-base font-bold text-black tabular-nums dark:text-white">
-                      {data.joinedCount}
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-base font-bold text-black tabular-nums dark:text-white">
+                        {data.joinedCount}
+                      </span>
+                      <SaveItemButton
+                        kind="department"
+                        id={dept.slug}
+                        title={dept.name}
+                        subtitle={
+                          dept.counterNumber
+                            ? `Counter ${dept.counterNumber}`
+                            : dept.shortCode || 'Service desk'
+                        }
+                        href={`/departments/${dept.slug}`}
+                        accentColor={deptAccent}
+                      />
+                    </div>
                   </div>
+
+                  {(() => {
+                    const status = getDeskOpenStatus(dept.serviceHours);
+                    if (status.isOpen === null) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-x-1.5 border-t pt-3 text-xs" style={{borderColor: headerDividerColor}}>
+                        <Clock
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            status.isOpen
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-neutral-500 dark:text-neutral-400'
+                          }`}
+                          aria-hidden
+                        />
+                        <span
+                          className={`font-semibold ${
+                            status.isOpen
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-neutral-700 dark:text-neutral-300'
+                          }`}
+                        >
+                          {status.label}
+                        </span>
+                        {status.detail && (
+                          <>
+                            <span className="text-neutral-400" aria-hidden="true">·</span>
+                            <span className="text-neutral-600 tabular-nums dark:text-neutral-400">
+                              {status.detail}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {dept.isBlocked && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
@@ -588,15 +639,35 @@ export const DepartmentPublicPage: React.FC = () => {
                       {dept.officeLocation || branding?.centerLocation || 'Main Centre'}
                     </dd>
                   </div>
-                  {dept.serviceHours && (
-                    <div>
-                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">Service Hours</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
-                        <Clock className="h-3.5 w-3.5" style={{color: deptAccent}} />
-                        <span>{dept.serviceHours}</span>
-                      </dd>
-                    </div>
-                  )}
+                  {dept.serviceHours && (() => {
+                    const deskStatus = getDeskOpenStatus(dept.serviceHours);
+                    return (
+                      <div>
+                        <dt className="text-xs text-neutral-500 dark:text-neutral-400">Service Hours</dt>
+                        <dd className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
+                          <Clock className="h-3.5 w-3.5" style={{color: deptAccent}} />
+                          <span>{dept.serviceHours}</span>
+                        </dd>
+                        {deskStatus.isOpen !== null && (
+                          <dd
+                            className={`mt-1 text-xs ${
+                              deskStatus.isOpen
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-neutral-600 dark:text-neutral-400'
+                            }`}
+                          >
+                            <span className="font-semibold">{deskStatus.label}</span>
+                            {deskStatus.detail && (
+                              <>
+                                <span className="mx-1.5 text-neutral-400" aria-hidden="true">·</span>
+                                <span className="tabular-nums">{deskStatus.detail}</span>
+                              </>
+                            )}
+                          </dd>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </dl>
               </motion.div>
 
@@ -978,33 +1049,11 @@ export const DepartmentPublicPage: React.FC = () => {
 
                       <div className="grid gap-5 md:grid-cols-2">
                         {requirements.length > 0 && (
-                          <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
-                            <div className="flex items-center gap-2">
-                              <CheckCircle2
-                                className="h-4 w-4 shrink-0"
-                                style={{color: deptAccent}}
-                                aria-hidden
-                              />
-                              <h3 className="text-sm font-bold text-black dark:text-white">
-                                Requirements &amp; What to Prepare
-                              </h3>
-                            </div>
-                            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                              {requirements.map((item, idx) => (
-                                <li
-                                  key={`req-${idx}-${item.slice(0, 16)}`}
-                                  className="flex items-start gap-2"
-                                >
-                                  <Check
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                    style={{color: deptAccent}}
-                                    aria-hidden
-                                  />
-                                  <span>{item}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
+                          <DepartmentChecklist
+                            deptSlug={dept.slug}
+                            items={requirements}
+                            accentColor={deptAccent}
+                          />
                         )}
 
                         {extraServices.length > 0 && (
