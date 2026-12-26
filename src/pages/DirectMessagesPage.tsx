@@ -246,13 +246,6 @@ function roleLabel(role: string): string {
   return 'Citizen';
 }
 
-function roleBadge(role: string): string | null {
-  if (role === 'admin') return 'Admin';
-  if (role === 'manager') return 'Manager';
-  if (role === 'department') return 'Officer';
-  return null;
-}
-
 function formatRecordingClock(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -3871,15 +3864,6 @@ export const DirectMessagesPage: React.FC = () => {
                         aria-label="Notifications muted"
                       />
                     )}
-                    {activeConversation.peer.departmentShortCode ? (
-                      <span className="hidden shrink-0 font-mono text-[11px] font-bold text-emerald-700 sm:inline dark:text-emerald-400">
-                        {activeConversation.peer.departmentShortCode}
-                      </span>
-                    ) : roleBadge(activeConversation.peer.role) ? (
-                      <span className="hidden shrink-0 text-[11px] font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
-                        {roleBadge(activeConversation.peer.role)}
-                      </span>
-                    ) : null}
                   </button>
                   <button
                     type="button"
@@ -3904,7 +3888,7 @@ export const DirectMessagesPage: React.FC = () => {
                   </button>
                   <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
                   <p className="hidden min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400 md:block">
-                    {isPeerOnline ? 'Online' : 'Offline'} · Private 1-on-1 chat
+                    {isPeerOnline ? 'Online' : 'Offline'}
                   </p>
                 </div>
               ) : (
@@ -4439,11 +4423,6 @@ export const DirectMessagesPage: React.FC = () => {
                                           <span className="text-[15px] font-semibold text-black dark:text-white">
                                             {msg.senderName}
                                           </span>
-                                          {msg.senderDepartmentShortCode && (
-                                            <span className="rounded bg-emerald-100 px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                                              {msg.senderDepartmentShortCode}
-                                            </span>
-                                          )}
                                           <time
                                             dateTime={msg.createdAt}
                                             className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500"
@@ -5187,7 +5166,6 @@ export const DirectMessagesPage: React.FC = () => {
                                       rows={1}
                                       value={draft}
                                       autoResizeMaxHeight={128}
-                                      showFormatTips
                                       onPaste={(e) => {
                                         const pastedFiles: File[] = [];
                                         if (e.clipboardData?.files?.length) {

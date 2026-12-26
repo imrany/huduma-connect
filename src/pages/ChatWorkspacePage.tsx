@@ -7947,7 +7947,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           {p.id === user.id ? ' (you)' : ''}
                         </div>
                         <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {roleLabel(p.role)} · Personal
+                          {roleLabel(p.role)}
                         </div>
                       </div>
                     </div>
@@ -8279,14 +8279,6 @@ export const ChatWorkspacePage: React.FC = () => {
                       />
                     </button>
 
-                    {!activeChannel.isGeneral && !isCustomRoom && activeChannel.shortCode && (
-                      <span
-                        className="hidden shrink-0 font-mono text-[11px] font-bold sm:inline"
-                        style={{color: deptAccent || '#DC2626'}}
-                      >
-                        {activeChannel.shortCode}
-                      </span>
-                    )}
                     {(activeChannel.isGeneral || isCustomRoom) &&
                       activeChannel.isPublic === false && (
                         <span className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-neutral-500 sm:inline-flex dark:text-neutral-400">
@@ -9516,19 +9508,6 @@ export const ChatWorkspacePage: React.FC = () => {
                                 <span className="text-[15px] font-semibold text-black dark:text-white">
                                   {displaySenderName}
                                 </span>
-                                {asDept && officerShortCode && (
-                                  <>
-                                    <span
-                                      className="rounded px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-white"
-                                      style={{backgroundColor: officerAccentColor || '#059669'}}
-                                    >
-                                      {officerShortCode}
-                                    </span>
-                                    <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                                      Department
-                                    </span>
-                                  </>
-                                )}
                                 <time
                                   dateTime={msg.createdAt}
                                   className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500"
@@ -9536,9 +9515,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                   {formatTime(msg.createdAt)}
                                 </time>
                                 {msg.isPinned && (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                  <span
+                                    title="Pinned"
+                                    aria-label="Pinned"
+                                    className="inline-flex items-center text-amber-600 dark:text-amber-400"
+                                  >
                                     <Pin className="h-3 w-3" aria-hidden />
-                                    <span>Pinned</span>
                                   </span>
                                 )}
                                 {msg.pendingOffline && (
@@ -9563,9 +9545,12 @@ export const ChatWorkspacePage: React.FC = () => {
                             )}
 
                             {grouped && msg.isPinned && (
-                              <div className="mb-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              <div
+                                title="Pinned"
+                                aria-label="Pinned"
+                                className="mb-0.5 inline-flex items-center text-amber-600 dark:text-amber-400"
+                              >
                                 <Pin className="h-3 w-3" aria-hidden />
-                                <span>Pinned</span>
                               </div>
                             )}
 
@@ -10870,7 +10855,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                               </span>
                                             </div>
                                             <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
-                                              {roleLabel(participant.role)} · Personal
+                                              {roleLabel(participant.role)}
                                             </span>
                                           </button>
                                         );
@@ -10927,7 +10912,6 @@ export const ChatWorkspacePage: React.FC = () => {
                                 rows={1}
                                 value={draft}
                                 autoResizeMaxHeight={128}
-                                showFormatTips
                                 onPaste={(e) => {
                                   const pastedFiles: File[] = [];
                                   if (e.clipboardData?.files?.length) {
