@@ -7093,31 +7093,6 @@ export const ChatWorkspacePage: React.FC = () => {
                       {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
                     </button>
 
-                    {isAdminOrManager && (
-                      <button
-                        type="button"
-                        aria-label={
-                          adminAttentionCount > 0
-                            ? `Admin console (${adminAttentionCount} updates need attention)`
-                            : 'Admin console'
-                        }
-                        onClick={() => void navigate({to: '/admin'})}
-                        className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition sm:inline-flex ${FOCUS_RING} ${
-                          adminAttentionCount > 0
-                            ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80'
-                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <Shield className="h-4 w-4" />
-                        <span className="hidden lg:inline">Admin console</span>
-                        {adminAttentionCount > 0 && (
-                          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                            {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
-                          </span>
-                        )}
-                      </button>
-                    )}
-
                     <button
                       type="button"
                       aria-label="Centre events"
@@ -7134,22 +7109,6 @@ export const ChatWorkspacePage: React.FC = () => {
                         </span>
                       )}
                     </button>
-
-                    {activeChannel && (
-                      <button
-                        type="button"
-                        aria-label="Room rules & description"
-                        title="Rules & description"
-                        onClick={() => setRulesDrawerChannel(activeChannel)}
-                        className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-md transition sm:flex ${
-                          liveRulesDrawerChannel?.id === activeChannel.id
-                            ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                        } ${FOCUS_RING}`}
-                      >
-                        <BookOpen className="h-4 w-4" />
-                      </button>
-                    )}
 
                     <button
                       type="button"
