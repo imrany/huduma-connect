@@ -305,14 +305,6 @@ const FACE_STATUS_LABELS: Record<FaceVerificationStatus, string> = {
   declined: 'Declined',
 };
 
-/** Short role tag shown next to a sender's name; citizens get none, as in Discord's default role. */
-function roleBadge(role: string): string | null {
-  if (role === 'admin') return 'Admin';
-  if (role === 'manager') return 'Manager';
-  if (role === 'department') return 'Officer';
-  return null;
-}
-
 interface SavedFeedScrollState {
   atBottom: boolean;
   anchorMsgId: number | null;
@@ -9398,7 +9390,6 @@ export const ChatWorkspacePage: React.FC = () => {
                     {messageRows.map(({msg, newDay, grouped}, rowIdx) => {
                     const isOwn = msg.senderId === user.id;
                     const isHighlighted = highlightedMsgId === msg.id;
-                    const badge = roleBadge(msg.senderRole);
                     const officerShortCode =
                       msg.senderDepartmentShortCode ||
                       (isDepartmentRoom ? activeChannel?.shortCode : undefined);
@@ -9525,7 +9516,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 <span className="text-[15px] font-semibold text-black dark:text-white">
                                   {displaySenderName}
                                 </span>
-                                {asDept && officerShortCode ? (
+                                {asDept && officerShortCode && (
                                   <>
                                     <span
                                       className="rounded px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-white"
@@ -9537,17 +9528,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                       Department
                                     </span>
                                   </>
-                                ) : badge && msg.senderRole !== 'department' ? (
-                                  <span
-                                    className={`rounded px-1.5 py-px text-[10px] font-semibold ${
-                                      msg.senderRole === 'manager'
-                                        ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                                        : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
-                                    }`}
-                                  >
-                                    {badge}
-                                  </span>
-                                ) : null}
+                                )}
                                 <time
                                   dateTime={msg.createdAt}
                                   className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500"

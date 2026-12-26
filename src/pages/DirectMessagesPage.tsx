@@ -4362,7 +4362,6 @@ export const DirectMessagesPage: React.FC = () => {
                             {messageRows.map(({msg, newDay, grouped}) => {
                               const isOwn = msg.senderId === user.id;
                               const isHighlighted = highlightedMsgId === msg.id;
-                              const badge = roleBadge(msg.senderRole);
                               const canAct = msg.id > 0 && !isComposerLocked;
                               return (
                                 <React.Fragment key={msg.clientTempId || msg.id}>
@@ -4440,21 +4439,11 @@ export const DirectMessagesPage: React.FC = () => {
                                           <span className="text-[15px] font-semibold text-black dark:text-white">
                                             {msg.senderName}
                                           </span>
-                                          {msg.senderDepartmentShortCode ? (
+                                          {msg.senderDepartmentShortCode && (
                                             <span className="rounded bg-emerald-100 px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                                               {msg.senderDepartmentShortCode}
                                             </span>
-                                          ) : badge ? (
-                                            <span
-                                              className={`rounded px-1.5 py-px text-[10px] font-semibold ${
-                                                msg.senderRole === 'manager'
-                                                  ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                                                  : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
-                                              }`}
-                                            >
-                                              {badge}
-                                            </span>
-                                          ) : null}
+                                          )}
                                           <time
                                             dateTime={msg.createdAt}
                                             className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500"
