@@ -106,6 +106,17 @@ import {
 } from '../lib/pushClient.ts';
 import {UI_THEMES} from '../lib/themes.ts';
 
+const SETTINGS_SECTIONS = [
+  {id: 'profile', label: 'Profile'},
+  {id: 'appearance', label: 'Appearance'},
+  {id: 'notifications', label: 'Notifications'},
+  {id: 'security', label: 'Security'},
+  {id: 'devices', label: 'Devices'},
+  {id: 'privacy', label: 'Privacy'},
+  {id: 'offline', label: 'Offline'},
+  {id: 'account', label: 'Account'},
+] as const;
+
 /* ---------- Page ---------- */
 
 export const SettingsPage: React.FC = () => {
@@ -144,6 +155,7 @@ export const SettingsPage: React.FC = () => {
   });
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const syncedUserId = useRef<number | null>(null);
+  const [activeSection, setActiveSection] = useState<string>('profile');
 
   // Profile
   const [name, setName] = useState(user?.name || '');
@@ -473,6 +485,31 @@ export const SettingsPage: React.FC = () => {
       }
     },
   );
+
+  useEffect(() => {
+    if (isAuthLoading || !user || typeof window === 'undefined') return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const elements = SETTINGS_SECTIONS.map((s) => document.getElementById(s.id)).filter(
+      (el): el is HTMLElement => Boolean(el),
+    );
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target.id) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      {rootMargin: '-15% 0px -65% 0px', threshold: 0},
+    );
+
+    for (const el of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [isAuthLoading, user]);
 
   if (isAuthLoading || !user) return null;
 
@@ -1104,14 +1141,54 @@ export const SettingsPage: React.FC = () => {
           <PWAInstallButton />
         </div>
 
-        <div className="mt-5 pb-6">
-          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
+        <div className="mt-5 pb-4">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-balance sm:text-3xl">
+            Settings
+          </h1>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
             Your profile, appearance, notifications, security and offline data.
           </p>
         </div>
 
-        <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-0 z-20 -mx-4 mb-2 flex items-center gap-1 overflow-x-auto border-y border-neutral-200 bg-white/85 px-4 py-2 backdrop-blur-md [scrollbar-width:none] sm:-mx-6 sm:px-6 dark:border-neutral-800 dark:bg-neutral-950/85 [&::-webkit-scrollbar]:hidden"
+        >
+          {SETTINGS_SECTIONS.map((item) => {
+            const isActive = activeSection === item.id;
+            return (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                aria-current={isActive ? 'true' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setActiveSection(item.id);
+                  const el = document.getElementById(item.id);
+                  if (el) {
+                    const reduced = window.matchMedia?.(
+                      '(prefers-reduced-motion: reduce)',
+                    ).matches;
+                    el.scrollIntoView({
+                      behavior: reduced ? 'auto' : 'smooth',
+                      block: 'start',
+                    });
+                    window.history.replaceState(null, '', `#${item.id}`);
+                  }
+                }}
+                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] ${
+                  isActive
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white'
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
+        </nav>
+
+        <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
           {/* Profile */}
           <Section
             id="profile"

@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Cloud,
   Database,
+  Download,
   Eye,
   EyeOff,
   HardDrive,
@@ -89,6 +91,12 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     queryFn: () => api.getAdminEnvironmentConfiguration(),
   });
 
+  const autoBackupsQuery = useQuery({
+    queryKey: ['admin-auto-backups'],
+    enabled: Boolean(ready && isAdminAccount && isOnline),
+    queryFn: () => api.getAdminAutoBackups(),
+  });
+
   // Progressive disclosure toggles: hide inactive DB migration / failover forms until toggled
   const [showPostgresSwitch, setShowPostgresSwitch] = useState(false);
   const [showSqliteRestoreConfirm, setShowSqliteRestoreConfirm] = useState(false);
@@ -110,6 +118,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
   const [showClearOverridesConfirm, setShowClearOverridesConfirm] = useState(false);
   const [lastImportWarnings, setLastImportWarnings] = useState<string[]>([]);
   const [envPrefilledPostgresUrl, setEnvPrefilledPostgresUrl] = useState(false);
+  const [confirmDeleteBackup, setConfirmDeleteBackup] = useState<string | null>(null);
 
   const handleApplyEnvironmentConfiguration = async ({
     environmentText,
@@ -268,11 +277,13 @@ export const AdminSettingsDatabasePage: React.FC = () => {
 
   const status = dbStatusQuery.data;
   const environmentStatus = environmentStatusQuery.data;
+  const autoBackups = autoBackupsQuery.data;
 
   const invalidateDatabaseAndAppQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({queryKey: ['admin-database-status']}),
       queryClient.invalidateQueries({queryKey: ['admin-environment-configuration']}),
+      queryClient.invalidateQueries({queryKey: ['admin-auto-backups']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
       queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       queryClient.invalidateQueries({queryKey: ['admin-config']}),
@@ -423,6 +434,47 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     }
   };
 
+  const handleRunAutoBackupNow = async () => {
+    await runAction(
+      'run-auto-backup',
+      async () => {
+        const res = await api.runAdminAutoBackup();
+        await queryClient.invalidateQueries({queryKey: ['admin-auto-backups']});
+        await queryClient.invalidateQueries({queryKey: ['admin-database-status']});
+        return `Created backup snapshot ${res.entry.filename} (${formatByteSize(res.entry.sizeBytes)}).`;
+      },
+      'Failed to create backup snapshot',
+    );
+  };
+
+  const handleDownloadAutoBackup = async (filename: string) => {
+    await runAction(
+      `download-backup-${filename}`,
+      async () => {
+        await api.downloadAdminAutoBackup(filename);
+        return `Downloaded ${filename}.`;
+      },
+      'Failed to download backup snapshot',
+      'info',
+    );
+  };
+
+  const handleDeleteAutoBackup = async (filename: string) => {
+    const ok = await runAction(
+      `delete-backup-${filename}`,
+      async () => {
+        await api.deleteAdminAutoBackup(filename);
+        await queryClient.invalidateQueries({queryKey: ['admin-auto-backups']});
+        return `Deleted backup snapshot ${filename}.`;
+      },
+      'Failed to delete backup snapshot',
+      'info',
+    );
+    if (ok) {
+      setConfirmDeleteBackup(null);
+    }
+  };
+
   const handleSwitchBackToSqlite = async () => {
     const ok = await runAction(
       'switch-to-sqlite',
@@ -460,13 +512,19 @@ export const AdminSettingsDatabasePage: React.FC = () => {
       onRefresh={() => {
         void dbStatusQuery.refetch();
         void environmentStatusQuery.refetch();
+        void autoBackupsQuery.refetch();
       }}
-      isRefreshing={dbStatusQuery.isFetching || environmentStatusQuery.isFetching}
+      isRefreshing={
+        dbStatusQuery.isFetching ||
+        environmentStatusQuery.isFetching ||
+        autoBackupsQuery.isFetching
+      }
       updatedAt={dbStatusQuery.dataUpdatedAt}
       isError={dbStatusQuery.isError}
       onRetry={() => {
         void dbStatusQuery.refetch();
         void environmentStatusQuery.refetch();
+        void autoBackupsQuery.refetch();
       }}
       maxWidthClassName="max-w-4xl"
     >
@@ -1258,7 +1316,191 @@ export const AdminSettingsDatabasePage: React.FC = () => {
             </AdminSettingsSection>
           )}
 
-          {/* 4. Schema Migrations */}
+          {/* 4. Automatic Daily Backups (Every 24 hours) */}
+          <AdminSettingsSection
+            id="db-auto-backups"
+            icon={<Clock className="h-4 w-4" />}
+            title="Automatic daily backups"
+            description="Snapshots are captured automatically every 24 hours in the background for both SQLite and PostgreSQL, keeping the latest rolling history on disk."
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleRunAutoBackupNow()}
+                disabled={!isOnline || isBusy('run-auto-backup') || Boolean(autoBackups?.isRunning)}
+              >
+                <Archive className="h-3.5 w-3.5" />
+                {isBusy('run-auto-backup') || autoBackups?.isRunning
+                  ? 'Backing up…'
+                  : 'Back up now'}
+              </Button>
+            }
+          >
+            {autoBackups ? (
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                      Schedule
+                    </p>
+                    <p className="mt-1 font-display text-lg font-semibold text-black dark:text-white">
+                      {autoBackups.enabled
+                        ? `Every ${autoBackups.intervalHours}h`
+                        : 'Paused'}
+                    </p>
+                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                      {autoBackups.enabled
+                        ? `Keeps latest ${autoBackups.retentionCount} snapshots`
+                        : 'Disabled by server env'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                      Last backup
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-black dark:text-white">
+                      {autoBackups.lastRunAt
+                        ? formatAdminDateTime(autoBackups.lastRunAt)
+                        : 'Pending first run'}
+                    </p>
+                    <p className="mt-1 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {autoBackups.lastSizeBytes !== null
+                        ? `${formatByteSize(autoBackups.lastSizeBytes)}${autoBackups.lastDriver ? ` · ${autoBackups.lastDriver}` : ''}`
+                        : 'Scheduled automatically'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                      Next run &amp; storage
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-black dark:text-white">
+                      {autoBackups.enabled && autoBackups.nextScheduledAt
+                        ? formatAdminDateTime(autoBackups.nextScheduledAt)
+                        : 'Not scheduled'}
+                    </p>
+                    <p className="mt-1 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {autoBackups.backups.length} snapshot
+                      {autoBackups.backups.length === 1 ? '' : 's'} ·{' '}
+                      {formatByteSize(autoBackups.totalSizeBytes)}
+                    </p>
+                  </div>
+                </div>
+
+                {autoBackups.lastStatus === 'error' && autoBackups.lastError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs text-red-900 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-200"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>Last backup failed: {autoBackups.lastError}</span>
+                  </div>
+                )}
+
+                {autoBackups.backups.length === 0 ? (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    No backup snapshots saved yet. The first automatic backup runs shortly after
+                    startup, or click Back up now.
+                  </p>
+                ) : (
+                  <div className={`${ADMIN_TABLE_SURFACE} overflow-x-auto rounded-lg border-x`}>
+                    <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                      <thead className={ADMIN_TABLE_HEAD}>
+                        <tr className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                          <th className="px-3.5 py-2.5">Snapshot file</th>
+                          <th className="px-3.5 py-2.5">Engine</th>
+                          <th className="px-3.5 py-2.5">Source</th>
+                          <th className="px-3.5 py-2.5 text-right">Size</th>
+                          <th className="px-3.5 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-200/70 dark:divide-neutral-800/70">
+                        {autoBackups.backups.map((entry) => (
+                          <tr key={entry.filename}>
+                            <td className="px-3.5 py-2">
+                              <div className="font-mono text-[11px] font-medium text-neutral-900 dark:text-neutral-100">
+                                {entry.filename}
+                              </div>
+                              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                {formatAdminDateTime(entry.createdAt)}
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2 text-neutral-700 dark:text-neutral-300">
+                              {entry.driver === 'postgres' ? 'PostgreSQL' : 'SQLite'}
+                            </td>
+                            <td className="px-3.5 py-2 text-neutral-600 dark:text-neutral-400">
+                              {entry.trigger === 'auto'
+                                ? 'Automatic'
+                                : entry.trigger === 'manual'
+                                  ? 'Manual'
+                                  : 'Snapshot'}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-mono text-[11px] tabular-nums text-neutral-700 dark:text-neutral-300">
+                              {formatByteSize(entry.sizeBytes)}
+                            </td>
+                            <td className="px-3.5 py-2">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={!isOnline || isBusy(`download-backup-${entry.filename}`)}
+                                  onClick={() => void handleDownloadAutoBackup(entry.filename)}
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  Download
+                                </Button>
+                                {confirmDeleteBackup === entry.filename ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="destructive"
+                                      size="xs"
+                                      disabled={!isOnline || isBusy(`delete-backup-${entry.filename}`)}
+                                      onClick={() => void handleDeleteAutoBackup(entry.filename)}
+                                    >
+                                      Confirm
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="xs"
+                                      onClick={() => setConfirmDeleteBackup(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="xs"
+                                    disabled={!isOnline}
+                                    onClick={() => setConfirmDeleteBackup(entry.filename)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Delete
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Loading automatic backup schedule…
+              </p>
+            )}
+          </AdminSettingsSection>
+
+          {/* 5. Schema Migrations */}
           <AdminSettingsSection
             id="db-migrations"
             icon={<History className="h-4 w-4" />}

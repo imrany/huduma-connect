@@ -3,6 +3,8 @@ import {Link, useNavigate} from '@tanstack/react-router';
 import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Tag, X} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
+import {MediaImage} from '../MediaPlaceholder.tsx';
+import {Button, buttonVariants} from '../ui/button.tsx';
 
 function isSafeHref(raw?: string | null): boolean {
   if (!raw) return false;
@@ -185,13 +187,22 @@ export const ChatroomSponsorBanner: React.FC<{
   );
 };
 
+function formatSponsorCategoryLabel(category?: string | null): string {
+  if (!category) return 'Partner offer';
+  const cleaned = category.replace(/_/g, ' ').trim();
+  if (!cleaned) return 'Partner offer';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 /**
- * Tasteful inline sponsored card displayed sparingly inside public chatrooms.
+ * Tasteful inline sponsored card displayed sparingly inside public chatrooms,
+ * styled directly after the chatroom event card UI.
  */
 export const ChatroomSponsoredCard: React.FC<{
   channelSlug: string;
 }> = ({channelSlug}) => {
   const navigate = useNavigate();
+  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const handleClick = useAdClickHandler(navigate);
   const device = useMemo(() => detectClientDevice(), []);
 
@@ -209,7 +220,7 @@ export const ChatroomSponsoredCard: React.FC<{
     retry: 0,
   });
 
-  const ad = data?.ad ?? null;
+  const ad = data?.ad && !dismissedIds.includes(data.ad.campaignId) ? data.ad : null;
   useTrackImpression(ad);
 
   if (!ad) return null;
@@ -217,84 +228,198 @@ export const ChatroomSponsoredCard: React.FC<{
   const showBadge =
     Boolean(ad.contextBadge) &&
     (ad.contextTag !== 'general' || ad.daypart !== 'all_day');
+  const sponsorInitials = ad.sponsorName.slice(0, 2).toUpperCase();
+  const safeImageUrl = ad.imageUrl && isSafeHref(ad.imageUrl) ? ad.imageUrl : null;
+  const categoryLabel = formatSponsorCategoryLabel(ad.sponsorCategory);
 
   return (
     <div
       role="complementary"
       aria-label={`Sponsored card from ${ad.sponsorName}`}
-      className="mx-auto my-3 w-full max-w-2xl overflow-hidden rounded-xl border border-neutral-200/90 bg-white/95 shadow-2xs dark:border-neutral-800 dark:bg-neutral-900/90"
+      className="mt-3.5 flex gap-4 px-4 py-0.5"
     >
-      <div className="h-0.5 w-full" style={{backgroundColor: accent}} />
-      <div className="flex flex-wrap items-start gap-3 p-3 sm:flex-nowrap sm:items-center">
+      {/* Left avatar rail matching chatroom messages */}
+      <div className="w-10 shrink-0">
         <Link
           to="/partners/$slug"
           params={{slug: ad.sponsorSlug}}
-          className="shrink-0"
           aria-label={`Visit ${ad.sponsorName} partner page`}
+          className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
         >
           {ad.sponsorLogoUrl ? (
-            <img
+            <MediaImage
               src={ad.sponsorLogoUrl}
-              alt=""
-              className="h-10 w-10 rounded-lg border border-neutral-200 bg-white object-contain p-1 dark:border-neutral-700"
+              alt={ad.sponsorName}
+              referrerPolicy="no-referrer"
+              wrapperClassName="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 dark:border-neutral-700"
+              placeholderContent={
+                <span className="text-[10px] font-bold">{sponsorInitials}</span>
+              }
+              fallback={
+                <div
+                  style={{backgroundColor: accent}}
+                  className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
+                >
+                  {sponsorInitials}
+                </div>
+              }
+              className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
             />
           ) : (
             <div
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white"
               style={{backgroundColor: accent}}
+              className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
             >
-              {ad.sponsorName.slice(0, 2).toUpperCase()}
+              {sponsorInitials}
             </div>
           )}
         </Link>
+      </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-            <span className="inline-flex items-center gap-1 font-semibold">
-              <Handshake className="h-3 w-3" aria-hidden />
-              <span>Sponsored · {ad.sponsorName}</span>
-            </span>
-            {showBadge && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                  <ContextBadgeIcon tag={ad.contextTag} />
-                  <span>
-                    {ad.contextBadge || ad.windowBadge}
-                    {ad.eventTitle && ad.contextTag === 'event' ? ` · ${ad.eventTitle}` : ''}
-                    {ad.contextTag === 'daypart' ? ` (${ad.windowLabel})` : ''}
-                  </span>
-                </span>
-              </>
-            )}
-          </div>
-          <div className="mt-0.5 text-sm font-semibold text-black dark:text-white">
-            {ad.headline}
-          </div>
-          {ad.body && (
-            <p className="mt-0.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {ad.body}
-            </p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleClick(ad)}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
-            style={{backgroundColor: accent}}
-          >
-            <span>{ad.ctaLabel || 'Learn more'}</span>
-            {ad.targetUrl.startsWith('http') && <ExternalLink className="h-3 w-3" aria-hidden />}
-          </button>
+      {/* Message body column containing event-style card */}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <Link
             to="/partners/$slug"
             params={{slug: ad.sponsorSlug}}
-            className="hidden whitespace-nowrap text-[11px] font-medium text-neutral-500 hover:text-black hover:underline sm:inline dark:text-neutral-400 dark:hover:text-white"
+            className="text-sm font-bold text-black hover:underline dark:text-white"
           >
-            Partner page
+            {ad.sponsorName}
           </Link>
+          <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+            Sponsored
+          </span>
+        </div>
+
+        <div className="mt-1.5 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-white/95 shadow-xs dark:border-neutral-800 dark:bg-neutral-900/95">
+          <div aria-hidden="true" className="h-0.5 w-full" style={{backgroundColor: accent}} />
+
+          {/* Campaign text & details sit cleanly above the optional cover image */}
+          <div className="p-3.5">
+            <div className="flex items-start gap-3">
+              <Link
+                to="/partners/$slug"
+                params={{slug: ad.sponsorSlug}}
+                aria-label={`View ${ad.sponsorName}`}
+                className="flex h-11 w-11 shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-white text-center dark:border-neutral-800 dark:bg-neutral-950"
+              >
+                {ad.sponsorLogoUrl ? (
+                  <img
+                    src={ad.sponsorLogoUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain p-1"
+                  />
+                ) : (
+                  <>
+                    <span className="font-mono text-[8px] font-bold" style={{color: accent}}>
+                      AD
+                    </span>
+                    <span className="font-display text-sm font-bold leading-tight text-black tabular-nums dark:text-white">
+                      {sponsorInitials}
+                    </span>
+                  </>
+                )}
+              </Link>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <span className="font-semibold" style={{color: accent}}>
+                    Sponsored
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate">{ad.sponsorName}</span>
+                  {showBadge && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <ContextBadgeIcon tag={ad.contextTag} />
+                        <span>
+                          {ad.contextBadge || ad.windowBadge}
+                          {ad.eventTitle && ad.contextTag === 'event' ? ` · ${ad.eventTitle}` : ''}
+                          {ad.contextTag === 'daypart' ? ` (${ad.windowLabel})` : ''}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleClick(ad)}
+                  className="mt-0.5 block text-left font-display text-sm font-bold text-black hover:underline dark:text-white"
+                >
+                  {ad.headline}
+                </button>
+
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <span>{categoryLabel}</span>
+                  {ad.windowLabel && ad.daypart !== 'all_day' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                        {ad.windowLabel}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {ad.body && (
+              <p className="mt-2.5 line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                {ad.body}
+              </p>
+            )}
+          </div>
+
+          {safeImageUrl && (
+            <button
+              type="button"
+              onClick={() => void handleClick(ad)}
+              className="block h-36 w-full overflow-hidden border-y border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
+            >
+              <MediaImage
+                src={safeImageUrl}
+                alt={ad.headline}
+                referrerPolicy="no-referrer"
+                wrapperClassName="h-full w-full"
+                placeholderContent={
+                  <div className="flex flex-col items-center gap-1 text-neutral-400 dark:text-neutral-500">
+                    <Handshake className="h-5 w-5" />
+                    <span className="text-[11px] font-medium">Loading campaign image…</span>
+                  </div>
+                }
+                className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
+              />
+            </button>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2.5">
+            <Button
+              size="sm"
+              variant="primary"
+              style={{backgroundColor: accent, borderColor: accent}}
+              onClick={() => void handleClick(ad)}
+            >
+              <span>{ad.ctaLabel || 'Learn more'}</span>
+              {ad.targetUrl.startsWith('http') && <ExternalLink className="h-3.5 w-3.5" aria-hidden />}
+            </Button>
+            <Link
+              to="/partners/$slug"
+              params={{slug: ad.sponsorSlug}}
+              className={buttonVariants({variant: 'outline', size: 'sm'})}
+            >
+              <span>Partner page</span>
+            </Link>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setDismissedIds((prev) => [...prev, ad.campaignId])}
+            >
+              <span>Dismiss</span>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

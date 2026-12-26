@@ -24,7 +24,7 @@ export const SettingsSection: React.FC<{
     id={id}
     variants={staggerItem}
     aria-labelledby={`${id}-title`}
-    className="grid gap-6 py-8 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10"
+    className="grid scroll-mt-20 gap-6 py-8 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10"
   >
     <header>
       <div className="flex items-center gap-2 text-neutral-900 dark:text-white">

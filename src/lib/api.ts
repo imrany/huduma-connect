@@ -205,6 +205,31 @@ export interface DatabaseRuntimeStatus {
   };
 }
 
+export interface BackupSnapshotEntry {
+  filename: string;
+  driver: DbDriverType;
+  sizeBytes: number;
+  createdAt: string;
+  trigger: 'auto' | 'manual' | 'unknown';
+}
+
+export interface AutoDbBackupStatus {
+  enabled: boolean;
+  intervalHours: number;
+  retentionCount: number;
+  isRunning: boolean;
+  lastRunAt: string | null;
+  lastStatus: 'ok' | 'error' | null;
+  lastError: string | null;
+  lastFilename: string | null;
+  lastSizeBytes: number | null;
+  lastDriver: DbDriverType | null;
+  lastTrigger: 'auto' | 'manual' | null;
+  nextScheduledAt: string | null;
+  totalSizeBytes: number;
+  backups: BackupSnapshotEntry[];
+}
+
 export interface FullPostgresMigrationReport {
   createdDatabase: boolean;
   serverVersion: string | null;
@@ -3029,6 +3054,58 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({confirm: true}),
     }),
+
+  getAdminAutoBackups: () => apiFetch<AutoDbBackupStatus>('/api/admin/database/auto-backups'),
+
+  runAdminAutoBackup: () =>
+    apiFetch<{
+      ok: boolean;
+      entry: BackupSnapshotEntry;
+      status: AutoDbBackupStatus;
+    }>('/api/admin/database/auto-backups/run', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  deleteAdminAutoBackup: (filename: string) =>
+    apiFetch<{
+      ok: boolean;
+      status: AutoDbBackupStatus;
+    }>(`/api/admin/database/auto-backups/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
+
+  downloadAdminAutoBackup: async (filename: string): Promise<void> => {
+    const token = getAuthToken();
+    const res = await fetch(
+      resolveApiUrl(`/api/admin/database/auto-backups/${encodeURIComponent(filename)}/download`),
+      {
+        headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+      },
+    );
+    if (!res.ok) {
+      let errMessage = 'Failed to download backup snapshot.';
+      try {
+        const data = (await res.json()) as {error?: string};
+        if (data?.error) errMessage = data.error;
+      } catch {
+        // ignore JSON parse error
+      }
+      throw new Error(errMessage);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  },
 
   switchAdminDatabaseToSqlite: (options?: {syncFromPostgresFirst?: boolean}) =>
     apiFetch<{

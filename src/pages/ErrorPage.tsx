@@ -1,6 +1,7 @@
 import {AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronUp, Copy, Home, RefreshCw} from 'lucide-react';
 import React, {useState} from 'react';
 import {HudumaLogoMark} from '../components/HudumaLogo.tsx';
+import {Button} from '../components/ui/button.tsx';
 import {getAuthToken} from '../lib/api.ts';
 import {readCachedSessionUser} from '../lib/pwaCache.ts';
 
@@ -101,52 +102,36 @@ export const CustomErrorPage: React.FC<CustomErrorPageProps> = ({error, reset, i
         </p>
 
         <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleTryAgain}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
-          >
+          <Button variant="primary" size="lg" onClick={handleTryAgain}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{reset ? 'Try again' : 'Reload page'}</span>
-          </button>
+          </Button>
 
           {reset && (
-            <button
-              type="button"
-              onClick={handleReload}
-              className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium whitespace-nowrap text-neutral-800 transition hover:border-neutral-900 hover:bg-neutral-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-950 dark:focus-visible:outline-white"
-            >
+            <Button variant="outline" size="lg" onClick={handleReload}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Reload page</span>
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
-            onClick={handleGoBack}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium whitespace-nowrap text-neutral-800 transition hover:border-neutral-900 hover:bg-neutral-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-950 dark:focus-visible:outline-white"
-          >
+          <Button variant="outline" size="lg" onClick={handleGoBack}>
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Go back</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            onClick={handleGoHome}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium whitespace-nowrap text-neutral-800 transition hover:border-neutral-900 hover:bg-neutral-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-950 dark:focus-visible:outline-white"
-          >
+          <Button variant="outline" size="lg" onClick={handleGoHome}>
             <Home className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{homeLabel}</span>
-          </button>
+          </Button>
         </div>
 
         {Boolean(error) && (
           <div className="mt-7 text-center">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setShowDetails((prev) => !prev)}
               aria-expanded={showDetails}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-neutral-600 transition hover:bg-neutral-200/70 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
             >
               <span>{showDetails ? 'Hide technical details' : 'View technical details'}</span>
               {showDetails ? (
@@ -154,7 +139,7 @@ export const CustomErrorPage: React.FC<CustomErrorPageProps> = ({error, reset, i
               ) : (
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-            </button>
+            </Button>
 
             {showDetails && (
               <div className="mt-3 rounded-xl border border-neutral-200 bg-white p-4 text-left dark:border-neutral-800 dark:bg-neutral-900">
@@ -162,11 +147,7 @@ export const CustomErrorPage: React.FC<CustomErrorPageProps> = ({error, reset, i
                   <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                     Error details
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyDetails()}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-700 transition hover:border-neutral-400 hover:text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:border-neutral-500 dark:hover:text-white"
-                  >
+                  <Button variant="subtle" size="xs" onClick={() => void handleCopyDetails()}>
                     {copied ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
@@ -178,7 +159,7 @@ export const CustomErrorPage: React.FC<CustomErrorPageProps> = ({error, reset, i
                         <span>Copy</span>
                       </>
                     )}
-                  </button>
+                  </Button>
                 </div>
                 <pre className="max-h-48 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-neutral-700 dark:text-neutral-300">
                   {errorMessage}

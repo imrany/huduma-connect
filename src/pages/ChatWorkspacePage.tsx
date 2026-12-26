@@ -2341,6 +2341,11 @@ export const ChatWorkspacePage: React.FC = () => {
     return parts.length > 0 ? parts.join(' · ') : 'All queue';
   }, [clientAssignFilter, clientLaneFilter, clientStatusFilter]);
 
+  const openInquiriesCount = useMemo(
+    () => inquiries.filter((i) => i.status !== 'resolved').length,
+    [inquiries],
+  );
+
   if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
@@ -4263,11 +4268,6 @@ export const ChatWorkspacePage: React.FC = () => {
     (clientStatusFilter !== 'all' ? 1 : 0) +
     (clientAssignFilter !== 'all' ? 1 : 0) +
     (clientLaneFilter !== 'all' ? 1 : 0);
-
-  const openInquiriesCount = useMemo(
-    () => inquiries.filter((i) => i.status !== 'resolved').length,
-    [inquiries],
-  );
 
   const conversationsPanel =
     canManageInquiries && activeChannel ? (
@@ -6868,12 +6868,12 @@ export const ChatWorkspacePage: React.FC = () => {
                 </button>
               )}
 
-              {canManageInquiries && selectedInquiry && !isReadOnlyManager && (
+              {canManageInquiries && selectedInquiry && !isReadOnlyManager && isOnline && (
                 <div className="hidden items-center gap-1 md:flex">
                   {!selectedInquiry.assignedOfficerId && (
                     <button
                       type="button"
-                      disabled={triageBusy || !isOnline}
+                      disabled={triageBusy}
                       onClick={() =>
                         void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
                       }
@@ -6885,7 +6885,6 @@ export const ChatWorkspacePage: React.FC = () => {
                   )}
                   <button
                     type="button"
-                    disabled={!isOnline}
                     onClick={() =>
                       void handleUpdateInquiryStatus(
                         selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
@@ -6896,7 +6895,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         ? {backgroundColor: deptAccent, borderColor: deptAccent}
                         : undefined
                     }
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:opacity-50 ${FOCUS_RING} ${
+                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
                       selectedInquiry.status === 'resolved'
                         ? 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
                         : deptAccent
@@ -6925,10 +6924,12 @@ export const ChatWorkspacePage: React.FC = () => {
                   const roomCall = voiceCall.getCallForChannel(activeChannel.id);
                   const isInRoomCall = Boolean(roomCall && voiceCall.currentCall?.callId === roomCall.callId);
                   const canStartRoomCall = onlineUserIds.length > 1 && isOnline && wsConnected;
+                  const roomCallDisabled =
+                    !roomCall && (!canStartRoomCall || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
+                  if (roomCallDisabled) return null;
                   return (
                     <button
                       type="button"
-                      disabled={!roomCall && (!canStartRoomCall || voiceCall.isConnecting || Boolean(voiceCall.currentCall))}
                       onClick={() => {
                         if (roomCall) {
                           if (!isInRoomCall) void voiceCall.joinCall(roomCall.callId);
@@ -6948,11 +6949,9 @@ export const ChatWorkspacePage: React.FC = () => {
                           ? isInRoomCall
                             ? 'You are in this voice call'
                             : `${roomCall.participantCount} in voice call — click to join`
-                          : canStartRoomCall
-                            ? 'Start a full-duplex voice call in this room'
-                            : 'Voice call requires more than one online user'
+                          : 'Start a full-duplex voice call in this room'
                       }
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
+                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
                         roomCall
                           ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
@@ -6970,10 +6969,12 @@ export const ChatWorkspacePage: React.FC = () => {
                 if (user.role === 'citizen') {
                   const inqCall = voiceCall.getCallForInquiry(activeChannel.id, user.id);
                   const canCallInquiry = Boolean(isOnline && wsConnected && onlineUserIds.length > 1);
+                  const citizenCallDisabled =
+                    !inqCall && (!canCallInquiry || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
+                  if (citizenCallDisabled) return null;
                   return (
                     <button
                       type="button"
-                      disabled={!inqCall && (!canCallInquiry || voiceCall.isConnecting || Boolean(voiceCall.currentCall))}
                       onClick={() => {
                         if (inqCall) {
                           if (voiceCall.currentCall?.callId !== inqCall.callId) {
@@ -6989,7 +6990,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           : 'Start a private voice call with your assigned officer'
                       }
                       aria-label="Start department inquiry voice call"
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
+                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
                         inqCall
                           ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
@@ -7004,10 +7005,12 @@ export const ChatWorkspacePage: React.FC = () => {
                 if (selectedInquiry && (selectedInquiry.assignedOfficerId === user.id || isAdminOrManager)) {
                   const inqCall = voiceCall.getCallForInquiry(activeChannel.id, selectedInquiry.citizenId);
                   const citizenOnline = onlineUserIds.includes(selectedInquiry.citizenId);
+                  const officerCallDisabled =
+                    !inqCall && (!citizenOnline || !wsConnected || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
+                  if (officerCallDisabled) return null;
                   return (
                     <button
                       type="button"
-                      disabled={!inqCall && (!citizenOnline || !wsConnected || voiceCall.isConnecting || Boolean(voiceCall.currentCall))}
                       onClick={() => {
                         if (inqCall) {
                           if (voiceCall.currentCall?.callId !== inqCall.callId) {
@@ -7020,12 +7023,10 @@ export const ChatWorkspacePage: React.FC = () => {
                       title={
                         inqCall
                           ? 'Join citizen voice call'
-                          : citizenOnline
-                            ? `Call ${selectedInquiry.citizenName}`
-                            : `${selectedInquiry.citizenName} is offline`
+                          : `Call ${selectedInquiry.citizenName}`
                       }
                       aria-label={`Call ${selectedInquiry.citizenName}`}
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
+                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
                         inqCall
                           ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
                           : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
@@ -7224,11 +7225,11 @@ export const ChatWorkspacePage: React.FC = () => {
                     {hasOpenThreadControls &&
                       !isReadOnlyManager &&
                       selectedInquiry &&
-                      transferDestinations.length > 0 && (
+                      transferDestinations.length > 0 &&
+                      isOnline && (
                         <>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
-                            disabled={!isOnline}
                             icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
                             onClick={() => {
                               close();
@@ -7933,6 +7934,25 @@ export const ChatWorkspacePage: React.FC = () => {
                     )}
                   </div>
                 ) : (
+                  (() => {
+                    const showInlineAd = Boolean(
+                      activeChannel &&
+                        !isDeptBlocked &&
+                        selectedCitizenId === null &&
+                        !searchQuery.trim() &&
+                        (activeChannel.isGeneral || isCustomRoom || user.role === 'citizen'),
+                    );
+                    let inlineAdInsertAfterIdx = -1;
+                    if (showInlineAd && messageRows.length >= 4) {
+                      let candidate = Math.max(0, messageRows.length - 4);
+                      while (candidate > 0 && messageRows[candidate + 1]?.grouped) {
+                        candidate -= 1;
+                      }
+                      inlineAdInsertAfterIdx = candidate;
+                    }
+                    const showInlineAdAboveFeed = showInlineAd && messageRows.length > 0 && messageRows.length < 4;
+
+                    return (
                   <>
                     {hasMoreMessages && !searchQuery.trim() && (
                       <div className="flex justify-center px-4 pb-2 pt-3">
@@ -7953,7 +7973,10 @@ export const ChatWorkspacePage: React.FC = () => {
                         </button>
                       </div>
                     )}
-                    {messageRows.map(({msg, newDay, grouped}) => {
+                    {showInlineAdAboveFeed && activeChannel && (
+                      <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
+                    )}
+                    {messageRows.map(({msg, newDay, grouped}, rowIdx) => {
                     const isOwn = msg.senderId === user.id;
                     const isHighlighted = highlightedMsgId === msg.id;
                     const badge = roleBadge(msg.senderRole);
@@ -8664,10 +8687,15 @@ export const ChatWorkspacePage: React.FC = () => {
                             </div>
                           )}
                         </div>
+                        {showInlineAd && activeChannel && rowIdx === inlineAdInsertAfterIdx && (
+                          <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
+                        )}
                       </React.Fragment>
                     );
                   })}
                   </>
+                    );
+                  })()
                 )}
 
                 {uploadingMessage &&
@@ -8768,10 +8796,9 @@ export const ChatWorkspacePage: React.FC = () => {
                   !isDeptBlocked &&
                   selectedCitizenId === null &&
                   !searchQuery.trim() &&
+                  messageRows.length === 0 &&
                   (activeChannel.isGeneral || isCustomRoom || user.role === 'citizen') && (
-                    <div className="px-4 pb-2 pt-1">
-                      <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
-                    </div>
+                    <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
                   )}
                 </div>
                 </div>

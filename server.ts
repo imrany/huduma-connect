@@ -96,6 +96,14 @@ import {
   stopEventReminderScheduler,
 } from './server/event-reminders.ts';
 import {
+  deleteDatabaseBackup,
+  getAutoDbBackupStatus,
+  getValidatedBackupFilePath,
+  runDatabaseBackupSnapshot,
+  startAutoDbBackupScheduler,
+  stopAutoDbBackupScheduler,
+} from './server/dbBackupScheduler.ts';
+import {
   ALLOWED_GALLERY_FILENAME_RE,
   buildGalleryDownloadFilename,
   deleteEventGalleryFiles,
@@ -20155,6 +20163,102 @@ async function startServer() {
     },
   );
 
+  // Full Admin only: inspect automatic 24-hour database backup schedule and stored snapshots
+  app.get(
+    '/api/admin/database/auto-backups',
+    requireAuth,
+    requireAdmin,
+    (_req: AuthenticatedRequest, res: Response) => {
+      try {
+        res.json(getAutoDbBackupStatus());
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to inspect automatic backups.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: trigger an immediate backup snapshot into the rolling backup directory
+  app.post(
+    '/api/admin/database/auto-backups/run',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const {entry, status} = await runDatabaseBackupSnapshot('manual');
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_auto_backup_created',
+          summary: `Created database backup snapshot ${entry.filename} (${entry.driver}, ${entry.sizeBytes} bytes).`,
+        });
+        res.json({ok: true, entry, status});
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to create database backup snapshot.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: download a validated backup snapshot file
+  app.get(
+    '/api/admin/database/auto-backups/:filename/download',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    (req: AuthenticatedRequest, res: Response) => {
+      const filename = String(req.params.filename || '');
+      const resolved = getValidatedBackupFilePath(filename);
+      if (!resolved) {
+        res.status(404).json({error: 'Backup snapshot not found.'});
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.download(resolved, filename, (err) => {
+        if (err && !res.headersSent) {
+          res.status(500).json({error: 'Failed to download backup snapshot.'});
+        }
+      });
+    },
+  );
+
+  // Full Admin only: delete a validated backup snapshot file
+  app.delete(
+    '/api/admin/database/auto-backups/:filename',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    (req: AuthenticatedRequest, res: Response) => {
+      const filename = String(req.params.filename || '');
+      try {
+        const deleted = deleteDatabaseBackup(filename);
+        if (!deleted) {
+          res.status(404).json({error: 'Backup snapshot not found.'});
+          return;
+        }
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_auto_backup_deleted',
+          summary: `Deleted database backup snapshot ${filename}.`,
+        });
+        res.json({ok: true, status: getAutoDbBackupStatus()});
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to delete backup snapshot.',
+        });
+      }
+    },
+  );
+
   // Full Admin only: switch active runtime database back to local SQLite
   app.post(
     '/api/admin/database/switch-sqlite',
@@ -24016,6 +24120,7 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopEventReminderScheduler();
+    stopAutoDbBackupScheduler();
     console.log(`Received ${signal}, closing Huduma Hub server gracefully...`);
     try {
       await closeWebSocketServer();
@@ -24041,6 +24146,7 @@ async function startServer() {
       `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
     );
     startEventReminderScheduler();
+    startAutoDbBackupScheduler();
     void warmBiometricEngine().catch((err) => {
       console.warn('Biometric warmup skipped:', err instanceof Error ? err.message : err);
     });

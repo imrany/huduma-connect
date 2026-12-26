@@ -145,6 +145,7 @@ interface AdminShellMainRegionProps {
   store: AdminShellStore;
   showAdminChrome: boolean;
   ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
+  activeGroupHeading?: string;
   adminAttentionCount: number;
   onOpenMobileNav: () => void;
   isOnline: boolean;
@@ -162,6 +163,7 @@ interface AdminShellMainRegionProps {
 const AdminMainArea: React.FC<{
   showAdminChrome: boolean;
   ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
+  activeGroupHeading?: string;
   adminAttentionCount: number;
   onOpenMobileNav: () => void;
   isOnline: boolean;
@@ -177,6 +179,7 @@ const AdminMainArea: React.FC<{
 }> = ({
   showAdminChrome,
   ActiveIcon,
+  activeGroupHeading,
   adminAttentionCount,
   onOpenMobileNav,
   isOnline,
@@ -243,8 +246,10 @@ const AdminMainArea: React.FC<{
               {adminAttentionCount > 0 && (
                 <span
                   aria-hidden
-                  className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-600 ring-2 ring-white dark:ring-neutral-950"
-                />
+                  className="absolute right-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[9px] font-bold leading-none text-white tabular-nums ring-2 ring-white dark:ring-neutral-950"
+                >
+                  {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                </span>
               )}
             </button>
 
@@ -252,9 +257,50 @@ const AdminMainArea: React.FC<{
               <span className="flex shrink-0 items-center text-neutral-500 dark:text-neutral-400">
                 <ActiveIcon className="h-4.5 w-4.5" aria-hidden />
               </span>
-              <span className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+              <span className="truncate font-display text-[15px] font-bold text-black sm:hidden dark:text-white">
                 {title}
               </span>
+              <nav
+                aria-label="Admin breadcrumb"
+                className="hidden min-w-0 items-center gap-1.5 text-xs font-medium text-neutral-500 sm:flex dark:text-neutral-400"
+              >
+                <Link
+                  to="/admin"
+                  className={`shrink-0 whitespace-nowrap rounded-sm transition hover:text-black dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+                >
+                  Admin console
+                </Link>
+                {breadcrumbs && breadcrumbs.length > 0 ? (
+                  breadcrumbs.map((crumb, idx) => (
+                    <React.Fragment key={`${crumb.label}-${idx}`}>
+                      <span aria-hidden className="text-neutral-300 dark:text-neutral-700">
+                        /
+                      </span>
+                      {crumb.to ? (
+                        <Link
+                          to={crumb.to as '/admin'}
+                          className={`truncate whitespace-nowrap rounded-sm transition hover:text-black dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : (
+                        <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
+                          {crumb.label}
+                        </span>
+                      )}
+                    </React.Fragment>
+                  ))
+                ) : (
+                  <>
+                    <span aria-hidden className="text-neutral-300 dark:text-neutral-700">
+                      /
+                    </span>
+                    <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
+                      {isOverview ? 'Overview' : activeGroupHeading || title}
+                    </span>
+                  </>
+                )}
+              </nav>
             </div>
           </div>
 
@@ -415,10 +461,7 @@ const AdminMainArea: React.FC<{
         )}
 
         <div>
-          <h1
-            className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white"
-            style={{textWrap: 'balance'}}
-          >
+          <h1 className="font-display text-2xl font-bold tracking-tight text-balance text-neutral-950 sm:text-3xl dark:text-white">
             {title}
           </h1>
           {description && (
@@ -1106,6 +1149,7 @@ const AdminChromeScaffold: React.FC<{
               store={store}
               showAdminChrome={showAdminChrome}
               ActiveIcon={ActiveIcon}
+              activeGroupHeading={activeMatch.group?.heading}
               adminAttentionCount={adminAttentionCount}
               onOpenMobileNav={() => setMobileNavOpen(true)}
               isOnline={isOnline}
@@ -1124,6 +1168,7 @@ const AdminChromeScaffold: React.FC<{
             <AdminMainArea
               showAdminChrome={showAdminChrome}
               ActiveIcon={ActiveIcon}
+              activeGroupHeading={activeMatch.group?.heading}
               adminAttentionCount={adminAttentionCount}
               onOpenMobileNav={() => setMobileNavOpen(true)}
               isOnline={isOnline}

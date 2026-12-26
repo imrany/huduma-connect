@@ -9,6 +9,7 @@ coverage/
 huduma.db*
 db-runtime.json*
 runtime-env.json*
+backups/
 uploads/
 .env
  
