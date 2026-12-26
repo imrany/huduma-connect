@@ -8,6 +8,7 @@ import {
   AtSign,
   BarChart3,
   Bell,
+  BookmarkCheck,
   BookOpen,
   Building2,
   CalendarCheck2,
@@ -29,6 +30,7 @@ import {
   EyeOff,
   FileText,
   Film,
+  Flag,
   Handshake,
   Hash,
   HelpCircle,
@@ -60,6 +62,7 @@ import {
   Reply,
   RotateCcw,
   ScanFace,
+  ScrollText,
   Search,
   Send,
   Settings,
@@ -69,6 +72,7 @@ import {
   Smile,
   Sparkles,
   Square,
+  StickyNote,
   Sun,
   Terminal,
   Trash2,
@@ -99,6 +103,12 @@ import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkP
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
 import {PollCard} from '../components/chat/PollCard.tsx';
 import {PollComposerDialog} from '../components/chat/PollComposerDialog.tsx';
+import {
+  QuickRepliesDialog,
+  loadQuickReplies,
+  saveQuickReplies,
+  type QuickReplySnippet,
+} from '../components/chat/QuickRepliesDialog.tsx';
 import {
   SlashCommandPalette,
   SlashCommandsHelpDialog,
@@ -163,6 +173,7 @@ import {
   type InquiryPriority,
   type InquiryQueueLane,
   type InquirySummary,
+  type ThemeMode,
   type TicketStatus,
 } from '../lib/api.ts';
 import {
@@ -667,6 +678,10 @@ export const ChatWorkspacePage: React.FC = () => {
     faceVerificationMode,
     citizenToCitizenDmEnabled,
     doodleBackdropEnabled,
+    setDoodleBackdropEnabled,
+    themeMode,
+    themeForced,
+    setUserThemePreference,
     videoStreamChunkMb,
     refreshUser,
     logout,
@@ -805,6 +820,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const [slashTrigger, setSlashTrigger] = useState<SlashTrigger | null>(null);
   const [slashHighlightIdx, setSlashHighlightIdx] = useState(0);
   const [showSlashHelp, setShowSlashHelp] = useState(false);
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [quickReplies, setQuickReplies] = useState<QuickReplySnippet[]>(() =>
+    loadQuickReplies(user?.id),
+  );
+  useEffect(() => {
+    setQuickReplies(loadQuickReplies(user?.id));
+  }, [user?.id]);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
@@ -1276,6 +1298,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
   const canManageEvents = hasAdminRight(user, 'canManageEvents');
   const canSendBroadcasts = hasAdminRight(user, 'canSendBroadcasts');
+  const canManageSettings = hasAdminRight(user, 'canManageSettings');
   const isDeptBlocked = Boolean(activeChannel && !activeChannel.isGeneral && activeChannel.isBlocked);
 
   const canManageInquiries = Boolean(
@@ -4544,7 +4567,7 @@ export const ChatWorkspacePage: React.FC = () => {
       cmds.push({
         id: 'call',
         name: 'call',
-        aliases: ['voice'],
+        aliases: ['audio'],
         description: workspaceVoiceCallAction.label,
         category: 'chat',
         keywords: ['audio', 'phone', 'join'],
@@ -4602,6 +4625,281 @@ export const ChatWorkspacePage: React.FC = () => {
           }
           setDraft(lines.join('\n'));
           window.setTimeout(() => composerRef.current?.focus(), 0);
+        },
+      });
+    }
+
+    if (!isReadOnlyManager && !isDeptBlocked && upcomingEvents.length > 0) {
+      cmds.push({
+        id: 'share-event',
+        name: 'share-event',
+        aliases: ['event'],
+        argHint: '[name]',
+        description: 'Insert an upcoming Huduma Centre event card into the draft',
+        category: 'chat',
+        keywords: ['calendar', 'rsvp', 'invite'],
+        prefersArgFill: true,
+        icon: <CalendarCheck2 className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillSlashArg('share-event');
+            return;
+          }
+          const ev = upcomingEvents.find((item) =>
+            item.title.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
+          );
+          if (!ev) {
+            toast.warning(`No upcoming event matched "${args.trim()}".`);
+            return;
+          }
+          const lines = [
+            `Upcoming Event: ${ev.title} (${ev.category})`,
+            `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+            ev.location ? `Venue: ${ev.location}` : '',
+            ev.summary ? ev.summary : '',
+            ev.requirements ? `What to bring: ${ev.requirements}` : '',
+          ].filter(Boolean);
+          setDraft(lines.join('\n'));
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        },
+      });
+    }
+
+    if (activeChannel) {
+      cmds.push({
+        id: 'pinned',
+        name: 'pinned',
+        aliases: ['pins'],
+        description: 'Toggle the pinned messages drawer for this conversation',
+        category: 'chat',
+        keywords: ['important', 'saved', 'messages'],
+        icon: <Pin className="h-4 w-4" />,
+        execute: () => setPinnedDrawerOpen((open) => !open),
+      });
+    }
+
+    if (user?.role === 'citizen') {
+      cmds.push({
+        id: 'discover',
+        name: 'discover',
+        aliases: ['join'],
+        description: 'Browse and add new Huduma service desks to your workspace',
+        category: 'navigation',
+        keywords: ['add', 'department', 'desks'],
+        icon: <Plus className="h-4 w-4" />,
+        execute: openDiscover,
+      });
+    }
+
+    if (!isReadOnlyManager && !isDeptBlocked) {
+      cmds.push(
+        {
+          id: 'attach',
+          name: 'attach',
+          aliases: ['upload', 'file'],
+          description: 'Attach photos, videos, audio files, or documents',
+          category: 'chat',
+          keywords: ['media', 'pdf', 'photo'],
+          icon: <Paperclip className="h-4 w-4" />,
+          execute: () => fileInputRef.current?.click(),
+        },
+        {
+          id: 'voice',
+          name: 'voice',
+          aliases: ['mic', 'record'],
+          description: recording ? 'Stop and attach voice note' : 'Record a voice note',
+          category: 'chat',
+          keywords: ['audio', 'microphone'],
+          icon: <Mic className="h-4 w-4" />,
+          execute: () => void handleToggleVoiceRecord(),
+        },
+      );
+    }
+
+    cmds.push({
+      id: 'clear',
+      name: 'clear',
+      aliases: ['clear-search'],
+      description: 'Clear active message search filter and show all messages',
+      category: 'chat',
+      keywords: ['reset', 'filter', 'search'],
+      icon: <X className="h-4 w-4" />,
+      execute: () => {
+        setSearchQuery('');
+        setMobileSearchOpen(false);
+        toast.info('Search filter cleared.');
+      },
+    });
+
+    if (!themeForced) {
+      cmds.push({
+        id: 'theme',
+        name: 'theme',
+        argHint: '[light|dark|system]',
+        description: 'Switch between Light, Dark, or System appearance',
+        category: 'chat',
+        keywords: ['dark', 'light', 'appearance', 'mode'],
+        prefersArgFill: true,
+        icon:
+          themeMode === 'dark' ? (
+            <Moon className="h-4 w-4" />
+          ) : themeMode === 'light' ? (
+            <Sun className="h-4 w-4" />
+          ) : (
+            <Monitor className="h-4 w-4" />
+          ),
+        execute: (args) => {
+          const clean = args.trim().toLowerCase();
+          const next: ThemeMode =
+            clean === 'light' || clean === 'dark' || clean === 'system'
+              ? clean
+              : themeMode === 'light'
+                ? 'dark'
+                : themeMode === 'dark'
+                  ? 'system'
+                  : 'light';
+          setUserThemePreference(next);
+          toast.info(`Theme switched to ${next}.`);
+        },
+      });
+    }
+
+    cmds.push(
+      {
+        id: 'doodle',
+        name: 'doodle',
+        aliases: ['backdrop'],
+        description: doodleBackdropEnabled
+          ? 'Hide the subtle chat doodle backdrop'
+          : 'Show the subtle chat doodle backdrop',
+        category: 'chat',
+        keywords: ['background', 'wallpaper', 'pattern'],
+        icon: <Sparkles className="h-4 w-4" />,
+        execute: () => {
+          const next = !doodleBackdropEnabled;
+          setDoodleBackdropEnabled(next);
+          toast.info(next ? 'Chat backdrop enabled.' : 'Chat backdrop hidden.');
+        },
+      },
+      {
+        id: 'signout',
+        name: 'signout',
+        aliases: ['logout'],
+        description: 'Sign out of your Huduma Hub session',
+        category: 'navigation',
+        keywords: ['exit', 'account'],
+        icon: <LogOut className="h-4 w-4" />,
+        execute: () => setSignOutConfirmOpen(true),
+      },
+    );
+
+    if (canToggleReplyIdentity && myManagedDepartment) {
+      cmds.push({
+        id: 'as',
+        name: 'as',
+        aliases: ['identity'],
+        argHint: '[dept|personal]',
+        description: `Switch reply identity between ${myManagedDepartment.shortCode} and ${user?.name || 'Personal'}`,
+        category: 'desk',
+        roleBadge: 'Staff',
+        keywords: ['department', 'personal', 'profile'],
+        prefersArgFill: true,
+        icon: <Building2 className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          const next =
+            q === 'personal' || q === 'me' || q === 'user'
+              ? 'personal'
+              : q === 'dept' || q === 'department'
+                ? 'department'
+                : effectiveReplyAsDept
+                  ? 'personal'
+                  : 'department';
+          setReplyIdentity(next);
+          toast.info(
+            next === 'department'
+              ? `Now replying as ${myManagedDepartment.name} (${myManagedDepartment.shortCode}).`
+              : `Now replying personally as ${user?.name}.`,
+          );
+        },
+      });
+    }
+
+    if (user?.role === 'department' || isAdminOrManager) {
+      cmds.push({
+        id: 'reply',
+        name: 'reply',
+        aliases: ['canned', 'snippet'],
+        argHint: '[template]',
+        description: 'Insert or manage saved quick-reply templates',
+        category: 'desk',
+        roleBadge: 'Staff',
+        keywords: ['template', 'canned', 'macro', 'snippet'],
+        prefersArgFill: true,
+        icon: <BookmarkCheck className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillSlashArg('reply');
+            return;
+          }
+          if (q === 'manage' || q === 'edit' || q === 'new' || q === 'add') {
+            setShowQuickReplies(true);
+            return;
+          }
+          const matched = quickReplies.find(
+            (s) =>
+              s.title.toLowerCase().includes(q) || s.body.toLowerCase().includes(q),
+          );
+          if (matched) {
+            setDraft((prev) =>
+              prev && !prev.startsWith('/reply') ? `${prev}\n${matched.body}` : matched.body,
+            );
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          } else {
+            setShowQuickReplies(true);
+          }
+        },
+      });
+    }
+
+    if (canManageInquiries) {
+      cmds.push({
+        id: 'queue',
+        name: 'queue',
+        argHint: '[all|mine|unassigned|urgent]',
+        description: 'Filter the citizen inquiry queue on this desk',
+        category: 'desk',
+        roleBadge: 'Staff',
+        keywords: ['filter', 'inbox', 'triage'],
+        prefersArgFill: true,
+        icon: <Inbox className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillSlashArg('queue');
+            return;
+          }
+          if (q === 'all') {
+            setClientStatusFilter('all');
+            setClientAssignFilter('all');
+            toast.info('Queue filter: All inquiries.');
+          } else if (q === 'mine' || q === 'my') {
+            setClientStatusFilter('open');
+            setClientAssignFilter('mine');
+            toast.info('Queue filter: Assigned to me.');
+          } else if (q === 'unassigned') {
+            setClientStatusFilter('open');
+            setClientAssignFilter('unassigned');
+            toast.info('Queue filter: Unassigned.');
+          } else if (q === 'urgent' || q === 'priority') {
+            setClientStatusFilter('open');
+            setClientAssignFilter('priority');
+            toast.info('Queue filter: Urgent / High priority.');
+          } else {
+            toast.warning('Use all, mine, unassigned, or urgent.');
+          }
         },
       });
     }
@@ -4680,6 +4978,91 @@ export const ChatWorkspacePage: React.FC = () => {
           execute: () => void handleUpdateInquiryStatus('resolved'),
         });
       }
+      cmds.push(
+        {
+          id: 'priority',
+          name: 'priority',
+          argHint: '[urgent|high|normal|low]',
+          description: `Set priority for ${selectedInquiry.citizenName}'s inquiry`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['urgent', 'triage', 'level'],
+          prefersArgFill: true,
+          icon: <Flag className="h-4 w-4" />,
+          execute: (args) => {
+            const q = args.trim().toLowerCase();
+            if (!q) {
+              prefillSlashArg('priority');
+              return;
+            }
+            if (q === 'urgent' || q === 'high' || q === 'normal' || q === 'low') {
+              void handleTriageInquiry(
+                {priority: q},
+                `Priority updated to ${q}.`,
+              );
+            } else {
+              toast.warning('Choose urgent, high, normal, or low.');
+            }
+          },
+        },
+        {
+          id: 'note',
+          name: 'note',
+          argHint: '[text]',
+          description: 'Save an internal handoff note on this inquiry',
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['internal', 'handoff', 'memo'],
+          prefersArgFill: true,
+          icon: <StickyNote className="h-4 w-4" />,
+          execute: async (args) => {
+            const text = args.trim();
+            if (!text) {
+              prefillSlashArg('note');
+              return;
+            }
+            if (!activeChannel || !selectedCitizenId) return;
+            const existing = (selectedInquiry.internalNotes || '').trim();
+            const combined = existing ? `${existing}\n${text}` : text;
+            try {
+              await api.triageInquiry(activeChannel.slug, selectedCitizenId, {
+                internalNotes: combined,
+              });
+              setInternalNotesDraft(combined);
+              await queryClient.invalidateQueries({queryKey: ['inquiries']});
+              toast.success('Internal handoff note saved.');
+            } catch (err) {
+              toast.error(
+                err instanceof Error ? err.message : 'Unable to save internal note',
+              );
+            }
+          },
+        },
+        {
+          id: 'face-check',
+          name: 'face-check',
+          aliases: ['face'],
+          description: `Request a live Face ID check from ${selectedInquiry.citizenName}`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['biometric', 'verify', 'selfie'],
+          icon: <ScanFace className="h-4 w-4" />,
+          execute: () => void handleRequestFaceCheck(),
+        },
+      );
+      if (selectedInquiry.citizenDataAccess?.mode === 'request_required') {
+        cmds.push({
+          id: 'data-access',
+          name: 'data-access',
+          aliases: ['pii'],
+          description: `Request temporary access to ${selectedInquiry.citizenName}’s protected details`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['privacy', 'national id', 'contact', 'grant'],
+          icon: <KeyRound className="h-4 w-4" />,
+          execute: () => setDataAccessModalOpen(true),
+        });
+      }
       if (hasOpenThreadControls && transferDestinations.length > 0) {
         cmds.push({
           id: 'transfer',
@@ -4716,17 +5099,62 @@ export const ChatWorkspacePage: React.FC = () => {
     }
 
     if (isAdminOrManager) {
-      cmds.push({
-        id: 'admin',
-        name: 'admin',
-        aliases: ['console'],
-        description: 'Open the Huduma Centre Admin Console',
-        category: 'admin',
-        roleBadge: 'Admin',
-        keywords: ['dashboard', 'moderation', 'users'],
-        icon: <Shield className="h-4 w-4" />,
-        execute: () => void navigate({to: '/admin'}),
-      });
+      cmds.push(
+        {
+          id: 'admin',
+          name: 'admin',
+          aliases: ['console'],
+          description: 'Open the Huduma Centre Admin Console',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['dashboard', 'moderation', 'users'],
+          icon: <Shield className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin'}),
+        },
+        {
+          id: 'users',
+          name: 'users',
+          description: 'Open Admin Users directory & role management',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['accounts', 'citizens', 'officers', 'managers'],
+          icon: <Users className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/users'}),
+        },
+        {
+          id: 'verifications',
+          name: 'verifications',
+          description: 'Review National ID verifications & access requests',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['approvals', 'kyc', 'requests'],
+          icon: <ShieldCheck className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/verifications'}),
+        },
+        {
+          id: 'audit',
+          name: 'audit',
+          description: 'Open the Admin Audit Trail & compliance log',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['logs', 'compliance', 'history'],
+          icon: <ScrollText className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/audit-log'}),
+        },
+      );
+      if (canManageSettings) {
+        cmds.push({
+          id: 'sponsors',
+          name: 'sponsors',
+          aliases: ['partners'],
+          description: 'Manage centre partners, sponsors & ad campaigns',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['partnerships', 'ads', 'campaigns'],
+          icon: <Handshake className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/sponsors'}),
+        });
+      }
     }
 
     if (user?.role === 'admin' || canSendBroadcasts) {
@@ -4794,20 +5222,32 @@ export const ChatWorkspacePage: React.FC = () => {
     channelParticipants,
     user?.id,
     user?.role,
+    user?.name,
     canRequestPoster,
     isDepartmentRoom,
     activeChannel,
     selectedInquiry,
+    selectedCitizenId,
     branding?.serviceHours,
     centreName,
     workspaceVoiceCallAction,
     isOnline,
     isDeptBlocked,
+    upcomingEvents,
+    recording,
+    themeForced,
+    themeMode,
+    doodleBackdropEnabled,
+    canToggleReplyIdentity,
+    myManagedDepartment,
+    effectiveReplyAsDept,
+    quickReplies,
     canManageInquiries,
     hasOpenThreadControls,
     transferDestinations,
     canEditActiveDesk,
     isAdminOrManager,
+    canManageSettings,
     canSendBroadcasts,
     canEditActiveRoomRules,
     isPartnerManager,
@@ -4927,6 +5367,234 @@ export const ChatWorkspacePage: React.FC = () => {
       return opts.slice(0, 14);
     }
 
+    if (slashTrigger.commandName === 'priority' && canManageInquiries && selectedInquiry) {
+      const levels: Array<{id: InquiryPriority; label: string; sublabel: string}> = [
+        {id: 'urgent', label: 'Urgent', sublabel: 'Immediate escalation / top of queue'},
+        {id: 'high', label: 'High', sublabel: 'Prioritized follow-up'},
+        {id: 'normal', label: 'Normal', sublabel: 'Standard service queue'},
+        {id: 'low', label: 'Low', sublabel: 'Non-urgent inquiry'},
+      ];
+      return levels
+        .filter((l) => !q || l.id.includes(q) || l.label.toLowerCase().includes(q))
+        .map((l) => ({
+          id: `prio-${l.id}`,
+          label: l.label,
+          sublabel: l.sublabel,
+          badge: (selectedInquiry.priority || 'normal') === l.id ? 'Current' : undefined,
+          icon: <Flag className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            void handleTriageInquiry({priority: l.id}, `Priority updated to ${l.id}.`);
+          },
+        }));
+    }
+
+    if (slashTrigger.commandName === 'queue' && canManageInquiries) {
+      const views: Array<{
+        id: 'all' | 'mine' | 'unassigned' | 'priority';
+        label: string;
+        sublabel: string;
+        active: boolean;
+        apply: () => void;
+      }> = [
+        {
+          id: 'all',
+          label: 'All inquiries',
+          sublabel: 'Show all open and resolved threads',
+          active: clientStatusFilter === 'all' && clientAssignFilter === 'all',
+          apply: () => {
+            setClientStatusFilter('all');
+            setClientAssignFilter('all');
+          },
+        },
+        {
+          id: 'mine',
+          label: 'Assigned to me',
+          sublabel: 'Open inquiries claimed by you',
+          active: clientAssignFilter === 'mine',
+          apply: () => {
+            setClientStatusFilter('open');
+            setClientAssignFilter('mine');
+          },
+        },
+        {
+          id: 'unassigned',
+          label: 'Unassigned',
+          sublabel: 'Open inquiries waiting to be claimed',
+          active: clientAssignFilter === 'unassigned',
+          apply: () => {
+            setClientStatusFilter('open');
+            setClientAssignFilter('unassigned');
+          },
+        },
+        {
+          id: 'priority',
+          label: 'Urgent & High priority',
+          sublabel: 'Open urgent or high-priority inquiries',
+          active: clientAssignFilter === 'priority',
+          apply: () => {
+            setClientStatusFilter('open');
+            setClientAssignFilter('priority');
+          },
+        },
+      ];
+      return views
+        .filter((v) => !q || v.label.toLowerCase().includes(q) || v.id.includes(q))
+        .map((v) => ({
+          id: `queue-${v.id}`,
+          label: v.label,
+          sublabel: v.sublabel,
+          badge: v.active ? 'Active' : undefined,
+          icon: <Inbox className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            v.apply();
+          },
+        }));
+    }
+
+    if (slashTrigger.commandName === 'as' && canToggleReplyIdentity && myManagedDepartment) {
+      return [
+        {
+          id: 'as-dept',
+          label: `${myManagedDepartment.name} (${myManagedDepartment.shortCode})`,
+          sublabel: 'Send public room replies as the official desk',
+          badge: effectiveReplyAsDept ? 'Active' : undefined,
+          icon: <Building2 className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            setReplyIdentity('department');
+          },
+        },
+        {
+          id: 'as-personal',
+          label: `${user?.name || 'Personal'} (Personal)`,
+          sublabel: 'Send public room replies under your personal profile',
+          badge: !effectiveReplyAsDept ? 'Active' : undefined,
+          icon: <Users className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            setReplyIdentity('personal');
+          },
+        },
+      ].filter((o) => !q || o.label.toLowerCase().includes(q));
+    }
+
+    if (slashTrigger.commandName === 'theme' && !themeForced) {
+      const modes: Array<{id: ThemeMode; label: string; sublabel: string; icon: React.ReactNode}> = [
+        {
+          id: 'light',
+          label: 'Light',
+          sublabel: 'Crisp light surface',
+          icon: <Sun className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+        {
+          id: 'dark',
+          label: 'Dark',
+          sublabel: 'Low-glare dark mode',
+          icon: <Moon className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+        {
+          id: 'system',
+          label: 'System',
+          sublabel: 'Match your device setting',
+          icon: <Monitor className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+      ];
+      return modes
+        .filter((m) => !q || m.id.includes(q) || m.label.toLowerCase().includes(q))
+        .map((m) => ({
+          id: `theme-${m.id}`,
+          label: m.label,
+          sublabel: m.sublabel,
+          badge: themeMode === m.id ? 'Current' : undefined,
+          icon: m.icon,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            setUserThemePreference(m.id);
+            toast.info(`Theme switched to ${m.label}.`);
+          },
+        }));
+    }
+
+    if (
+      (slashTrigger.commandName === 'share-event' || slashTrigger.commandName === 'event') &&
+      !isReadOnlyManager &&
+      !isDeptBlocked
+    ) {
+      return upcomingEvents
+        .filter(
+          (ev) =>
+            !q ||
+            ev.title.toLowerCase().includes(q) ||
+            ev.category.toLowerCase().includes(q) ||
+            (ev.location && ev.location.toLowerCase().includes(q)),
+        )
+        .slice(0, 12)
+        .map((ev) => ({
+          id: `share-ev-${ev.id}`,
+          label: ev.title,
+          sublabel: `${ev.eventDate} · ${formatEventTimeWindow(ev)}${ev.location ? ` · ${ev.location}` : ''}`,
+          badge: ev.category,
+          icon: <CalendarCheck2 className="h-4 w-4 text-red-600 dark:text-red-400" />,
+          onSelect: () => {
+            const lines = [
+              `Upcoming Event: ${ev.title} (${ev.category})`,
+              `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+              ev.location ? `Venue: ${ev.location}` : '',
+              ev.summary ? ev.summary : '',
+              ev.requirements ? `What to bring: ${ev.requirements}` : '',
+            ].filter(Boolean);
+            setSlashTrigger(null);
+            setDraft(lines.join('\n'));
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          },
+        }));
+    }
+
+    if (
+      (slashTrigger.commandName === 'reply' ||
+        slashTrigger.commandName === 'canned' ||
+        slashTrigger.commandName === 'snippet') &&
+      (user?.role === 'department' || isAdminOrManager)
+    ) {
+      const opts: SlashArgOption[] = quickReplies
+        .filter(
+          (s) =>
+            !q ||
+            s.title.toLowerCase().includes(q) ||
+            s.body.toLowerCase().includes(q),
+        )
+        .map((s) => ({
+          id: `qr-${s.id}`,
+          label: s.title,
+          sublabel: s.body,
+          icon: <BookmarkCheck className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setSlashTrigger(null);
+            setDraft(s.body);
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          },
+        }));
+      opts.push({
+        id: 'qr-manage',
+        label: 'Manage quick replies…',
+        sublabel: 'Create, edit, or delete saved response templates',
+        icon: <Plus className="h-4 w-4 text-red-600 dark:text-red-400" />,
+        onSelect: () => {
+          setDraft('');
+          setSlashTrigger(null);
+          setShowQuickReplies(true);
+        },
+      });
+      return opts;
+    }
+
     return [];
   }, [
     slashTrigger,
@@ -4937,7 +5605,22 @@ export const ChatWorkspacePage: React.FC = () => {
     dmConversations,
     channelParticipants,
     user?.id,
+    user?.name,
+    user?.role,
     onlineUserIds,
+    canManageInquiries,
+    selectedInquiry,
+    clientStatusFilter,
+    clientAssignFilter,
+    canToggleReplyIdentity,
+    myManagedDepartment,
+    effectiveReplyAsDept,
+    themeForced,
+    themeMode,
+    isDeptBlocked,
+    upcomingEvents,
+    quickReplies,
+    isAdminOrManager,
   ]);
 
   useEffect(() => {
@@ -10053,9 +10736,26 @@ export const ChatWorkspacePage: React.FC = () => {
                               mode={slashTrigger?.mode || 'command'}
                               headerTitle={
                                 slashTrigger?.mode === 'arg'
-                                  ? slashTrigger.commandName === 'dm'
+                                  ? slashTrigger.commandName === 'dm' ||
+                                    slashTrigger.commandName === 'message' ||
+                                    slashTrigger.commandName === 'pm'
                                     ? 'Open direct message'
-                                    : 'Switch to service desk or room'
+                                    : slashTrigger.commandName === 'priority'
+                                      ? 'Set inquiry priority'
+                                      : slashTrigger.commandName === 'queue'
+                                        ? 'Filter citizen queue'
+                                        : slashTrigger.commandName === 'as'
+                                          ? 'Choose reply identity'
+                                          : slashTrigger.commandName === 'theme'
+                                            ? 'Switch theme'
+                                            : slashTrigger.commandName === 'share-event' ||
+                                                slashTrigger.commandName === 'event'
+                                              ? 'Share upcoming event'
+                                              : slashTrigger.commandName === 'reply' ||
+                                                  slashTrigger.commandName === 'canned' ||
+                                                  slashTrigger.commandName === 'snippet'
+                                                ? 'Insert quick reply'
+                                                : 'Switch to service desk or room'
                                   : 'Slash commands'
                               }
                               commands={filteredSlashCommands}
@@ -10063,9 +10763,7 @@ export const ChatWorkspacePage: React.FC = () => {
                               highlightIdx={slashHighlightIdx}
                               emptyLabel={
                                 slashTrigger?.mode === 'arg'
-                                  ? slashTrigger.commandName === 'dm'
-                                    ? 'No matching users or conversations.'
-                                    : 'No matching service desks or rooms.'
+                                  ? 'No matching options.'
                                   : 'No matching command. Try /help.'
                               }
                               accentColor={deptAccent || '#DC2626'}
@@ -11748,6 +12446,20 @@ export const ChatWorkspacePage: React.FC = () => {
         onRunOrFill={(cmd) =>
           handleSelectSlashCommand(cmd, cmd.prefersArgFill ? 'fill' : 'run')
         }
+      />
+      <QuickRepliesDialog
+        open={showQuickReplies}
+        onOpenChange={setShowQuickReplies}
+        snippets={quickReplies}
+        onChangeSnippets={(next) => {
+          setQuickReplies(next);
+          saveQuickReplies(user?.id, next);
+        }}
+        onInsertSnippet={(snippet) => {
+          setDraft(snippet.body);
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        }}
+        accentColor={deptAccent || '#DC2626'}
       />
     </div>
   );

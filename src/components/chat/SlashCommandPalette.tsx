@@ -64,7 +64,23 @@ export const SLASH_CATEGORY_ORDER: ReadonlyArray<SlashCommandCategory> = [
   'admin',
 ];
 
-const ARG_AUTOCOMPLETE_COMMANDS = new Set(['desk', 'goto', 'room', 'dm']);
+const ARG_AUTOCOMPLETE_COMMANDS = new Set([
+  'desk',
+  'goto',
+  'room',
+  'dm',
+  'message',
+  'pm',
+  'priority',
+  'queue',
+  'as',
+  'theme',
+  'share-event',
+  'event',
+  'reply',
+  'canned',
+  'snippet',
+]);
 
 /**
  * Detects Discord-style slash commands at the start of the composer:

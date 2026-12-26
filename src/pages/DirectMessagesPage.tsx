@@ -3,7 +3,9 @@ import {Link, useNavigate, useParams, useSearch} from '@tanstack/react-router';
 import {
   ArrowDown,
   BellOff,
+  BookmarkCheck,
   Building2,
+  CalendarCheck2,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
@@ -29,6 +31,8 @@ import {
   Menu,
   MessageCircle,
   Mic,
+  Monitor,
+  Moon,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -37,6 +41,7 @@ import {
   Plus,
   QrCode,
   Reply,
+  ScrollText,
   Search,
   Send,
   Settings,
@@ -45,6 +50,7 @@ import {
   Smile,
   Sparkles,
   Square,
+  Sun,
   Terminal,
   Trash2,
   Upload,
@@ -67,6 +73,12 @@ import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
 import {MarkdownComposer} from '../components/chat/MarkdownComposer.tsx';
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
+import {
+  QuickRepliesDialog,
+  loadQuickReplies,
+  saveQuickReplies,
+  type QuickReplySnippet,
+} from '../components/chat/QuickRepliesDialog.tsx';
 import {renderMarkdown} from '../lib/markdown.tsx';
 import {
   SlashCommandPalette,
@@ -114,8 +126,9 @@ import {
   type DirectMessage,
   type DirectPeerSummary,
   type DirectQuotedRoomPreview,
+  type ThemeMode,
 } from '../lib/api.ts';
-import {todayIsoDate} from '../lib/events.ts';
+import {formatEventTimeWindow, todayIsoDate} from '../lib/events.ts';
 import {pauseAllMedia, streamAssetInChunks} from '../lib/mediaPlaybackManager.ts';
 import {FAST_TRANSITION} from '../lib/motion.ts';
 import {
@@ -472,6 +485,10 @@ export const DirectMessagesPage: React.FC = () => {
     maxMessageMediaBytes,
     citizenToCitizenDmEnabled,
     doodleBackdropEnabled,
+    setDoodleBackdropEnabled,
+    themeMode,
+    themeForced,
+    setUserThemePreference,
     videoStreamChunkMb,
     logout,
     sendDmTyping,
@@ -540,6 +557,13 @@ export const DirectMessagesPage: React.FC = () => {
   const [slashTrigger, setSlashTrigger] = useState<SlashTrigger | null>(null);
   const [slashHighlightIdx, setSlashHighlightIdx] = useState(0);
   const [showSlashHelp, setShowSlashHelp] = useState(false);
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [quickReplies, setQuickReplies] = useState<QuickReplySnippet[]>(() =>
+    loadQuickReplies(user?.id),
+  );
+  useEffect(() => {
+    setQuickReplies(loadQuickReplies(user?.id));
+  }, [user?.id]);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
@@ -2295,12 +2319,206 @@ export const DirectMessagesPage: React.FC = () => {
       cmds.push({
         id: 'call',
         name: 'call',
-        aliases: ['voice'],
+        aliases: ['audio'],
         description: dmCallAction.label,
         category: 'chat',
         keywords: ['audio', 'phone'],
         icon: <Phone className="h-4 w-4" />,
         execute: () => dmCallAction.onClick(),
+      });
+    }
+
+    if (!isComposerLocked && upcomingEvents.length > 0) {
+      cmds.push({
+        id: 'share-event',
+        name: 'share-event',
+        aliases: ['event'],
+        argHint: '[name]',
+        description: 'Insert an upcoming Huduma Centre event card into the draft',
+        category: 'chat',
+        keywords: ['calendar', 'rsvp', 'invite'],
+        prefersArgFill: true,
+        icon: <CalendarCheck2 className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillDmSlashArg('share-event');
+            return;
+          }
+          const ev = upcomingEvents.find(
+            (item) =>
+              item.title.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
+          );
+          if (!ev) {
+            toast.warning(`No upcoming event matched "${args.trim()}".`);
+            return;
+          }
+          const lines = [
+            `Upcoming Event: ${ev.title} (${ev.category})`,
+            `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+            ev.location ? `Venue: ${ev.location}` : '',
+            ev.summary ? ev.summary : '',
+            ev.requirements ? `What to bring: ${ev.requirements}` : '',
+          ].filter(Boolean);
+          setDraft(lines.join('\n'));
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        },
+      });
+    }
+
+    if (activeConversation) {
+      cmds.push({
+        id: 'mute',
+        name: 'mute',
+        description: activeConversation.isMuted
+          ? `Unmute notifications for ${activeConversation.peer.name}`
+          : `Mute notifications for ${activeConversation.peer.name}`,
+        category: 'chat',
+        keywords: ['notifications', 'silence', 'alerts'],
+        icon: <BellOff className="h-4 w-4" />,
+        execute: () =>
+          void handleToggleDmPreference(activeConversation, {
+            muted: !activeConversation.isMuted,
+          }),
+      });
+    }
+
+    if (!isComposerLocked) {
+      cmds.push(
+        {
+          id: 'attach',
+          name: 'attach',
+          aliases: ['upload', 'file'],
+          description: 'Attach photos, videos, audio files, or documents',
+          category: 'chat',
+          keywords: ['media', 'pdf', 'photo'],
+          icon: <Paperclip className="h-4 w-4" />,
+          execute: () => fileInputRef.current?.click(),
+        },
+        {
+          id: 'voice',
+          name: 'voice',
+          aliases: ['mic', 'record'],
+          description: recording ? 'Stop and attach voice note' : 'Record a voice note',
+          category: 'chat',
+          keywords: ['audio', 'microphone'],
+          icon: <Mic className="h-4 w-4" />,
+          execute: () => void handleToggleVoiceRecord(),
+        },
+      );
+    }
+
+    cmds.push({
+      id: 'clear',
+      name: 'clear',
+      aliases: ['clear-search'],
+      description: 'Clear active message search filter and show all messages',
+      category: 'chat',
+      keywords: ['reset', 'filter', 'search'],
+      icon: <X className="h-4 w-4" />,
+      execute: () => {
+        setSearchQuery('');
+        setMobileSearchOpen(false);
+        toast.info('Search filter cleared.');
+      },
+    });
+
+    if (!themeForced) {
+      cmds.push({
+        id: 'theme',
+        name: 'theme',
+        argHint: '[light|dark|system]',
+        description: 'Switch between Light, Dark, or System appearance',
+        category: 'chat',
+        keywords: ['dark', 'light', 'appearance', 'mode'],
+        prefersArgFill: true,
+        icon:
+          themeMode === 'dark' ? (
+            <Moon className="h-4 w-4" />
+          ) : themeMode === 'light' ? (
+            <Sun className="h-4 w-4" />
+          ) : (
+            <Monitor className="h-4 w-4" />
+          ),
+        execute: (args) => {
+          const clean = args.trim().toLowerCase();
+          const next: ThemeMode =
+            clean === 'light' || clean === 'dark' || clean === 'system'
+              ? clean
+              : themeMode === 'light'
+                ? 'dark'
+                : themeMode === 'dark'
+                  ? 'system'
+                  : 'light';
+          setUserThemePreference(next);
+          toast.info(`Theme switched to ${next}.`);
+        },
+      });
+    }
+
+    cmds.push(
+      {
+        id: 'doodle',
+        name: 'doodle',
+        aliases: ['backdrop'],
+        description: doodleBackdropEnabled
+          ? 'Hide the subtle chat doodle backdrop'
+          : 'Show the subtle chat doodle backdrop',
+        category: 'chat',
+        keywords: ['background', 'wallpaper', 'pattern'],
+        icon: <Sparkles className="h-4 w-4" />,
+        execute: () => {
+          const next = !doodleBackdropEnabled;
+          setDoodleBackdropEnabled(next);
+          toast.info(next ? 'Chat backdrop enabled.' : 'Chat backdrop hidden.');
+        },
+      },
+      {
+        id: 'signout',
+        name: 'signout',
+        aliases: ['logout'],
+        description: 'Sign out of your Huduma Hub session',
+        category: 'navigation',
+        keywords: ['exit', 'account'],
+        icon: <LogOut className="h-4 w-4" />,
+        execute: () => setSignOutConfirmOpen(true),
+      },
+    );
+
+    if (user.role === 'department' || isAdminOrManager) {
+      cmds.push({
+        id: 'reply',
+        name: 'reply',
+        aliases: ['canned', 'snippet'],
+        argHint: '[template]',
+        description: 'Insert or manage saved quick-reply templates',
+        category: 'desk',
+        roleBadge: 'Staff',
+        keywords: ['template', 'canned', 'macro', 'snippet'],
+        prefersArgFill: true,
+        icon: <BookmarkCheck className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillDmSlashArg('reply');
+            return;
+          }
+          if (q === 'manage' || q === 'edit' || q === 'new' || q === 'add') {
+            setShowQuickReplies(true);
+            return;
+          }
+          const matched = quickReplies.find(
+            (s) => s.title.toLowerCase().includes(q) || s.body.toLowerCase().includes(q),
+          );
+          if (matched) {
+            setDraft((prev) =>
+              prev && !prev.startsWith('/reply') ? `${prev}\n${matched.body}` : matched.body,
+            );
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          } else {
+            setShowQuickReplies(true);
+          }
+        },
       });
     }
 
@@ -2341,17 +2559,62 @@ export const DirectMessagesPage: React.FC = () => {
     }
 
     if (isAdminOrManager) {
-      cmds.push({
-        id: 'admin',
-        name: 'admin',
-        aliases: ['console'],
-        description: 'Open the Huduma Centre Admin Console',
-        category: 'admin',
-        roleBadge: 'Admin',
-        keywords: ['dashboard', 'moderation'],
-        icon: <Shield className="h-4 w-4" />,
-        execute: () => void navigate({to: '/admin'}),
-      });
+      cmds.push(
+        {
+          id: 'admin',
+          name: 'admin',
+          aliases: ['console'],
+          description: 'Open the Huduma Centre Admin Console',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['dashboard', 'moderation'],
+          icon: <Shield className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin'}),
+        },
+        {
+          id: 'users',
+          name: 'users',
+          description: 'Open Admin Users directory & role management',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['accounts', 'citizens', 'officers', 'managers'],
+          icon: <Users className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/users'}),
+        },
+        {
+          id: 'verifications',
+          name: 'verifications',
+          description: 'Review National ID verifications & access requests',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['approvals', 'kyc', 'requests'],
+          icon: <ShieldCheck className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/verifications'}),
+        },
+        {
+          id: 'audit',
+          name: 'audit',
+          description: 'Open the Admin Audit Trail & compliance log',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['logs', 'compliance', 'history'],
+          icon: <ScrollText className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/audit-log'}),
+        },
+      );
+      if (canManageSettings) {
+        cmds.push({
+          id: 'sponsors',
+          name: 'sponsors',
+          aliases: ['partners'],
+          description: 'Manage centre partners, sponsors & ad campaigns',
+          category: 'admin',
+          roleBadge: 'Admin',
+          keywords: ['partnerships', 'ads', 'campaigns'],
+          icon: <Handshake className="h-4 w-4" />,
+          execute: () => void navigate({to: '/admin/sponsors'}),
+        });
+      }
     }
 
     if (user.role === 'admin' || canSendBroadcasts) {
@@ -2501,6 +2764,116 @@ export const DirectMessagesPage: React.FC = () => {
         });
       }
       return opts.slice(0, 14);
+    }
+
+    if (slashTrigger.commandName === 'theme' && !themeForced) {
+      const modes: Array<{id: ThemeMode; label: string; sublabel: string; icon: React.ReactNode}> = [
+        {
+          id: 'light',
+          label: 'Light',
+          sublabel: 'Crisp light surface',
+          icon: <Sun className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+        {
+          id: 'dark',
+          label: 'Dark',
+          sublabel: 'Low-glare dark mode',
+          icon: <Moon className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+        {
+          id: 'system',
+          label: 'System',
+          sublabel: 'Match your device setting',
+          icon: <Monitor className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+        },
+      ];
+      return modes
+        .filter((m) => !q || m.id.includes(q) || m.label.toLowerCase().includes(q))
+        .map((m) => ({
+          id: `theme-${m.id}`,
+          label: m.label,
+          sublabel: m.sublabel,
+          badge: themeMode === m.id ? 'Current' : undefined,
+          icon: m.icon,
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            setUserThemePreference(m.id);
+            toast.info(`Theme switched to ${m.label}.`);
+          },
+        }));
+    }
+
+    if (
+      (slashTrigger.commandName === 'share-event' || slashTrigger.commandName === 'event') &&
+      !isComposerLocked
+    ) {
+      return upcomingEvents
+        .filter(
+          (ev) =>
+            !q ||
+            ev.title.toLowerCase().includes(q) ||
+            ev.category.toLowerCase().includes(q) ||
+            (ev.location && ev.location.toLowerCase().includes(q)),
+        )
+        .slice(0, 12)
+        .map((ev) => ({
+          id: `share-ev-${ev.id}`,
+          label: ev.title,
+          sublabel: `${ev.eventDate} · ${formatEventTimeWindow(ev)}${ev.location ? ` · ${ev.location}` : ''}`,
+          badge: ev.category,
+          icon: <CalendarCheck2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+          onSelect: () => {
+            const lines = [
+              `Upcoming Event: ${ev.title} (${ev.category})`,
+              `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+              ev.location ? `Venue: ${ev.location}` : '',
+              ev.summary ? ev.summary : '',
+              ev.requirements ? `What to bring: ${ev.requirements}` : '',
+            ].filter(Boolean);
+            setSlashTrigger(null);
+            setDraft(lines.join('\n'));
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          },
+        }));
+    }
+
+    if (
+      (slashTrigger.commandName === 'reply' ||
+        slashTrigger.commandName === 'canned' ||
+        slashTrigger.commandName === 'snippet') &&
+      (user.role === 'department' || isAdminOrManager)
+    ) {
+      const opts: SlashArgOption[] = quickReplies
+        .filter(
+          (s) =>
+            !q ||
+            s.title.toLowerCase().includes(q) ||
+            s.body.toLowerCase().includes(q),
+        )
+        .map((s) => ({
+          id: `qr-${s.id}`,
+          label: s.title,
+          sublabel: s.body,
+          icon: <BookmarkCheck className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />,
+          onSelect: () => {
+            setSlashTrigger(null);
+            setDraft(s.body);
+            window.setTimeout(() => composerRef.current?.focus(), 0);
+          },
+        }));
+      opts.push({
+        id: 'qr-manage',
+        label: 'Manage quick replies…',
+        sublabel: 'Create, edit, or delete saved response templates',
+        icon: <Plus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+        onSelect: () => {
+          setDraft('');
+          setSlashTrigger(null);
+          setShowQuickReplies(true);
+        },
+      });
+      return opts;
     }
 
     return [];
@@ -4749,7 +5122,16 @@ export const DirectMessagesPage: React.FC = () => {
                                       slashTrigger?.mode === 'arg'
                                         ? slashTrigger.commandName === 'dm'
                                           ? 'Switch direct message'
-                                          : 'Switch to service desk or room'
+                                          : slashTrigger.commandName === 'theme'
+                                            ? 'Switch theme'
+                                            : slashTrigger.commandName === 'share-event' ||
+                                                slashTrigger.commandName === 'event'
+                                              ? 'Share upcoming event'
+                                              : slashTrigger.commandName === 'reply' ||
+                                                  slashTrigger.commandName === 'canned' ||
+                                                  slashTrigger.commandName === 'snippet'
+                                                ? 'Insert quick reply'
+                                                : 'Switch to service desk or room'
                                         : 'Slash commands'
                                     }
                                     commands={filteredDmSlashCommands}
@@ -4757,9 +5139,7 @@ export const DirectMessagesPage: React.FC = () => {
                                     highlightIdx={slashHighlightIdx}
                                     emptyLabel={
                                       slashTrigger?.mode === 'arg'
-                                        ? slashTrigger.commandName === 'dm'
-                                          ? 'No matching users or conversations.'
-                                          : 'No matching service desks or rooms.'
+                                        ? 'No matching options.'
                                         : 'No matching command. Try /help.'
                                     }
                                     accentColor="#059669"
@@ -5591,6 +5971,20 @@ export const DirectMessagesPage: React.FC = () => {
         onRunOrFill={(cmd) =>
           handleSelectDmSlashCommand(cmd, cmd.prefersArgFill ? 'fill' : 'run')
         }
+      />
+      <QuickRepliesDialog
+        open={showQuickReplies}
+        onOpenChange={setShowQuickReplies}
+        snippets={quickReplies}
+        onChangeSnippets={(next) => {
+          setQuickReplies(next);
+          saveQuickReplies(user.id, next);
+        }}
+        onInsertSnippet={(snippet) => {
+          setDraft(snippet.body);
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        }}
+        accentColor="#059669"
       />
     </div>
   );
