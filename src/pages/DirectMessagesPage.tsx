@@ -4293,7 +4293,7 @@ export const DirectMessagesPage: React.FC = () => {
                             </button>
                           </div>
                         ) : filteredMessages.length === 0 && activeConversation ? (
-                          <div className="flex flex-1 flex-col justify-end px-4 pb-6 pt-16">
+                          <div className="flex flex-1 flex-col justify-end items-start px-4 pb-6 pt-16">
                             <UserAvatar
                               name={activeConversation.peer.name}
                               color={activeConversation.peer.avatarColor}
