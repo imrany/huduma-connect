@@ -794,7 +794,7 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
           role="alertdialog"
           aria-modal="true"
           aria-label="Incoming voice call"
-          className="fixed bottom-4 right-4 left-4 z-[130] mx-auto max-w-sm rounded-xl border border-emerald-500/40 bg-neutral-950 p-4 text-white shadow-2xl sm:left-auto"
+          className="fixed bottom-4 right-4 left-4 z-[130] mx-auto max-w-sm rounded-xl border border-emerald-500/40 bg-white dark:bg-neutral-950 p-4 text-neutral-900 dark:text-white shadow-2xl sm:left-auto"
         >
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">
@@ -811,7 +811,7 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{incomingCall.startedByName}</div>
-              <div className="text-xs text-emerald-300">
+              <div className="text-xs text-emerald-600 dark:text-emerald-300 font-medium">
                 {incomingCall.scope === 'inquiry'
                   ? `${incomingCall.channelName || 'Department'} voice call`
                   : 'Incoming direct voice call'}
@@ -822,7 +822,7 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
             <button
               type="button"
               onClick={() => declineCall(incomingCall.callId)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-600/20 px-3.5 text-xs font-semibold text-red-200 transition hover:bg-red-600 hover:text-white"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-50 dark:bg-red-600/20 px-3.5 text-xs font-semibold text-red-700 dark:text-red-200 transition hover:bg-red-600 hover:text-white"
             >
               <PhoneOff className="h-3.5 w-3.5" />
               Decline
@@ -843,16 +843,16 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
       {currentCall && (
         <div
           aria-label="Active voice call controls"
-          className="fixed bottom-4 right-4 z-[125] w-[calc(100%-2rem)] max-w-sm rounded-xl border border-neutral-800 bg-neutral-950/95 text-white shadow-2xl backdrop-blur-md"
+          className="fixed bottom-4 right-4 z-[125] w-[calc(100%-2rem)] max-w-sm rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950/95 text-neutral-900 dark:text-white shadow-2xl backdrop-blur-md"
         >
           {isExpanded && (
-            <div className="max-h-60 overflow-y-auto border-b border-white/10 p-3">
-              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+            <div className="max-h-60 overflow-y-auto border-b border-neutral-200 dark:border-white/10 p-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                 <span className="inline-flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5" />
                   Participants ({currentCall.participantCount})
                 </span>
-                <span className="font-mono text-emerald-400">
+                <span className="font-mono text-emerald-600 dark:text-emerald-400">
                   {currentCall.status === 'ringing' ? 'Ringing…' : formatCallDuration(elapsedSeconds)}
                 </span>
               </div>
@@ -866,7 +866,7 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
                         'flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition',
                         p.speaking
                           ? 'border-emerald-500/60 bg-emerald-500/10'
-                          : 'border-white/5 bg-white/5',
+                          : 'border-neutral-200 dark:border-white/5 bg-neutral-50 dark:bg-white/5',
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -883,22 +883,22 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
                           />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1 truncate text-xs font-semibold text-white">
+                          <div className="flex items-center gap-1 truncate text-xs font-semibold text-neutral-900 dark:text-white">
                             <span className="truncate">{p.userId === user?.id ? `${p.name} (You)` : p.name}</span>
-                            {isHost && <Crown className="h-3 w-3 shrink-0 text-amber-400" />}
+                            {isHost && <Crown className="h-3 w-3 shrink-0 text-amber-500 dark:text-amber-400" />}
                           </div>
-                          <div className="text-[10px] capitalize text-neutral-400">
+                          <div className="text-[10px] capitalize text-neutral-500 dark:text-neutral-400">
                             {p.speaking ? 'Speaking' : p.muted ? 'Muted' : p.role}
                           </div>
                         </div>
                       </div>
-                      <div className="shrink-0 text-neutral-300">
+                      <div className="shrink-0 text-neutral-500 dark:text-neutral-300">
                         {p.muted ? (
-                          <MicOff className="h-3.5 w-3.5 text-red-400" />
+                          <MicOff className="h-3.5 w-3.5 text-red-500 dark:text-red-400" />
                         ) : p.speaking ? (
-                          <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                          <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
-                          <Mic className="h-3.5 w-3.5 text-neutral-500" />
+                          <Mic className="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
                         )}
                       </div>
                     </div>
@@ -909,7 +909,7 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
                 <button
                   type="button"
                   onClick={() => endCall(currentCall.callId)}
-                  className="mt-3 w-full rounded-lg border border-red-500/40 bg-red-600/15 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-600 hover:text-white"
+                  className="mt-3 w-full rounded-lg border border-red-500/40 bg-red-50 dark:bg-red-600/15 py-1.5 text-xs font-semibold text-red-700 dark:text-red-200 transition hover:bg-red-600 hover:text-white"
                 >
                   End call for everyone
                 </button>
@@ -924,19 +924,19 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
               className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               aria-label={isExpanded ? 'Collapse call panel' : 'Expand call participants'}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600/20 text-emerald-400">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-600 dark:text-emerald-400">
                 <Radio className={cn('h-4 w-4', currentCall.status === 'active' && 'animate-pulse')} />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold text-white">
+                <div className="truncate text-xs font-semibold text-neutral-900 dark:text-white">
                   {currentCall.scope === 'channel'
                     ? `${currentCall.channelName || 'Room'} Voice`
                     : currentCall.scope === 'inquiry'
                       ? `${currentCall.channelName || 'Inquiry'} Call`
                       : 'Direct Voice Call'}
                 </div>
-                <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
-                  <span className="font-mono text-emerald-400">
+                <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
                     {currentCall.status === 'ringing' ? 'Calling…' : formatCallDuration(elapsedSeconds)}
                   </span>
                   <span>·</span>
@@ -944,9 +944,9 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
                 </div>
               </div>
               {isExpanded ? (
-                <ChevronDown className="h-4 w-4 shrink-0 text-neutral-400" />
+                <ChevronDown className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
               ) : (
-                <ChevronUp className="h-4 w-4 shrink-0 text-neutral-400" />
+                <ChevronUp className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
               )}
             </button>
 
@@ -959,8 +959,8 @@ export const VoiceCallProvider: React.FC<{children: React.ReactNode}> = ({childr
                 className={cn(
                   'inline-flex h-8 w-8 items-center justify-center rounded-lg border transition',
                   isMuted
-                    ? 'border-red-500/50 bg-red-600/25 text-red-200 hover:bg-red-600'
-                    : 'border-white/15 bg-white/10 text-white hover:bg-white/20',
+                    ? 'border-red-500/50 bg-red-50 dark:bg-red-600/25 text-red-700 dark:text-red-200 hover:bg-red-600 hover:text-white'
+                    : 'border-neutral-300 dark:border-white/15 bg-neutral-100 dark:bg-white/10 text-neutral-800 dark:text-white hover:bg-neutral-200 dark:hover:bg-white/20',
                 )}
               >
                 {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
