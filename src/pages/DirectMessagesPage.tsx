@@ -2246,24 +2246,6 @@ export const DirectMessagesPage: React.FC = () => {
                 {vid.size ? ` · ${formatBytes(vid.size)}` : ''}
                 {` · ${videoStreamChunkMb} MB stream`}
               </span>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLightboxVideo({
-                      url: vid.url,
-                      name: vid.name || 'Video clip',
-                      size: vid.size,
-                      streamMb: videoStreamChunkMb,
-                    })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10px] font-semibold text-neutral-700 transition hover:bg-neutral-200 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
-                  title="Open video in fullscreen landscape mode"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>Full</span>
-                </button>
-              </div>
             </div>
           </div>
         ))}
