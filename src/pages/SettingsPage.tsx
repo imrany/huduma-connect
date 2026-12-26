@@ -60,7 +60,6 @@ import {FormField as Field} from '../components/ui/form-field.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {PasswordInput} from '../components/ui/password-input.tsx';
 import {Switch} from '../components/ui/switch.tsx';
-import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
 import {
   type DoodleBackdropScope,
   useHuduma,
@@ -1950,7 +1949,7 @@ export const SettingsPage: React.FC = () => {
                     {doodleBackdropScope === 'off'
                       ? 'Off. Clean solid canvas across chatrooms and all pages.'
                       : doodleBackdropScope === 'chat'
-                        ? 'Chat only. Faint Kenyan heritage doodles appear behind chatrooms and direct messages.'
+                        ? 'Chat only. Faint doodles appear behind chatrooms and direct messages.'
                         : 'Entire app. Faint doodles appear across chatrooms and all app pages.'}
                   </p>
                 </div>
@@ -1986,33 +1985,6 @@ export const SettingsPage: React.FC = () => {
                     </button>
                   );
                 })}
-              </div>
-
-              <div className="relative overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
-                {doodleBackdropScope !== 'off' && (
-                  <ChatDoodleBackdrop
-                    variant={doodleBackdropScope === 'all' ? 'app' : 'chat'}
-                  />
-                )}
-                <div className="relative z-10 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
-                      {doodleBackdropScope === 'off'
-                        ? 'Preview · Solid canvas'
-                        : doodleBackdropScope === 'chat'
-                          ? 'Preview · Chatrooms & DMs'
-                          : 'Preview · All pages'}
-                    </p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                      {doodleBackdropScope === 'off'
-                        ? 'No background illustration strokes shown behind messages.'
-                        : 'Tinted automatically to match your active surface theme.'}
-                    </p>
-                  </div>
-                  <span className="self-start shrink-0 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 sm:self-auto">
-                    Jambo! Queue is moving fast
-                  </span>
-                </div>
               </div>
             </div>
 
