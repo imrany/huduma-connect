@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  type ErrorComponentProps,
   Navigate,
   Outlet,
   redirect,
@@ -14,6 +15,7 @@ import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
 import {AdminShell} from './components/AdminLayout.tsx';
+import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
 import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
@@ -80,6 +82,7 @@ import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
+import {CustomErrorPage} from './pages/ErrorPage.tsx';
 import {CustomNotFoundPage} from './pages/NotFoundPage.tsx';
 
 const queryClient = new QueryClient({
@@ -201,8 +204,22 @@ function AnimatedRootShell() {
   );
 }
 
+function RouterErrorPage({error, reset, info}: ErrorComponentProps) {
+  return (
+    <CustomErrorPage
+      error={error}
+      info={info}
+      reset={() => {
+        reset();
+        void router.invalidate();
+      }}
+    />
+  );
+}
+
 const rootRoute = createRootRoute({
   component: AnimatedRootShell,
+  errorComponent: RouterErrorPage,
 });
 
 const indexRoute = createRoute({
@@ -799,6 +816,7 @@ const routeTree = rootRoute.addChildren([
 const router = createRouter({
   routeTree,
   defaultNotFoundComponent: CustomNotFoundPage,
+  defaultErrorComponent: RouterErrorPage,
 });
 
 declare module '@tanstack/react-router' {
@@ -821,19 +839,21 @@ export default function App() {
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion="user">
-        <ToastProvider>
-          <HudumaProvider>
-            <VoiceCallProvider>
-              <RouterProvider router={router} />
-              <FaceCaptureModal />
-              <OfflineNoticeDialog />
-              <Toaster />
-            </VoiceCallProvider>
-          </HudumaProvider>
-        </ToastProvider>
-      </MotionConfig>
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <MotionConfig reducedMotion="user">
+          <ToastProvider>
+            <HudumaProvider>
+              <VoiceCallProvider>
+                <RouterProvider router={router} />
+                <FaceCaptureModal />
+                <OfflineNoticeDialog />
+                <Toaster />
+              </VoiceCallProvider>
+            </HudumaProvider>
+          </ToastProvider>
+        </MotionConfig>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   );
 }
