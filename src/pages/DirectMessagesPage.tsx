@@ -3345,13 +3345,8 @@ export const DirectMessagesPage: React.FC = () => {
                           Blocked
                         </span>
                       ) : generalChannel.isPublic === false ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          <span>Private</span>
-                        </span>
-                      ) : generalChannel.messageCount > 0 ? (
-                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                          {generalChannel.messageCount}
+                        <span title="Private" className="inline-flex items-center text-neutral-400 dark:text-neutral-500">
+                          <Lock className="h-3 w-3" aria-label="Private" />
                         </span>
                       ) : null,
                     )}
@@ -3368,13 +3363,8 @@ export const DirectMessagesPage: React.FC = () => {
                           Blocked
                         </span>
                       ) : ch.isPublic === false ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-neutral-500 tabular-nums dark:text-neutral-400">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          {typeof ch.memberCount === 'number' ? ch.memberCount : ''}
-                        </span>
-                      ) : ch.messageCount > 0 ? (
-                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                          {ch.messageCount}
+                        <span title="Private" className="inline-flex items-center text-neutral-400 dark:text-neutral-500">
+                          <Lock className="h-3 w-3" aria-label="Private" />
                         </span>
                       ) : null,
                     ),

@@ -168,18 +168,8 @@ export function renderDirectChatRowTrailing(conv: DirectConversation): React.Rea
   const showPin = Boolean(conv.isPinned);
   const showMute = Boolean(conv.isMuted);
   const hasUnread = conv.unreadCount > 0;
-  const roleLabel =
-    !showPin && !showMute && !hasUnread
-      ? conv.peer.departmentShortCode
-        ? conv.peer.departmentShortCode
-        : conv.peer.role === 'admin'
-          ? 'Admin'
-          : conv.peer.role === 'manager'
-            ? 'Manager'
-            : null
-      : null;
 
-  if (!showPin && !showMute && !hasUnread && !roleLabel) return null;
+  if (!showPin && !showMute && !hasUnread) return null;
 
   return (
     <span className="flex shrink-0 items-center gap-1">
@@ -195,7 +185,7 @@ export function renderDirectChatRowTrailing(conv: DirectConversation): React.Rea
           aria-label="Muted chat"
         />
       )}
-      {hasUnread ? (
+      {hasUnread && (
         <span
           className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold text-white tabular-nums ${
             showMute ? 'bg-neutral-400 dark:bg-neutral-600' : 'bg-emerald-600'
@@ -203,17 +193,7 @@ export function renderDirectChatRowTrailing(conv: DirectConversation): React.Rea
         >
           {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
         </span>
-      ) : roleLabel ? (
-        <span
-          className={
-            conv.peer.departmentShortCode
-              ? 'font-mono text-[10px] font-semibold text-neutral-400 dark:text-neutral-500'
-              : 'text-[10px] font-medium text-neutral-400 dark:text-neutral-500'
-          }
-        >
-          {roleLabel}
-        </span>
-      ) : null}
+      )}
     </span>
   );
 }

@@ -2752,7 +2752,7 @@ export const ChatWorkspacePage: React.FC = () => {
         : 'Chatroom';
       const roomSlug = activeChannel?.slug || msg.channelSlug || 'general';
       const senderDept = msg.sendAsDepartment && msg.senderDepartmentName
-        ? `${msg.senderDepartmentName}${msg.senderDepartmentShortCode ? ` (${msg.senderDepartmentShortCode})` : ''}`
+        ? msg.senderDepartmentName
         : msg.senderName;
       const previewContent =
         msg.content?.trim() ||
@@ -6300,13 +6300,8 @@ export const ChatWorkspacePage: React.FC = () => {
                               Blocked
                             </span>
                           ) : generalChannel.isPublic === false ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                              <Lock className="h-3 w-3" aria-hidden />
-                              <span>Private</span>
-                            </span>
-                          ) : generalChannel.messageCount > 0 ? (
-                            <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                              {generalChannel.messageCount}
+                            <span title="Private" className="inline-flex items-center text-neutral-400 dark:text-neutral-500">
+                              <Lock className="h-3 w-3" aria-label="Private" />
                             </span>
                           ) : null,
                           (e) => openRoomMenu(e, generalChannel),
@@ -6328,13 +6323,8 @@ export const ChatWorkspacePage: React.FC = () => {
                               Blocked
                             </span>
                           ) : ch.isPublic === false ? (
-                            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-neutral-500 tabular-nums dark:text-neutral-400">
-                              <Lock className="h-3 w-3" aria-hidden />
-                              {typeof ch.memberCount === 'number' ? ch.memberCount : ''}
-                            </span>
-                          ) : ch.messageCount > 0 ? (
-                            <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                              {ch.messageCount}
+                            <span title="Private" className="inline-flex items-center text-neutral-400 dark:text-neutral-500">
+                              <Lock className="h-3 w-3" aria-label="Private" />
                             </span>
                           ) : null,
                           (e) => openRoomMenu(e, ch),
@@ -8281,9 +8271,11 @@ export const ChatWorkspacePage: React.FC = () => {
 
                     {(activeChannel.isGeneral || isCustomRoom) &&
                       activeChannel.isPublic === false && (
-                        <span className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-neutral-500 sm:inline-flex dark:text-neutral-400">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          <span>Private</span>
+                        <span
+                          title="Private"
+                          className="hidden shrink-0 items-center text-neutral-400 sm:inline-flex dark:text-neutral-500"
+                        >
+                          <Lock className="h-3.5 w-3.5" aria-label="Private" />
                         </span>
                       )}
                     {activeChannel.isBlocked && (
@@ -8291,23 +8283,6 @@ export const ChatWorkspacePage: React.FC = () => {
                         Blocked
                       </span>
                     )}
-                    <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
-                    <button
-                      type="button"
-                      onClick={() => setRulesDrawerChannel(activeChannel)}
-                      title={activeChannel.description || 'View rules & description'}
-                      className={`hidden min-w-0 truncate rounded px-1 py-0.5 text-left text-xs text-neutral-500 transition hover:text-black md:block dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
-                    >
-                      {canManageInquiries
-                        ? `Desk overview · ${openInquiriesCount} open · ${inquiries.length} total`
-                        : isCustomRoom
-                          ? `${activeChannel.isPublic !== false ? 'Public chatroom' : `${activeChannel.memberCount ?? channelParticipants.length} members`}${activeChannel.description ? ` · ${activeChannel.description}` : ''}`
-                          : user.role === 'citizen' && isDepartmentRoom
-                            ? `Private chat with ${activeChannel.name} officers`
-                            : activeChannel.isGeneral && activeChannel.isPublic === false
-                              ? `Private reception · ${activeChannel.memberCount ?? channelParticipants.length} members`
-                              : activeChannel.description || 'View rules & description'}
-                    </button>
                   </div>
                 )
               ) : (
@@ -9489,7 +9464,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 <CornerUpLeft className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
                                 <span className="shrink-0 font-semibold text-neutral-700 dark:text-neutral-300">
                                   {msg.replyTo.sendAsDepartment && msg.replyTo.senderDepartmentName
-                                    ? `${msg.replyTo.senderDepartmentName}${msg.replyTo.senderDepartmentShortCode ? ` (${msg.replyTo.senderDepartmentShortCode})` : ''}`
+                                    ? msg.replyTo.senderDepartmentName
                                     : msg.replyTo.senderName}
                                 </span>
                                 <span className="truncate">
@@ -10472,7 +10447,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 Replying to{' '}
                                 <span className="font-semibold text-black dark:text-white">
                                   {replyToMessage.sendAsDepartment && replyToMessage.senderDepartmentName
-                                    ? `${replyToMessage.senderDepartmentName}${replyToMessage.senderDepartmentShortCode ? ` (${replyToMessage.senderDepartmentShortCode})` : ''}`
+                                    ? replyToMessage.senderDepartmentName
                                     : replyToMessage.senderName}
                                 </span>
                                 <span className="ml-2 text-neutral-500 dark:text-neutral-400">
