@@ -65,14 +65,6 @@ export const TermsPage: React.FC = () => {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
               <span>{backNav.label}</span>
             </button>
-            {!isFirstRunSetup && bootstrap?.hasAdmin && (
-              <Link
-                to="/centre"
-                className="text-xs font-semibold text-red-600 transition hover:underline dark:text-red-400"
-              >
-                {centreName} Directory &rarr;
-              </Link>
-            )}
           </div>
           <h1
             className="mt-4 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-4xl"
