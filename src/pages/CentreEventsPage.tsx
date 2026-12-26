@@ -54,7 +54,12 @@ export const CentreEventsPage: React.FC = () => {
     }
   }, [isAuthLoading, user, navigate]);
 
-  const {data: eventsData, isLoading: loadingEvents} = useQuery({
+  const {
+    data: eventsData,
+    isLoading: loadingEvents,
+    isError: eventsError,
+    refetch: refetchEvents,
+  } = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
     enabled: Boolean(user && isOnline && !initialEventId),
     queryFn: () => api.getEvents(),
@@ -308,6 +313,19 @@ export const CentreEventsPage: React.FC = () => {
                 className="h-24 animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60"
               />
             ))}
+          </div>
+        ) : eventsError ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+            <CalendarDays className="h-10 w-10 text-neutral-300 dark:text-neutral-700" aria-hidden />
+            <h2 className="mt-3 font-display text-base font-bold text-black dark:text-white">
+              Unable to load centre events
+            </h2>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Please check your connection and try again.
+            </p>
+            <Button size="sm" variant="outline" className="mt-4" onClick={() => void refetchEvents()}>
+              Try again
+            </Button>
           </div>
         ) : filteredEvents.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">

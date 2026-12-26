@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Link, useNavigate, useParams} from '@tanstack/react-router';
+import {Link, useParams} from '@tanstack/react-router';
 import {
   ArrowUpRight,
   Check,
@@ -16,7 +16,9 @@ import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type SponsorTier} from '../lib/api.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {useDocumentSeo} from '../lib/seo.ts';
 
 function safeExternalUrl(raw?: string | null): string | null {
@@ -48,7 +50,6 @@ function formatHost(url: string): string {
 
 export const PartnerPublicPage: React.FC = () => {
   const {slug} = useParams({from: '/partners/$slug'});
-  const navigate = useNavigate();
   const [logoFailed, setLogoFailed] = useState(false);
   const [failedPartnerLogos, setFailedPartnerLogos] = useState<Record<number, boolean>>({});
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
@@ -70,6 +71,16 @@ export const PartnerPublicPage: React.FC = () => {
     retry: 1,
   });
 
+  const {user} = useHuduma();
+
+  const {data: partnerAccess} = useQuery({
+    queryKey: ['partner-portal-me', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyPartnerOverview(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const branding = bootstrap?.branding;
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const partner = data?.partner;
@@ -77,6 +88,12 @@ export const PartnerPublicPage: React.FC = () => {
   const otherPartners = data?.otherPartners || [];
   const accent = partner?.accentColor || '#059669';
   const websiteHref = safeExternalUrl(partner?.websiteUrl);
+  const isAssignedToThisPartner = Boolean(
+    partner && partnerAccess?.sponsors.some((s) => s.id === partner.id),
+  );
+  const canEditInAdmin = Boolean(
+    user && (user.role === 'admin' || (user.role === 'manager' && hasAdminRight(user, 'canManageSettings'))),
+  );
   const centerName = branding?.centerName || 'Huduma Centre';
 
   useDocumentSeo(
@@ -91,22 +108,6 @@ export const PartnerPublicPage: React.FC = () => {
     },
     `/partners/${slug}`,
   );
-
-  const handlePromoClick = async (campaignId: number, fallbackUrl: string | null) => {
-    let nextUrl = fallbackUrl;
-    try {
-      const res = await api.recordAdClick(campaignId);
-      nextUrl = safeExternalUrl(res.targetUrl) || fallbackUrl;
-    } catch {
-      // Fall back to pre-resolved offer URL if analytics logging fails
-    }
-    if (!nextUrl) return;
-    if (nextUrl.startsWith('/')) {
-      void navigate({to: nextUrl});
-      return;
-    }
-    window.open(nextUrl, '_blank', 'noopener,noreferrer');
-  };
 
   const handleCopy = async (field: 'phone' | 'email', value: string) => {
     try {
@@ -268,7 +269,26 @@ export const PartnerPublicPage: React.FC = () => {
               </div>
             </div>
 
-            {websiteHref ? (
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
+              {isAssignedToThisPartner && (
+                <Link
+                  to="/partner"
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/35 bg-black/55 px-3.5 text-xs font-semibold whitespace-nowrap text-white backdrop-blur transition hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(pointer:coarse)]:min-h-[40px]"
+                >
+                  <Handshake className="h-3.5 w-3.5" aria-hidden />
+                  <span>Manage partnership</span>
+                </Link>
+              )}
+              {!isAssignedToThisPartner && canEditInAdmin && (
+                <Link
+                  to="/admin/sponsors/$sponsorId/edit"
+                  params={{sponsorId: String(partner.id)}}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/35 bg-black/55 px-3.5 text-xs font-semibold whitespace-nowrap text-white backdrop-blur transition hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(pointer:coarse)]:min-h-[40px]"
+                >
+                  <span>Edit partner</span>
+                </Link>
+              )}
+              {websiteHref ? (
               <a
                 href={websiteHref}
                 target="_blank"
@@ -296,6 +316,7 @@ export const PartnerPublicPage: React.FC = () => {
                 <span>Email partner</span>
               </a>
             ) : null}
+            </div>
           </div>
         </section>
 
@@ -401,14 +422,27 @@ export const PartnerPublicPage: React.FC = () => {
 
                           {promoUrl && (
                             <div className="mt-auto pt-4">
-                              <button
-                                type="button"
-                                onClick={() => void handlePromoClick(promo.id, promoUrl)}
-                                className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
-                              >
-                                <span>{promo.ctaLabel || 'Learn more'}</span>
-                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-                              </button>
+                              {promoUrl.startsWith('/') ? (
+                                <Link
+                                  to={promoUrl}
+                                  onClick={() => api.recordAdClickBeacon(promo.id)}
+                                  className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
+                                >
+                                  <span>{promo.ctaLabel || 'Learn more'}</span>
+                                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                                </Link>
+                              ) : (
+                                <a
+                                  href={promoUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => api.recordAdClickBeacon(promo.id)}
+                                  className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black"
+                                >
+                                  <span>{promo.ctaLabel || 'Learn more'}</span>
+                                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                                </a>
+                              )}
                             </div>
                           )}
                         </div>

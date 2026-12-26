@@ -946,3 +946,23 @@ export const inquiryFeedback = pgTable(
   ],
 );
 
+export const sponsorManagers = pgTable(
+  'sponsor_managers',
+  {
+    id: serial('id').primaryKey(),
+    sponsorId: integer('sponsor_id')
+      .notNull()
+      .references(() => sponsors.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    assignedById: integer('assigned_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('sponsor_managers_unique_idx').on(table.sponsorId, table.userId),
+    index('sponsor_managers_user_idx').on(table.userId),
+  ],
+);

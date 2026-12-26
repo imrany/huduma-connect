@@ -3,6 +3,7 @@ import {Link, useNavigate, useParams} from '@tanstack/react-router';
 import {Globe, Handshake, Mail, MapPin, Phone, Save} from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
+import {AdminPartnerManagersCard} from '../components/AdminPartnerManagersCard.tsx';
 import {
   ADMIN_ACCENT_SWATCHES,
   ADMIN_FIELD,
@@ -638,6 +639,11 @@ export const AdminSponsorEditPage: React.FC = () => {
           </div>
         </div>
       </form>
+      <AdminPartnerManagersCard
+        sponsorId={sponsor.id}
+        sponsorName={sponsor.name}
+        isOnline={isOnline}
+      />
     </AdminLayout>
   );
 };

@@ -4,6 +4,7 @@ import {ArrowLeft} from 'lucide-react';
 import React from 'react';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
+import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -60,16 +61,17 @@ export const PrivacyPolicyPage: React.FC = () => {
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-12 lg:pt-24">
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-4">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={backNav.goBack}
               aria-label={backNav.label}
               title={backNav.label}
-              className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:text-neutral-400 dark:hover:text-white"
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+              <ArrowLeft className="h-4 w-4" aria-hidden />
               <span>{backNav.label}</span>
-            </button>
+            </Button>
           </div>
           <h1
             className="mt-4 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-4xl"
@@ -89,7 +91,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             .
           </p>
           <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Last updated: December 5, 2026 · Policy version: 2026-12-05 ·{' '}
+            Last updated: December 26, 2026 · Policy version: 2026-12-26 ·{' '}
             <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
               Read Terms &amp; Conditions &rarr;
             </Link>
@@ -134,10 +136,28 @@ export const PrivacyPolicyPage: React.FC = () => {
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">
-                  Messages, Files &amp; Activity:
+                  Messages, Files, Feedback &amp; Activity:
                 </span>{' '}
                 Room messages, private 1-to-1 desk chats, uploaded documents, voice notes, event
-                bookings, notification preferences, and security activity logs.
+                bookings, optional satisfaction feedback after resolved inquiries (shown to
+                administrators in aggregate without personal identifiers), notification preferences,
+                and security activity logs.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  On-Device Checklists &amp; Bookmarks:
+                </span>{' '}
+                Document readiness checklists and saved service desks or events stay stored only in
+                your browser&apos;s local storage and are not uploaded to our servers or shared with
+                third parties.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Partner Messages:
+                </span>{' '}
+                Context-aware sponsor banners and cards are matched by room topic, time of day, and
+                general device type. We count only aggregate views and clicks per campaign—never
+                personal ad profiles or cross-site tracking.
               </li>
             </ul>
           </section>

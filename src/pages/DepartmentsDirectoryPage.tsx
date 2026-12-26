@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {SavedItemsStrip} from '../components/SavedItemsStrip.tsx';
+import {SaveItemButton, SavedItemsStrip} from '../components/SavedItemsStrip.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
@@ -73,7 +73,12 @@ export const DepartmentsDirectoryPage: React.FC = () => {
     }
   }, [isAuthLoading, user, navigate]);
 
-  const {data: channelsData, isLoading} = useQuery({
+  const {
+    data: channelsData,
+    isLoading,
+    isError: channelsError,
+    refetch: refetchChannels,
+  } = useQuery({
     queryKey: ['channels', user?.id],
     enabled: Boolean(user),
     queryFn: () => api.getChannels(),
@@ -229,6 +234,24 @@ export const DepartmentsDirectoryPage: React.FC = () => {
               <div key={i} className="h-24 animate-pulse bg-neutral-50/70 dark:bg-neutral-900/40" />
             ))}
           </div>
+        ) : channelsError ? (
+          <div className="rounded-xl border border-neutral-200 p-10 text-center dark:border-neutral-800">
+            <Building2 className="mx-auto h-8 w-8 text-neutral-300 dark:text-neutral-700" aria-hidden />
+            <p className="mt-2 text-sm font-semibold text-black dark:text-white">
+              Unable to load service desks
+            </p>
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+              Please check your connection and try again.
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-4"
+              onClick={() => void refetchChannels()}
+            >
+              Try again
+            </Button>
+          </div>
         ) : availableDepartments.length === 0 ? (
           <div className="rounded-xl border border-neutral-200 p-10 text-center text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
             No department desks have been registered at {centreName} yet.
@@ -316,6 +339,18 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <SaveItemButton
+                    kind="department"
+                    id={dept.slug}
+                    title={dept.name}
+                    subtitle={
+                      dept.counterNumber
+                        ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                        : dept.shortCode || 'Service desk'
+                    }
+                    href={`/departments/${dept.slug}`}
+                    accentColor={dept.accentColor || undefined}
+                  />
                   {dept.isJoined ? (
                     <>
                       <Button

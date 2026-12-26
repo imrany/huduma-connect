@@ -278,14 +278,17 @@ export const DepartmentPublicPage: React.FC = () => {
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-20 pb-10 lg:pt-24 lg:pb-14">
         <div className="mb-6">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={backNav.goBack}
-            className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:text-neutral-400 dark:hover:text-white"
+            aria-label={backNav.label}
+            title={backNav.label}
           >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+            <ArrowLeft className="h-4 w-4" aria-hidden />
             <span>{backNav.label}</span>
-          </button>
+          </Button>
         </div>
 
         {isLoading ? (

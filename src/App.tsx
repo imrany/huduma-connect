@@ -73,6 +73,7 @@ import {DirectMessagesPage} from './pages/DirectMessagesPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
+import {PartnerPortalPage} from './pages/PartnerPortalPage.tsx';
 import {PartnerPublicPage} from './pages/PartnerPublicPage.tsx';
 import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
@@ -314,6 +315,12 @@ const partnerPublicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/partners/$slug',
   component: PartnerPublicPage,
+});
+
+const partnerPortalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/partner',
+  component: PartnerPortalPage,
 });
 
 const channelRoute = createRoute({
@@ -765,6 +772,7 @@ const routeTree = rootRoute.addChildren([
   termsRoute,
   departmentPublicRoute,
   partnerPublicRoute,
+  partnerPortalRoute,
   departmentsDirectoryRoute,
   eventsRoute,
   eventDetailRoute,

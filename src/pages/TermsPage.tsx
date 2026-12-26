@@ -4,6 +4,7 @@ import {ArrowLeft} from 'lucide-react';
 import React from 'react';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
+import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -55,16 +56,17 @@ export const TermsPage: React.FC = () => {
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-12 lg:pt-24">
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-4">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={backNav.goBack}
               aria-label={backNav.label}
               title={backNav.label}
-              className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:text-neutral-400 dark:hover:text-white"
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+              <ArrowLeft className="h-4 w-4" aria-hidden />
               <span>{backNav.label}</span>
-            </button>
+            </Button>
           </div>
           <h1
             className="mt-4 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-4xl"
@@ -76,7 +78,7 @@ export const TermsPage: React.FC = () => {
             Clear rules for everyone using {appTitle} under the Laws of the Republic of Kenya.
           </p>
           <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Last updated: December 5, 2026 · Policy version: 2026-12-05 ·{' '}
+            Last updated: December 26, 2026 · Policy version: 2026-12-26 ·{' '}
             <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
               Read Privacy Policy &rarr;
             </Link>
@@ -163,9 +165,12 @@ export const TermsPage: React.FC = () => {
             </h2>
             <p className="mt-2">
               Messages written without internet are held on your device and reach the desk only once
-              you are back online. You can request a copy of your data (available for a one-time
-              download once approved by an administrator or centre manager) or permanently delete
-              your account anytime in{' '}
+              you are back online. Saved document checklists and bookmarked desks or events are
+              stored locally in your browser. Optional post-resolution feedback should be accurate
+              and respectful, and any clearly labeled partner messages are provided by independent
+              sponsors supporting {centreName}&apos;s free citizen services. You can request a copy
+              of your data (available for a one-time download once approved by an administrator or
+              centre manager) or permanently delete your account anytime in{' '}
               <Link
                 to="/settings"
                 className="font-semibold text-red-600 hover:underline dark:text-red-400"

@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ChevronDown,
   Compass,
+  Handshake,
   Info,
   LogOut,
   MessageSquare,
@@ -80,6 +81,16 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
+
+  const {data: partnerOverview} = useQuery({
+    queryKey: ['partner-portal-me', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyPartnerOverview(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const isPartnerManager = Boolean(partnerOverview?.isPartnerManager);
 
   const centreIsConfigured = Boolean(bootstrap?.hasAdmin);
   const effectiveFirstRunSetup = isFirstRunSetup || Boolean(bootstrap && !bootstrap.hasAdmin);
@@ -228,6 +239,18 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   }}
                 >
                   Desk settings
+                </DropdownMenuItem>
+              )}
+
+              {isPartnerManager && (
+                <DropdownMenuItem
+                  icon={<Handshake className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/partner'});
+                  }}
+                >
+                  Partner portal
                 </DropdownMenuItem>
               )}
 

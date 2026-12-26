@@ -105,3 +105,5 @@ export const sponsorAdCampaigns = createDialectProxyTable('sponsorAdCampaigns');
 export const adDailyStats = createDialectProxyTable('adDailyStats');
 export const eventSponsors = createDialectProxyTable('eventSponsors');
 export const inquiryFeedback = createDialectProxyTable('inquiryFeedback');
+export const sponsorManagers = createDialectProxyTable('sponsorManagers');
+

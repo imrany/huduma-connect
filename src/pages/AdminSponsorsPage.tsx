@@ -520,6 +520,11 @@ export const AdminSponsorsPage: React.FC = () => {
                           <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                             {s.showOnCentrePage ? 'Shown in carousel' : 'Direct link only'}
                           </div>
+                          {(s.managerCount ?? 0) > 0 && (
+                            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              {s.managerCount} manager{s.managerCount === 1 ? '' : 's'}
+                            </div>
+                          )}
                         </td>
 
                         <td className="px-4 py-3 align-middle text-right font-mono text-xs tabular-nums text-neutral-700 dark:text-neutral-300">

@@ -3511,6 +3511,27 @@ export const api = {
       body: JSON.stringify({}),
     }),
 
+  recordAdClickBeacon: (campaignId: number) => {
+    const url = resolveApiUrl(`/api/ads/${campaignId}/click`);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob(['{}'], {type: 'application/json'});
+        if (navigator.sendBeacon(url, blob)) return;
+      }
+    } catch {
+      // Fall back to keepalive fetch
+    }
+    void fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    }).catch(() => {
+      // Ignore non-critical analytics failures
+    });
+  },
+
   getInquiryFeedback: (channelSlug: string) =>
     apiFetch<{feedback: InquiryFeedbackRecord | null}>(
       `/api/channels/${encodeURIComponent(channelSlug)}/inquiry-feedback`,
@@ -3594,6 +3615,72 @@ export const api = {
     }
     return apiFetch<AdminAdPreviewResponse>(`/api/admin/ads/preview?${params.toString()}`);
   },
+
+  getSponsorManagerCandidates: (query?: string) => {
+    const params = new URLSearchParams();
+    if (query?.trim()) params.set('q', query.trim());
+    const qs = params.toString();
+    return apiFetch<{users: SponsorManagerCandidate[]}>(
+      `/api/admin/sponsor-manager-candidates${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getSponsorManagers: (sponsorId: number) =>
+    apiFetch<{managers: SponsorManagerRecord[]}>(`/api/admin/sponsors/${sponsorId}/managers`),
+
+  assignSponsorManager: (sponsorId: number, userId: number) =>
+    apiFetch<{manager: SponsorManagerRecord; alreadyAssigned?: boolean}>(
+      `/api/admin/sponsors/${sponsorId}/managers`,
+      {
+        method: 'POST',
+        body: JSON.stringify({userId}),
+      },
+    ),
+
+  removeSponsorManager: (sponsorId: number, userId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/sponsors/${sponsorId}/managers/${userId}`, {
+      method: 'DELETE',
+    }),
+
+  getUserManagedSponsors: (userId: number) =>
+    apiFetch<{
+      assignedSponsors: UserAssignedSponsorItem[];
+      allSponsors: Array<{
+        id: number;
+        name: string;
+        slug: string;
+        category: SponsorCategory;
+        tier: SponsorTier;
+        logoUrl: string | null;
+        isActive: boolean;
+      }>;
+    }>(`/api/admin/users/${userId}/sponsors`),
+
+  getMyPartnerOverview: () =>
+    apiFetch<PartnerPortalResponse>('/api/partner/me'),
+
+  updatePartnerSponsor: (sponsorId: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{sponsor: SponsorRecord}>(`/api/partner/sponsors/${sponsorId}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  createPartnerCampaign: (sponsorId: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{campaign: SponsorAdCampaignRecord}>(`/api/partner/sponsors/${sponsorId}/campaigns`, {
+      method: 'POST',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  updatePartnerCampaign: (campaignId: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{campaign: SponsorAdCampaignRecord}>(`/api/partner/campaigns/${campaignId}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  deletePartnerCampaign: (campaignId: number) =>
+    apiFetch<{ok: boolean}>(`/api/partner/campaigns/${campaignId}`, {
+      method: 'DELETE',
+    }),
 };
 
 export type SponsorCategory =
@@ -3723,6 +3810,7 @@ export interface SponsorRecord {
   activeCampaignCount?: number;
   impressions?: number;
   clicks?: number;
+  managerCount?: number;
 }
 
 export interface PartnerPromotionItem {
@@ -3943,3 +4031,64 @@ export interface AdminInquiryFeedbackSummary {
   }>;
 }
 
+export interface SponsorManagerCandidate {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  avatarColor: string;
+  avatarUrl: string | null;
+}
+
+export interface SponsorManagerRecord extends SponsorManagerCandidate {
+  sponsorId: number;
+  userId: number;
+  createdAt: string;
+  isBlocked: boolean;
+}
+
+export interface UserAssignedSponsorItem {
+  id: number;
+  sponsorId: number;
+  createdAt: string;
+  name: string;
+  slug: string;
+  category: SponsorCategory;
+  tier: SponsorTier;
+  logoUrl: string | null;
+  isActive: boolean;
+}
+
+export interface PartnerPortalSponsor extends SponsorRecord {
+  campaignCount: number;
+  activeCampaignCount: number;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+  campaigns: SponsorAdCampaignRecord[];
+}
+
+export interface PartnerPortalResponse {
+  isPartnerManager: boolean;
+  canManageAllSponsors: boolean;
+  sponsors: PartnerPortalSponsor[];
+  rooms: Array<{
+    id: number;
+    slug: string;
+    name: string;
+    isGeneral: boolean;
+    roomType: string;
+  }>;
+  events: Array<{
+    id: number;
+    title: string;
+    category: string;
+    eventDate: string;
+    isPublished: boolean;
+  }>;
+  clock: EatClockInfo;
+  daypartPresets: Record<
+    Exclude<AdDaypart, 'custom'>,
+    {label: string; shortLabel: string; startMinute: number; endMinute: number}
+  >;
+}

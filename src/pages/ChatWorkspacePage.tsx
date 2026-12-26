@@ -121,7 +121,6 @@ import {
 import {
   DropdownMenu,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '../components/ui/dropdown-menu.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
@@ -6939,64 +6938,58 @@ export const ChatWorkspacePage: React.FC = () => {
                 </div>
               )}
 
-              {activeChannel && (() => {
-                const isGroupCallRoom = Boolean(activeChannel.isGeneral || isCustomRoom);
-                if (isGroupCallRoom) {
-                  const roomCall = voiceCall.getCallForChannel(activeChannel.id);
-                  const isInRoomCall = Boolean(roomCall && voiceCall.currentCall?.callId === roomCall.callId);
-                  const canStartRoomCall = onlineUserIds.length > 1 && isOnline && wsConnected;
-                  const roomCallDisabled =
-                    !roomCall && (!canStartRoomCall || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
-                  if (roomCallDisabled) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
+              {(() => {
+                // Resolve voice call action once so desktop navbar button and mobile dropdown item share exact state.
+                const mobileCallAction: {
+                  label: string;
+                  isActive: boolean;
+                  onClick: () => void;
+                } | null = (() => {
+                  if (!activeChannel) return null;
+                  const isGroupCallRoom = Boolean(activeChannel.isGeneral || isCustomRoom);
+                  if (isGroupCallRoom) {
+                    const roomCall = voiceCall.getCallForChannel(activeChannel.id);
+                    const isInRoomCall = Boolean(
+                      roomCall && voiceCall.currentCall?.callId === roomCall.callId,
+                    );
+                    const canStartRoomCall = onlineUserIds.length > 1 && isOnline && wsConnected;
+                    const disabled =
+                      !roomCall &&
+                      (!canStartRoomCall ||
+                        voiceCall.isConnecting ||
+                        Boolean(voiceCall.currentCall));
+                    if (disabled) return null;
+                    return {
+                      label: roomCall
+                        ? isInRoomCall
+                          ? 'In voice call'
+                          : `Join voice call (${roomCall.participantCount})`
+                        : 'Start voice call',
+                      isActive: Boolean(roomCall),
+                      onClick: () => {
                         if (roomCall) {
                           if (!isInRoomCall) void voiceCall.joinCall(roomCall.callId);
                         } else {
                           void voiceCall.startChannelCall(activeChannel.id);
                         }
-                      }}
-                      aria-label={
-                        roomCall
-                          ? isInRoomCall
-                            ? 'Voice call active'
-                            : 'Join room voice call'
-                          : 'Start room voice call'
-                      }
-                      title={
-                        roomCall
-                          ? isInRoomCall
-                            ? 'You are in this voice call'
-                            : `${roomCall.participantCount} in voice call — click to join`
-                          : 'Start a full-duplex voice call in this room'
-                      }
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                        roomCall
-                          ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
-                      }`}
-                    >
-                      <Phone className={`h-3.5 w-3.5 ${roomCall ? 'animate-pulse text-emerald-600 dark:text-emerald-400' : ''}`} />
-                      <span className="hidden sm:inline">
-                        {roomCall ? (isInRoomCall ? 'In call' : `Join (${roomCall.participantCount})`) : 'Call'}
-                      </span>
-                    </button>
-                  );
-                }
-
-                // Private 1:1 department inquiry call
-                if (user.role === 'citizen') {
-                  const inqCall = voiceCall.getCallForInquiry(activeChannel.id, user.id);
-                  const canCallInquiry = Boolean(isOnline && wsConnected && onlineUserIds.length > 1);
-                  const citizenCallDisabled =
-                    !inqCall && (!canCallInquiry || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
-                  if (citizenCallDisabled) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
+                      },
+                    };
+                  }
+                  if (user.role === 'citizen') {
+                    const inqCall = voiceCall.getCallForInquiry(activeChannel.id, user.id);
+                    const canCallInquiry = Boolean(
+                      isOnline && wsConnected && onlineUserIds.length > 1,
+                    );
+                    const disabled =
+                      !inqCall &&
+                      (!canCallInquiry ||
+                        voiceCall.isConnecting ||
+                        Boolean(voiceCall.currentCall));
+                    if (disabled) return null;
+                    return {
+                      label: inqCall ? 'Join voice call' : 'Call assigned officer',
+                      isActive: Boolean(inqCall),
+                      onClick: () => {
                         if (inqCall) {
                           if (voiceCall.currentCall?.callId !== inqCall.callId) {
                             void voiceCall.joinCall(inqCall.callId);
@@ -7004,299 +6997,380 @@ export const ChatWorkspacePage: React.FC = () => {
                         } else {
                           void voiceCall.startInquiryCall(activeChannel.id, user.id);
                         }
-                      }}
-                      title={
-                        inqCall
-                          ? 'Join voice call with your assigned officer'
-                          : 'Start a private voice call with your assigned officer'
-                      }
-                      aria-label="Start department inquiry voice call"
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                        inqCall
-                          ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
-                      }`}
-                    >
-                      <Phone className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{inqCall ? 'Join call' : 'Call'}</span>
-                    </button>
-                  );
-                }
-
-                if (selectedInquiry && (selectedInquiry.assignedOfficerId === user.id || isAdminOrManager)) {
-                  const inqCall = voiceCall.getCallForInquiry(activeChannel.id, selectedInquiry.citizenId);
-                  const citizenOnline = onlineUserIds.includes(selectedInquiry.citizenId);
-                  const officerCallDisabled =
-                    !inqCall && (!citizenOnline || !wsConnected || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
-                  if (officerCallDisabled) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
+                      },
+                    };
+                  }
+                  if (
+                    selectedInquiry &&
+                    (selectedInquiry.assignedOfficerId === user.id || isAdminOrManager)
+                  ) {
+                    const inqCall = voiceCall.getCallForInquiry(
+                      activeChannel.id,
+                      selectedInquiry.citizenId,
+                    );
+                    const citizenOnline = onlineUserIds.includes(selectedInquiry.citizenId);
+                    const disabled =
+                      !inqCall &&
+                      (!citizenOnline ||
+                        !wsConnected ||
+                        voiceCall.isConnecting ||
+                        Boolean(voiceCall.currentCall));
+                    if (disabled) return null;
+                    return {
+                      label: inqCall ? 'Join voice call' : `Call ${selectedInquiry.citizenName}`,
+                      isActive: Boolean(inqCall),
+                      onClick: () => {
                         if (inqCall) {
                           if (voiceCall.currentCall?.callId !== inqCall.callId) {
                             void voiceCall.joinCall(inqCall.callId);
                           }
                         } else {
-                          void voiceCall.startInquiryCall(activeChannel.id, selectedInquiry.citizenId);
+                          void voiceCall.startInquiryCall(
+                            activeChannel.id,
+                            selectedInquiry.citizenId,
+                          );
                         }
-                      }}
-                      title={
-                        inqCall
-                          ? 'Join citizen voice call'
-                          : `Call ${selectedInquiry.citizenName}`
-                      }
-                      aria-label={`Call ${selectedInquiry.citizenName}`}
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                        inqCall
-                          ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
-                      }`}
-                    >
-                      <Phone className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{inqCall ? 'Join' : 'Call'}</span>
-                    </button>
-                  );
-                }
-                return null;
-              })()}
-
-              <div className="relative hidden md:block">
-                <Search
-                  aria-hidden
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search"
-                  aria-label="Search messages"
-                  className="h-8 w-32 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-48 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
-                />
-              </div>
-
-              <button
-                type="button"
-                aria-label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
-                aria-expanded={mobileSearchOpen}
-                onClick={() => {
-                  if (mobileSearchOpen) setSearchQuery('');
-                  setMobileSearchOpen((open) => !open);
-                }}
-                className={`flex h-9 w-9 items-center justify-center rounded-md transition md:hidden ${
-                  mobileSearchOpen
-                    ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
-                } ${FOCUS_RING}`}
-              >
-                {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-              </button>
-
-              {isAdminOrManager && (
-                <button
-                  type="button"
-                  aria-label={
-                    adminAttentionCount > 0
-                      ? `Admin console (${adminAttentionCount} updates need attention)`
-                      : 'Admin console'
+                      },
+                    };
                   }
-                  onClick={() => void navigate({to: '/admin'})}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
-                    adminAttentionCount > 0
-                      ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80'
-                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Shield className="h-4 w-4" />
-                  <span className="hidden lg:inline">Admin console</span>
-                  {adminAttentionCount > 0 && (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                      {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
-                    </span>
-                  )}
-                </button>
-              )}
+                  return null;
+                })();
 
-              <button
-                type="button"
-                aria-label="Centre events"
-                onClick={() => openEventsHub(null)}
-                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
-              >
-                <CalendarDays
-                  className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
-                />
-                <span className="hidden lg:inline">Events</span>
-                {upcomingEvents.length > 0 && (
-                  <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                    {upcomingEvents.length}
-                  </span>
-                )}
-              </button>
+                return (
+                  <>
+                    {mobileCallAction && (
+                      <button
+                        type="button"
+                        onClick={mobileCallAction.onClick}
+                        aria-label={mobileCallAction.label}
+                        title={mobileCallAction.label}
+                        className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition sm:inline-flex ${FOCUS_RING} ${
+                          mobileCallAction.isActive
+                            ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
+                        }`}
+                      >
+                        <Phone
+                          className={`h-3.5 w-3.5 ${
+                            mobileCallAction.isActive
+                              ? 'animate-pulse text-emerald-600 dark:text-emerald-400'
+                              : ''
+                          }`}
+                        />
+                        <span>{mobileCallAction.label.startsWith('Join') ? 'Join' : mobileCallAction.label.startsWith('In ') ? 'In call' : 'Call'}</span>
+                      </button>
+                    )}
 
-              {activeChannel && (
-                <button
-                  type="button"
-                  aria-label="Room rules & description"
-                  onClick={() => setRulesDrawerChannel(activeChannel)}
-                  className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-md transition sm:flex ${
-                    liveRulesDrawerChannel?.id === activeChannel.id
-                      ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                  } ${FOCUS_RING}`}
-                >
-                  <BookOpen className="h-4 w-4" />
-                </button>
-              )}
+                    <div className="relative hidden md:block">
+                      <Search
+                        aria-hidden
+                        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
+                      />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search"
+                        aria-label="Search messages"
+                        className="h-8 w-32 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-48 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
+                      />
+                    </div>
 
-              <button
-                type="button"
-                aria-label={
-                  sidePanelOpen
-                    ? selectedInquiry
-                      ? 'Hide client profile'
-                      : 'Hide member list'
-                    : selectedInquiry
-                      ? 'Show client profile'
-                      : 'Show member list'
-                }
-                aria-pressed={sidePanelOpen}
-                onClick={() => setSidePanelOpen((v) => !v)}
-                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:flex ${
-                  sidePanelOpen
-                    ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                } ${FOCUS_RING}`}
-              >
-                <Users className="h-4 w-4" />
-                <span className="font-mono tabular-nums">{onlineCount}</span>
-              </button>
-
-              {activeChannel && (
-                <button
-                  type="button"
-                  aria-label={selectedInquiry ? 'Open client profile' : 'Open room members'}
-                  aria-expanded={mobileRightDrawerOpen}
-                  onClick={() => setMobileRightDrawerOpen(true)}
-                  className={`flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:hidden ${
-                    mobileRightDrawerOpen
-                      ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
-                  } ${FOCUS_RING}`}
-                >
-                  <Users className="h-4 w-4" />
-                  <span className="font-mono tabular-nums">
-                    {selectedInquiry ? 'Profile' : onlineCount}
-                  </span>
-                </button>
-              )}
-
-              <div className="sm:hidden">
-                <DropdownMenu
-                  align="right"
-                  label="Room and workspace actions"
-                  menuClassName="w-56"
-                  trigger={({open, toggle}) => (
                     <button
                       type="button"
-                      onClick={toggle}
-                      aria-expanded={open}
-                      aria-haspopup="menu"
-                      aria-label="More room actions"
-                      className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
-                        open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
+                      aria-label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
+                      aria-expanded={mobileSearchOpen}
+                      onClick={() => {
+                        if (mobileSearchOpen) setSearchQuery('');
+                        setMobileSearchOpen((open) => !open);
+                      }}
+                      className={`flex h-9 w-9 items-center justify-center rounded-md transition md:hidden ${
+                        mobileSearchOpen
+                          ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                          : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
                       } ${FOCUS_RING}`}
                     >
-                      <MoreHorizontal className="h-4 w-4" />
-                      <ChevronDown
-                        aria-hidden
-                        className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
-                      />
+                      {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
                     </button>
-                  )}
-                >
-                  {({close}) => (
-                    <>
-                      <DropdownMenuLabel>
-                        {selectedInquiry ? selectedInquiry.citizenName : activeChannel ? activeChannel.name : centreName}
-                      </DropdownMenuLabel>
-                      {activeChannel && (
-                        <DropdownMenuItem
-                          icon={<BookOpen className="h-3.5 w-3.5" />}
-                          onClick={() => {
-                            close();
-                            setRulesDrawerChannel(activeChannel);
-                          }}
-                        >
-                          Rules &amp; description
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        icon={<CalendarDays className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          openEventsHub(null);
-                        }}
+
+                    {isAdminOrManager && (
+                      <button
+                        type="button"
+                        aria-label={
+                          adminAttentionCount > 0
+                            ? `Admin console (${adminAttentionCount} updates need attention)`
+                            : 'Admin console'
+                        }
+                        onClick={() => void navigate({to: '/admin'})}
+                        className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition sm:inline-flex ${FOCUS_RING} ${
+                          adminAttentionCount > 0
+                            ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80'
+                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                        }`}
                       >
-                        {upcomingEvents.length > 0
-                          ? `Centre events (${upcomingEvents.length})`
-                          : 'Centre events'}
-                      </DropdownMenuItem>
-                    {hasOpenThreadControls &&
-                      !isReadOnlyManager &&
-                      selectedInquiry &&
-                      transferDestinations.length > 0 &&
-                      isOnline && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
-                            onClick={() => {
-                              close();
-                              setTransferTargetSlug(transferDestinations[0]?.slug || '');
-                              setTransferModalOpen(true);
-                            }}
+                        <Shield className="h-4 w-4" />
+                        <span className="hidden lg:inline">Admin console</span>
+                        {adminAttentionCount > 0 && (
+                          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                            {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-label="Centre events"
+                      onClick={() => openEventsHub(null)}
+                      className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
+                    >
+                      <CalendarDays
+                        className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
+                      />
+                      <span className="hidden lg:inline">Events</span>
+                      {upcomingEvents.length > 0 && (
+                        <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                          {upcomingEvents.length}
+                        </span>
+                      )}
+                    </button>
+
+                    {activeChannel && (
+                      <button
+                        type="button"
+                        aria-label="Room rules & description"
+                        title="Rules & description"
+                        onClick={() => setRulesDrawerChannel(activeChannel)}
+                        className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-md transition sm:flex ${
+                          liveRulesDrawerChannel?.id === activeChannel.id
+                            ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                        } ${FOCUS_RING}`}
+                      >
+                        <BookOpen className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-label={
+                        sidePanelOpen
+                          ? selectedInquiry
+                            ? 'Hide client profile'
+                            : 'Hide member list'
+                          : selectedInquiry
+                            ? 'Show client profile'
+                            : 'Show member list'
+                      }
+                      aria-pressed={sidePanelOpen}
+                      onClick={() => setSidePanelOpen((v) => !v)}
+                      className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:flex ${
+                        sidePanelOpen
+                          ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                          : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                      } ${FOCUS_RING}`}
+                    >
+                      <Users className="h-4 w-4" />
+                      <span className="font-mono tabular-nums">{onlineCount}</span>
+                    </button>
+
+                    {activeChannel && (
+                      <button
+                        type="button"
+                        aria-label={selectedInquiry ? 'Open client profile' : 'Open room members'}
+                        aria-expanded={mobileRightDrawerOpen}
+                        onClick={() => setMobileRightDrawerOpen(true)}
+                        className={`hidden h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition sm:flex xl:hidden ${
+                          mobileRightDrawerOpen
+                            ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
+                        } ${FOCUS_RING}`}
+                      >
+                        <Users className="h-4 w-4" />
+                        <span className="font-mono tabular-nums">
+                          {selectedInquiry ? 'Profile' : onlineCount}
+                        </span>
+                      </button>
+                    )}
+
+                    <div className="sm:hidden">
+                      <DropdownMenu
+                        align="right"
+                        label="Navigation and workspace menu"
+                        menuClassName="w-56"
+                        trigger={({open, toggle}) => (
+                          <button
+                            type="button"
+                            onClick={toggle}
+                            aria-expanded={open}
+                            aria-haspopup="menu"
+                            aria-label="Open navigation menu"
+                            className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
+                              open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
+                            } ${FOCUS_RING}`}
                           >
-                            Transfer client inquiry…
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    {activeChannel && canEditActiveRoomRules && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          icon={<Pencil className="h-3.5 w-3.5" />}
-                          onClick={() => {
-                            close();
-                            void navigate({
-                              to: '/channels/$channelId/rules',
-                              params: {channelId: activeChannel.slug},
-                            });
-                          }}
-                        >
-                          Edit chatroom
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                    {activeChannel && inDept && canEditActiveDesk && (
-                      <DropdownMenuItem
-                        icon={<Settings className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          void navigate({
-                            to: '/department-settings',
-                            search: {dept: activeChannel.slug},
-                          });
-                        }}
+                            <MoreHorizontal className="h-4 w-4" />
+                            {isAdminOrManager && adminAttentionCount > 0 && (
+                              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                                {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                              </span>
+                            )}
+                            <ChevronDown
+                              aria-hidden
+                              className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                        )}
                       >
-                        Desk settings
-                      </DropdownMenuItem>
-                    )}
+                        {({close}) => (
+                          <>
+                            <DropdownMenuItem
+                              icon={
+                                <CalendarDays
+                                  className={`h-3.5 w-3.5 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
+                                />
+                              }
+                              trailing={
+                                upcomingEvents.length > 0 ? (
+                                  <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                                    {upcomingEvents.length}
+                                  </span>
+                                ) : undefined
+                              }
+                              onClick={() => {
+                                close();
+                                openEventsHub(null);
+                              }}
+                            >
+                              Centre events
+                            </DropdownMenuItem>
+
+                            {activeChannel && (
+                              <DropdownMenuItem
+                                icon={<Users className="h-3.5 w-3.5" />}
+                                trailing={
+                                  <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                                    {selectedInquiry ? 'View' : onlineCount}
+                                  </span>
+                                }
+                                onClick={() => {
+                                  close();
+                                  setMobileRightDrawerOpen(true);
+                                }}
+                              >
+                                {selectedInquiry ? 'Client profile' : 'Room members'}
+                              </DropdownMenuItem>
+                            )}
+
+                            {mobileCallAction && (
+                              <DropdownMenuItem
+                                icon={
+                                  <Phone
+                                    className={`h-3.5 w-3.5 ${
+                                      mobileCallAction.isActive
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : ''
+                                    }`}
+                                  />
+                                }
+                                active={mobileCallAction.isActive}
+                                onClick={() => {
+                                  close();
+                                  mobileCallAction.onClick();
+                                }}
+                              >
+                                {mobileCallAction.label}
+                              </DropdownMenuItem>
+                            )}
+
+                            {isAdminOrManager && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  icon={<Shield className="h-3.5 w-3.5" />}
+                                  trailing={
+                                    adminAttentionCount > 0 ? (
+                                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                                        {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                                      </span>
+                                    ) : undefined
+                                  }
+                                  onClick={() => {
+                                    close();
+                                    void navigate({to: '/admin'});
+                                  }}
+                                >
+                                  Admin console
+                                </DropdownMenuItem>
+                              </>
+                            )}
+
+                            {canManageInquiries &&
+                              selectedInquiry &&
+                              !isReadOnlyManager &&
+                              isOnline && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  {!selectedInquiry.assignedOfficerId && (
+                                    <DropdownMenuItem
+                                      icon={<UserCheck className="h-3.5 w-3.5" />}
+                                      disabled={triageBusy}
+                                      onClick={() => {
+                                        close();
+                                        void handleTriageInquiry(
+                                          {claimForSelf: true},
+                                          'Inquiry assigned to you.',
+                                        );
+                                      }}
+                                    >
+                                      Claim inquiry
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuItem
+                                    icon={
+                                      selectedInquiry.status === 'resolved' ? (
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                      )
+                                    }
+                                    onClick={() => {
+                                      close();
+                                      void handleUpdateInquiryStatus(
+                                        selectedInquiry.status === 'resolved'
+                                          ? 'open'
+                                          : 'resolved',
+                                      );
+                                    }}
+                                  >
+                                    {selectedInquiry.status === 'resolved'
+                                      ? 'Reopen inquiry'
+                                      : 'Resolve inquiry'}
+                                  </DropdownMenuItem>
+                                  {hasOpenThreadControls &&
+                                    transferDestinations.length > 0 && (
+                                      <DropdownMenuItem
+                                        icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
+                                        onClick={() => {
+                                          close();
+                                          setTransferTargetSlug(
+                                            transferDestinations[0]?.slug || '',
+                                          );
+                                          setTransferModalOpen(true);
+                                        }}
+                                      >
+                                        Transfer client inquiry…
+                                      </DropdownMenuItem>
+                                    )}
+                                </>
+                              )}
+                          </>
+                        )}
+                      </DropdownMenu>
+                    </div>
                   </>
-                )}
-                </DropdownMenu>
-              </div>
+                );
+              })()}
             </div>
           </header>
 

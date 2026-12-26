@@ -6,7 +6,9 @@ import {
   departments,
   eventSponsors,
   sponsorAdCampaigns,
+  sponsorManagers,
   sponsors,
+  users,
   type AdDaypart,
   type AdPlacement,
   type RoomType,
@@ -14,6 +16,7 @@ import {
   type SponsorTier,
 } from '../src/db/schema.ts';
 import type {AppDatabase} from '../src/db/index.ts';
+import {hasAdminRight} from '../src/lib/permissions.ts';
 import type {AuthenticatedRequest} from './auth.ts';
 import {
   AD_AUDIENCE_LABELS,
@@ -744,13 +747,16 @@ export function registerSponsorRoutes({
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
         const clock = getEatClockContext();
-        const [sponsorRows, campaignRows, roomRows, eventRows, todayImpressionsMap, activeEvents] =
+        const [sponsorRows, campaignRows, managerRows, roomRows, eventRows, todayImpressionsMap, activeEvents] =
           await Promise.all([
             db.select().from(sponsors).orderBy(asc(sponsors.sortOrder), asc(sponsors.name)),
             db
               .select()
               .from(sponsorAdCampaigns)
               .orderBy(desc(sponsorAdCampaigns.priority), desc(sponsorAdCampaigns.id)),
+            db
+              .select({sponsorId: sponsorManagers.sponsorId})
+              .from(sponsorManagers),
             db
               .select({
                 id: departments.id,
@@ -780,6 +786,10 @@ export function registerSponsorRoutes({
           ]);
 
         const sponsorMap = new Map(sponsorRows.map((s) => [s.id, s]));
+        const managerCountMap = new Map<number, number>();
+        for (const m of managerRows) {
+          managerCountMap.set(m.sponsorId, (managerCountMap.get(m.sponsorId) || 0) + 1);
+        }
 
         const serializedCampaigns = campaignRows.map((c) => {
           const sponsor = sponsorMap.get(c.sponsorId);
@@ -825,6 +835,7 @@ export function registerSponsorRoutes({
             clicks: campaignRows
               .filter((c) => c.sponsorId === row.id)
               .reduce((sum, c) => sum + (c.clicks || 0), 0),
+            managerCount: managerCountMap.get(row.id) || 0,
           })),
           campaigns: serializedCampaigns,
           rooms: roomRows,
@@ -1650,6 +1661,1047 @@ export function registerSponsorRoutes({
       } catch (err) {
         console.error('Failed to preview ads engine:', err);
         res.status(500).json({error: 'Unable to run ad simulator.'});
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Partnership Role Assignment (Admin & Managers with Settings or Users right)
+  // ---------------------------------------------------------------------------
+  const canAssignSponsorManagers = (user?: AuthenticatedRequest['user']) =>
+    Boolean(
+      user &&
+        (user.role === 'admin' ||
+          (user.role === 'manager' &&
+            (hasAdminRight(user, 'canManageSettings') || hasAdminRight(user, 'canManageUsers')))),
+    );
+
+  const requireSponsorAssignmentRight: RequestHandler = (req: AuthenticatedRequest, res, next) => {
+    if (!canAssignSponsorManagers(req.user)) {
+      res.status(403).json({error: 'You do not have permission to assign partnership managers.'});
+      return;
+    }
+    next();
+  };
+
+  const canUserManageSponsor = async (userId: number, sponsorId: number): Promise<boolean> => {
+    const link = (
+      await db
+        .select({id: sponsorManagers.id})
+        .from(sponsorManagers)
+        .where(and(eq(sponsorManagers.userId, userId), eq(sponsorManagers.sponsorId, sponsorId)))
+        .limit(1)
+    )[0];
+    return Boolean(link);
+  };
+
+  // Searchable list of active user accounts for assigning partner managers.
+  app.get(
+    '/api/admin/sponsor-manager-candidates',
+    requireAuth,
+    requireSponsorAssignmentRight,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const search = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+        const rows = await db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            isBlocked: users.isBlocked,
+          })
+          .from(users)
+          .where(eq(users.isBlocked, false))
+          .orderBy(asc(users.name));
+
+        const filtered = search
+          ? rows.filter(
+              (u) =>
+                u.name.toLowerCase().includes(search) ||
+                u.email.toLowerCase().includes(search),
+            )
+          : rows;
+
+        res.json({
+          users: filtered.slice(0, 100).map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role,
+            avatarColor: u.avatarColor,
+            avatarUrl: u.avatarUrl || null,
+          })),
+        });
+      } catch (err) {
+        console.error('Failed to list sponsor manager candidates:', err);
+        res.status(500).json({error: 'Unable to load users right now.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/admin/sponsors/:id/managers',
+    requireAuth,
+    requireSponsorAssignmentRight,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const sponsorId = Number(req.params.id);
+        if (!Number.isInteger(sponsorId) || sponsorId <= 0) {
+          res.status(400).json({error: 'Invalid partner ID'});
+          return;
+        }
+        const sponsor = (
+          await db.select({id: sponsors.id}).from(sponsors).where(eq(sponsors.id, sponsorId)).limit(1)
+        )[0];
+        if (!sponsor) {
+          res.status(404).json({error: 'Partner not found'});
+          return;
+        }
+
+        const rows = await db
+          .select({
+            id: sponsorManagers.id,
+            sponsorId: sponsorManagers.sponsorId,
+            userId: sponsorManagers.userId,
+            createdAt: sponsorManagers.createdAt,
+            name: users.name,
+            email: users.email,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            isBlocked: users.isBlocked,
+          })
+          .from(sponsorManagers)
+          .innerJoin(users, eq(sponsorManagers.userId, users.id))
+          .where(eq(sponsorManagers.sponsorId, sponsorId))
+          .orderBy(asc(users.name));
+
+        res.json({managers: rows});
+      } catch (err) {
+        console.error('Failed to list sponsor managers:', err);
+        res.status(500).json({error: 'Unable to load partner managers.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/sponsors/:id/managers',
+    requireAuth,
+    requireSponsorAssignmentRight,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const sponsorId = Number(req.params.id);
+        const targetUserId = Number((req.body as Record<string, unknown> | undefined)?.userId);
+        if (!Number.isInteger(sponsorId) || sponsorId <= 0) {
+          res.status(400).json({error: 'Invalid partner ID'});
+          return;
+        }
+        if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+          res.status(400).json({error: 'Please select a valid user account.'});
+          return;
+        }
+
+        const [sponsor, targetUser] = await Promise.all([
+          db
+            .select({id: sponsors.id, name: sponsors.name})
+            .from(sponsors)
+            .where(eq(sponsors.id, sponsorId))
+            .limit(1)
+            .then((r) => r[0] || null),
+          db
+            .select({
+              id: users.id,
+              name: users.name,
+              email: users.email,
+              role: users.role,
+              avatarColor: users.avatarColor,
+              avatarUrl: users.avatarUrl,
+              isBlocked: users.isBlocked,
+            })
+            .from(users)
+            .where(eq(users.id, targetUserId))
+            .limit(1)
+            .then((r) => r[0] || null),
+        ]);
+
+        if (!sponsor) {
+          res.status(404).json({error: 'Partner not found'});
+          return;
+        }
+        if (!targetUser) {
+          res.status(404).json({error: 'User account not found'});
+          return;
+        }
+        if (targetUser.isBlocked) {
+          res.status(400).json({error: 'Cannot assign a blocked account as a partner manager.'});
+          return;
+        }
+
+        const existing = (
+          await db
+            .select({id: sponsorManagers.id, createdAt: sponsorManagers.createdAt})
+            .from(sponsorManagers)
+            .where(
+              and(eq(sponsorManagers.sponsorId, sponsorId), eq(sponsorManagers.userId, targetUserId)),
+            )
+            .limit(1)
+        )[0];
+
+        if (existing) {
+          res.json({
+            manager: {
+              id: existing.id,
+              sponsorId,
+              userId: targetUser.id,
+              createdAt: existing.createdAt,
+              name: targetUser.name,
+              email: targetUser.email,
+              role: targetUser.role,
+              avatarColor: targetUser.avatarColor,
+              avatarUrl: targetUser.avatarUrl || null,
+              isBlocked: Boolean(targetUser.isBlocked),
+            },
+            alreadyAssigned: true,
+          });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        const [created] = await db
+          .insert(sponsorManagers)
+          .values({
+            sponsorId,
+            userId: targetUserId,
+            assignedById: req.user!.id,
+            createdAt: nowIso,
+          })
+          .returning();
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: targetUser.id,
+          category: 'governance',
+          action: 'sponsor_manager_assigned',
+          summary: `${req.user!.name} assigned ${targetUser.name} (${targetUser.email}) to manage partner "${sponsor.name}".`,
+        });
+
+        res.status(201).json({
+          manager: {
+            id: created.id,
+            sponsorId: created.sponsorId,
+            userId: created.userId,
+            createdAt: created.createdAt,
+            name: targetUser.name,
+            email: targetUser.email,
+            role: targetUser.role,
+            avatarColor: targetUser.avatarColor,
+            avatarUrl: targetUser.avatarUrl || null,
+            isBlocked: Boolean(targetUser.isBlocked),
+          },
+        });
+      } catch (err) {
+        console.error('Failed to assign sponsor manager:', err);
+        res.status(500).json({error: 'Unable to assign partner manager right now.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/admin/sponsors/:id/managers/:userId',
+    requireAuth,
+    requireSponsorAssignmentRight,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const sponsorId = Number(req.params.id);
+        const targetUserId = Number(req.params.userId);
+        if (
+          !Number.isInteger(sponsorId) ||
+          sponsorId <= 0 ||
+          !Number.isInteger(targetUserId) ||
+          targetUserId <= 0
+        ) {
+          res.status(400).json({error: 'Invalid partner or user ID'});
+          return;
+        }
+
+        const [sponsor, targetUser] = await Promise.all([
+          db
+            .select({id: sponsors.id, name: sponsors.name})
+            .from(sponsors)
+            .where(eq(sponsors.id, sponsorId))
+            .limit(1)
+            .then((r) => r[0] || null),
+          db
+            .select({id: users.id, name: users.name, email: users.email})
+            .from(users)
+            .where(eq(users.id, targetUserId))
+            .limit(1)
+            .then((r) => r[0] || null),
+        ]);
+
+        const deleted = await db
+          .delete(sponsorManagers)
+          .where(
+            and(eq(sponsorManagers.sponsorId, sponsorId), eq(sponsorManagers.userId, targetUserId)),
+          )
+          .returning({id: sponsorManagers.id});
+
+        if (deleted.length === 0) {
+          res.status(404).json({error: 'Partnership assignment not found'});
+          return;
+        }
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId,
+          category: 'governance',
+          action: 'sponsor_manager_removed',
+          summary: `${req.user!.name} removed ${targetUser?.name || `user #${targetUserId}`} from managing partner "${sponsor?.name || `#${sponsorId}`}".`,
+        });
+
+        res.json({ok: true});
+      } catch (err) {
+        console.error('Failed to remove sponsor manager:', err);
+        res.status(500).json({error: 'Unable to remove partner manager right now.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/admin/users/:userId/sponsors',
+    requireAuth,
+    requireSponsorAssignmentRight,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const targetUserId = Number(req.params.userId);
+        if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+          res.status(400).json({error: 'Invalid user ID'});
+          return;
+        }
+
+        const [assignedRows, allSponsors] = await Promise.all([
+          db
+            .select({
+              id: sponsorManagers.id,
+              sponsorId: sponsorManagers.sponsorId,
+              createdAt: sponsorManagers.createdAt,
+              name: sponsors.name,
+              slug: sponsors.slug,
+              category: sponsors.category,
+              tier: sponsors.tier,
+              logoUrl: sponsors.logoUrl,
+              isActive: sponsors.isActive,
+            })
+            .from(sponsorManagers)
+            .innerJoin(sponsors, eq(sponsorManagers.sponsorId, sponsors.id))
+            .where(eq(sponsorManagers.userId, targetUserId))
+            .orderBy(asc(sponsors.name)),
+          db
+            .select({
+              id: sponsors.id,
+              name: sponsors.name,
+              slug: sponsors.slug,
+              category: sponsors.category,
+              tier: sponsors.tier,
+              logoUrl: sponsors.logoUrl,
+              isActive: sponsors.isActive,
+            })
+            .from(sponsors)
+            .orderBy(asc(sponsors.sortOrder), asc(sponsors.name)),
+        ]);
+
+        res.json({assignedSponsors: assignedRows, allSponsors});
+      } catch (err) {
+        console.error('Failed to load user partnerships:', err);
+        res.status(500).json({error: 'Unable to load assigned partnerships.'});
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Self-Service Partner Portal (strictly scoped to assigned sponsor_managers)
+  // ---------------------------------------------------------------------------
+  app.get(
+    '/api/partner/me',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const userId = req.user!.id;
+        const canManageAll =
+          req.user!.role === 'admin' ||
+          (req.user!.role === 'manager' && hasAdminRight(req.user, 'canManageSettings'));
+
+        const links = await db
+          .select({sponsorId: sponsorManagers.sponsorId})
+          .from(sponsorManagers)
+          .where(eq(sponsorManagers.userId, userId));
+
+        const assignedIds = links.map((l) => l.sponsorId);
+        if (assignedIds.length === 0) {
+          res.json({
+            isPartnerManager: false,
+            canManageAllSponsors: canManageAll,
+            sponsors: [],
+            rooms: [],
+            events: [],
+            clock: getEatClockContext(),
+            daypartPresets: DAYPART_WINDOWS,
+          });
+          return;
+        }
+
+        const clock = getEatClockContext();
+        const [sponsorRows, campaignRows, roomRows, eventRows, todayImpressionsMap, activeEvents] =
+          await Promise.all([
+            db
+              .select()
+              .from(sponsors)
+              .where(inArray(sponsors.id, assignedIds))
+              .orderBy(asc(sponsors.sortOrder), asc(sponsors.name)),
+            db
+              .select()
+              .from(sponsorAdCampaigns)
+              .where(inArray(sponsorAdCampaigns.sponsorId, assignedIds))
+              .orderBy(desc(sponsorAdCampaigns.isActive), desc(sponsorAdCampaigns.id)),
+            db
+              .select({
+                id: departments.id,
+                slug: departments.slug,
+                name: departments.name,
+                isGeneral: departments.isGeneral,
+                roomType: departments.roomType,
+              })
+              .from(departments)
+              .where(eq(departments.isBlocked, false))
+              .orderBy(asc(departments.name)),
+            db
+              .select({
+                id: centreEvents.id,
+                title: centreEvents.title,
+                category: centreEvents.category,
+                eventDate: centreEvents.eventDate,
+                isPublished: centreEvents.isPublished,
+              })
+              .from(centreEvents)
+              .where(and(eq(centreEvents.isPublished, true), eq(centreEvents.isCancelled, false)))
+              .orderBy(desc(centreEvents.eventDate), asc(centreEvents.title))
+              .limit(40),
+            loadTodayImpressionsMap(db, clock.date),
+            loadActiveEventsContext(db, clock.date),
+          ]);
+
+        const sponsorMap = new Map(sponsorRows.map((s) => [s.id, s]));
+
+        const enrichedSponsors = sponsorRows.map((row) => {
+          const ownCampaigns = campaignRows
+            .filter((c) => c.sponsorId === row.id)
+            .map((c) => {
+              const sponsor = sponsorMap.get(c.sponsorId);
+              const todayImpressions = todayImpressionsMap.get(c.id) || 0;
+              const check = sponsor
+                ? evaluateCampaignEligibility(c, sponsor, {
+                    clock,
+                    placement: c.placement === 'inline' ? 'inline' : 'banner',
+                    channelSlug: '',
+                    audience: {
+                      isAuthenticated: true,
+                      role: 'citizen',
+                      isVerifiedId: true,
+                      countyHint: sponsor.county || '',
+                      device: 'desktop',
+                    },
+                    activeEvents,
+                    todayImpressions,
+                  })
+                : null;
+              return {
+                ...serializeCampaign(c),
+                todayImpressions,
+                isLiveNow: Boolean(sponsor?.isActive && c.isActive && check?.eligible),
+              };
+            });
+
+          const totalImpressions = ownCampaigns.reduce((sum, c) => sum + (c.impressions || 0), 0);
+          const totalClicks = ownCampaigns.reduce((sum, c) => sum + (c.clicks || 0), 0);
+
+          return {
+            ...serializePublicSponsor(row),
+            campaignCount: ownCampaigns.length,
+            activeCampaignCount: ownCampaigns.filter((c) => c.isActive).length,
+            impressions: totalImpressions,
+            clicks: totalClicks,
+            ctr: totalImpressions > 0 ? Math.round((totalClicks / totalImpressions) * 1000) / 10 : 0,
+            campaigns: ownCampaigns,
+          };
+        });
+
+        res.json({
+          isPartnerManager: enrichedSponsors.length > 0,
+          canManageAllSponsors: canManageAll,
+          sponsors: enrichedSponsors,
+          rooms: roomRows,
+          events: eventRows,
+          clock,
+          daypartPresets: DAYPART_WINDOWS,
+        });
+      } catch (err) {
+        console.error('Failed to load partner portal overview:', err);
+        res.status(500).json({error: 'Unable to load your partnership portal right now.'});
+      }
+    },
+  );
+
+  // Edit profile fields for an assigned partnership (strictly strips admin-only commercial fields).
+  app.patch(
+    '/api/partner/sponsors/:id',
+    requireAuth,
+    logoUpload.fields([
+      {name: 'logo', maxCount: 1},
+      {name: 'bannerImage', maxCount: 1},
+    ]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const logoFile = getUploadedFieldFile(req, 'logo');
+      const bannerFile = getUploadedFieldFile(req, 'bannerImage');
+      const cleanup = () => {
+        if (logoFile) deleteOldLogoFile(`/api/logos/${encodeURIComponent(logoFile.filename)}`);
+        if (bannerFile) deleteOldLogoFile(`/api/logos/${encodeURIComponent(bannerFile.filename)}`);
+      };
+
+      try {
+        const sponsorId = Number(req.params.id);
+        if (!Number.isInteger(sponsorId) || sponsorId <= 0) {
+          cleanup();
+          res.status(400).json({error: 'Invalid partner ID'});
+          return;
+        }
+
+        const isAllowed = await canUserManageSponsor(req.user!.id, sponsorId);
+        if (!isAllowed) {
+          cleanup();
+          res.status(403).json({error: 'You are not assigned to manage this partnership.'});
+          return;
+        }
+
+        const existing = (
+          await db.select().from(sponsors).where(eq(sponsors.id, sponsorId)).limit(1)
+        )[0];
+        if (!existing) {
+          cleanup();
+          res.status(404).json({error: 'Partner not found'});
+          return;
+        }
+
+        const body = (req.body || {}) as Record<string, unknown>;
+        const name =
+          body.name !== undefined ? String(body.name || '').trim().slice(0, 120) : existing.name;
+        if (!name) {
+          cleanup();
+          res.status(400).json({error: 'Partner name is required.'});
+          return;
+        }
+
+        const tagline =
+          body.tagline !== undefined
+            ? String(body.tagline || '').trim().slice(0, 180)
+            : existing.tagline;
+        const description =
+          body.description !== undefined
+            ? String(body.description || '').trim().slice(0, 2500)
+            : existing.description;
+
+        const check = validateCleanFields([
+          {label: 'Name', value: name},
+          {label: 'Tagline', value: tagline},
+          {label: 'Description', value: description},
+        ]);
+        if (!check.allowed) {
+          cleanup();
+          res.status(400).json({error: check.reason});
+          return;
+        }
+
+        let websiteUrl = existing.websiteUrl;
+        if (body.websiteUrl !== undefined) {
+          const rawWebsite = String(body.websiteUrl || '').trim();
+          websiteUrl = rawWebsite ? normalizeSafeUrl(rawWebsite) : '';
+          if (rawWebsite && !websiteUrl) {
+            cleanup();
+            res.status(400).json({error: 'Website URL must start with http:// or https://.'});
+            return;
+          }
+        }
+
+        let nextLogoUrl = existing.logoUrl;
+        if (logoFile) {
+          nextLogoUrl = `/api/logos/${encodeURIComponent(logoFile.filename)}`;
+        } else if (parseBooleanInput(body.removeLogo, false)) {
+          nextLogoUrl = null;
+        }
+
+        let nextBannerUrl = existing.bannerImageUrl;
+        if (bannerFile) {
+          nextBannerUrl = `/api/logos/${encodeURIComponent(bannerFile.filename)}`;
+        } else if (parseBooleanInput(body.removeBannerImage, false)) {
+          nextBannerUrl = null;
+        }
+
+        // Note: slug, tier, showOnCentrePage, isActive, and sortOrder are intentionally
+        // excluded so partner managers cannot change commercial or visibility settings.
+        const [updated] = await db
+          .update(sponsors)
+          .set({
+            name,
+            tagline,
+            description,
+            category:
+              body.category !== undefined
+                ? normalizeSponsorCategory(body.category)
+                : existing.category,
+            logoUrl: nextLogoUrl,
+            bannerImageUrl: nextBannerUrl,
+            websiteUrl,
+            contactPhone:
+              body.contactPhone !== undefined
+                ? String(body.contactPhone || '').trim().slice(0, 40)
+                : existing.contactPhone,
+            contactEmail:
+              body.contactEmail !== undefined
+                ? normalizeEmail(body.contactEmail)
+                : existing.contactEmail,
+            location:
+              body.location !== undefined
+                ? String(body.location || '').trim().slice(0, 180)
+                : existing.location,
+            county:
+              body.county !== undefined
+                ? String(body.county || '').trim().slice(0, 80)
+                : existing.county,
+            accentColor:
+              body.accentColor !== undefined
+                ? normalizeHexAccent(body.accentColor, existing.accentColor || '#059669')
+                : existing.accentColor,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(sponsors.id, existing.id))
+          .returning();
+
+        if (nextLogoUrl !== existing.logoUrl && existing.logoUrl) {
+          deleteOldLogoFile(existing.logoUrl);
+        }
+        if (nextBannerUrl !== existing.bannerImageUrl && existing.bannerImageUrl) {
+          deleteOldLogoFile(existing.bannerImageUrl);
+        }
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          category: 'governance',
+          action: 'partner_sponsor_updated',
+          summary: `Partner manager ${req.user!.name} updated partnership profile "${updated.name}".`,
+        });
+
+        res.json({sponsor: serializePublicSponsor(updated)});
+      } catch (err) {
+        cleanup();
+        console.error('Failed to update partner profile:', err);
+        res.status(500).json({error: 'Unable to update partnership profile right now.'});
+      }
+    },
+  );
+
+  // Create a campaign for an assigned partnership (commercial weights locked server-side).
+  app.post(
+    '/api/partner/sponsors/:id/campaigns',
+    requireAuth,
+    logoUpload.fields([{name: 'image', maxCount: 1}]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const imageFile = getUploadedFieldFile(req, 'image');
+      const cleanup = () => {
+        if (imageFile) deleteOldLogoFile(`/api/logos/${encodeURIComponent(imageFile.filename)}`);
+      };
+
+      try {
+        const sponsorId = Number(req.params.id);
+        if (!Number.isInteger(sponsorId) || sponsorId <= 0) {
+          cleanup();
+          res.status(400).json({error: 'Invalid partner ID'});
+          return;
+        }
+
+        const isAllowed = await canUserManageSponsor(req.user!.id, sponsorId);
+        if (!isAllowed) {
+          cleanup();
+          res.status(403).json({error: 'You are not assigned to manage this partnership.'});
+          return;
+        }
+
+        const sponsor = (
+          await db.select().from(sponsors).where(eq(sponsors.id, sponsorId)).limit(1)
+        )[0];
+        if (!sponsor) {
+          cleanup();
+          res.status(404).json({error: 'Partner not found'});
+          return;
+        }
+
+        const body = (req.body || {}) as Record<string, unknown>;
+        const title = String(body.title || '').trim().slice(0, 120);
+        const headline = String(body.headline || '').trim().slice(0, 140);
+        const adBody = String(body.body || '').trim().slice(0, 400);
+        const ctaLabel = String(body.ctaLabel || 'Learn more').trim().slice(0, 40) || 'Learn more';
+
+        if (!title || !headline) {
+          cleanup();
+          res.status(400).json({error: 'Campaign title and headline are required.'});
+          return;
+        }
+
+        const contextNote = String(body.contextNote || '').trim().slice(0, 40);
+        const check = validateCleanFields([
+          {label: 'Title', value: title},
+          {label: 'Headline', value: headline},
+          {label: 'Message', value: adBody},
+          {label: 'Context badge', value: contextNote},
+        ]);
+        if (!check.allowed) {
+          cleanup();
+          res.status(400).json({error: check.reason});
+          return;
+        }
+
+        const rawTargetUrl = String(body.targetUrl || '').trim();
+        const targetUrl = rawTargetUrl ? normalizeSafeUrl(rawTargetUrl) : '';
+        if (rawTargetUrl && !targetUrl) {
+          cleanup();
+          res.status(400).json({error: 'Target URL must start with http://, https://, or /.'});
+          return;
+        }
+
+        const daypart = normalizeAdDaypart(body.daypart);
+        const startMinute =
+          daypart === 'custom'
+            ? (parseHHMMToMinutes(body.startTime ?? body.startMinute) ?? 11 * 60 + 30)
+            : null;
+        const endMinute =
+          daypart === 'custom'
+            ? (parseHHMMToMinutes(body.endTime ?? body.endMinute) ?? 15 * 60)
+            : null;
+
+        const nowIso = new Date().toISOString();
+        const [created] = await db
+          .insert(sponsorAdCampaigns)
+          .values({
+            sponsorId,
+            title,
+            headline,
+            body: adBody,
+            ctaLabel,
+            targetUrl,
+            imageUrl: imageFile ? `/api/logos/${encodeURIComponent(imageFile.filename)}` : null,
+            placement: normalizeAdPlacement(body.placement),
+            daypart,
+            startMinute,
+            endMinute,
+            daysOfWeek: JSON.stringify(parseDaysOfWeekJson(body.daysOfWeek)),
+            targetChannelSlugs: JSON.stringify(parseChannelSlugsJson(body.targetChannelSlugs)),
+            // Locked commercial defaults for partner-created campaigns.
+            priority: 50,
+            startDate: parseOptionalDate(body.startDate),
+            endDate: parseOptionalDate(body.endDate),
+            dateMode: normalizeAdDateMode(body.dateMode),
+            targetHolidayKeys: JSON.stringify(parseHolidayKeysJson(body.targetHolidayKeys)),
+            targetMoments: JSON.stringify(parseMomentKeysJson(body.targetMoments)),
+            includeHolidayEve: parseBooleanInput(body.includeHolidayEve, false),
+            specificDates: JSON.stringify(parseSpecificDatesJson(body.specificDates)),
+            targetAudiences: JSON.stringify(parseAudienceSegmentsJson(body.targetAudiences)),
+            targetCounties: JSON.stringify(parseCountiesJson(body.targetCounties)),
+            targetRoomTypes: JSON.stringify(parseRoomTypesJson(body.targetRoomTypes)),
+            targetEventMode: normalizeAdEventMode(body.targetEventMode),
+            targetEventIds: JSON.stringify(parseEventIdsJson(body.targetEventIds)),
+            targetEventCategories: JSON.stringify(parseEventCategoriesJson(body.targetEventCategories)),
+            boostWhenEventPartner: true,
+            rotationWeight: 1,
+            dailyImpressionCap: null,
+            contextNote,
+            isActive: parseBooleanInput(body.isActive, true),
+            impressions: 0,
+            clicks: 0,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .returning();
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          category: 'governance',
+          action: 'partner_campaign_created',
+          summary: `Partner manager ${req.user!.name} created campaign "${created.title}" for "${sponsor.name}".`,
+        });
+
+        res.status(201).json({campaign: serializeCampaign(created)});
+      } catch (err) {
+        cleanup();
+        console.error('Failed to create partner campaign:', err);
+        res.status(500).json({error: 'Unable to create campaign right now.'});
+      }
+    },
+  );
+
+  // Update a campaign owned by an assigned partnership (strict ownership + stripped commercial fields).
+  app.patch(
+    '/api/partner/campaigns/:campaignId',
+    requireAuth,
+    logoUpload.fields([{name: 'image', maxCount: 1}]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const imageFile = getUploadedFieldFile(req, 'image');
+      const cleanup = () => {
+        if (imageFile) deleteOldLogoFile(`/api/logos/${encodeURIComponent(imageFile.filename)}`);
+      };
+
+      try {
+        const campaignId = Number(req.params.campaignId);
+        if (!Number.isInteger(campaignId) || campaignId <= 0) {
+          cleanup();
+          res.status(400).json({error: 'Invalid campaign ID'});
+          return;
+        }
+        const existing = (
+          await db
+            .select()
+            .from(sponsorAdCampaigns)
+            .where(eq(sponsorAdCampaigns.id, campaignId))
+            .limit(1)
+        )[0];
+        if (!existing) {
+          cleanup();
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+
+        const isAllowed = await canUserManageSponsor(req.user!.id, existing.sponsorId);
+        if (!isAllowed) {
+          cleanup();
+          res.status(403).json({error: 'You are not assigned to manage this campaign.'});
+          return;
+        }
+
+        const body = (req.body || {}) as Record<string, unknown>;
+        const title =
+          body.title !== undefined ? String(body.title || '').trim().slice(0, 120) : existing.title;
+        const headline =
+          body.headline !== undefined
+            ? String(body.headline || '').trim().slice(0, 140)
+            : existing.headline;
+        const adBody =
+          body.body !== undefined ? String(body.body || '').trim().slice(0, 400) : existing.body;
+
+        if (!title || !headline) {
+          cleanup();
+          res.status(400).json({error: 'Campaign title and headline are required.'});
+          return;
+        }
+
+        const contextNote =
+          body.contextNote !== undefined
+            ? String(body.contextNote || '').trim().slice(0, 40)
+            : existing.contextNote;
+
+        const check = validateCleanFields([
+          {label: 'Title', value: title},
+          {label: 'Headline', value: headline},
+          {label: 'Message', value: adBody},
+          {label: 'Context badge', value: contextNote},
+        ]);
+        if (!check.allowed) {
+          cleanup();
+          res.status(400).json({error: check.reason});
+          return;
+        }
+
+        let targetUrl = existing.targetUrl;
+        if (body.targetUrl !== undefined) {
+          const rawTargetUrl = String(body.targetUrl || '').trim();
+          targetUrl = rawTargetUrl ? normalizeSafeUrl(rawTargetUrl) : '';
+          if (rawTargetUrl && !targetUrl) {
+            cleanup();
+            res.status(400).json({error: 'Target URL must start with http://, https://, or /.'});
+            return;
+          }
+        }
+
+        const daypart = body.daypart !== undefined ? normalizeAdDaypart(body.daypart) : existing.daypart;
+        const startMinute =
+          daypart === 'custom'
+            ? (parseHHMMToMinutes(body.startTime ?? body.startMinute) ?? existing.startMinute ?? 11 * 60 + 30)
+            : null;
+        const endMinute =
+          daypart === 'custom'
+            ? (parseHHMMToMinutes(body.endTime ?? body.endMinute) ?? existing.endMinute ?? 15 * 60)
+            : null;
+
+        let nextImageUrl = existing.imageUrl;
+        if (imageFile) {
+          nextImageUrl = `/api/logos/${encodeURIComponent(imageFile.filename)}`;
+        } else if (parseBooleanInput(body.removeImage, false)) {
+          nextImageUrl = null;
+        }
+
+        // sponsorId, priority, rotationWeight, and dailyImpressionCap are intentionally
+        // excluded so partner managers cannot reassign or boost commercial settings.
+        const [updated] = await db
+          .update(sponsorAdCampaigns)
+          .set({
+            title,
+            headline,
+            body: adBody,
+            ctaLabel:
+              body.ctaLabel !== undefined
+                ? String(body.ctaLabel || 'Learn more').trim().slice(0, 40) || 'Learn more'
+                : existing.ctaLabel,
+            targetUrl,
+            imageUrl: nextImageUrl,
+            placement:
+              body.placement !== undefined
+                ? normalizeAdPlacement(body.placement)
+                : existing.placement,
+            daypart,
+            startMinute,
+            endMinute,
+            daysOfWeek:
+              body.daysOfWeek !== undefined
+                ? JSON.stringify(parseDaysOfWeekJson(body.daysOfWeek))
+                : existing.daysOfWeek,
+            targetChannelSlugs:
+              body.targetChannelSlugs !== undefined
+                ? JSON.stringify(parseChannelSlugsJson(body.targetChannelSlugs))
+                : existing.targetChannelSlugs,
+            startDate:
+              body.startDate !== undefined ? parseOptionalDate(body.startDate) : existing.startDate,
+            endDate:
+              body.endDate !== undefined ? parseOptionalDate(body.endDate) : existing.endDate,
+            dateMode:
+              body.dateMode !== undefined ? normalizeAdDateMode(body.dateMode) : existing.dateMode,
+            targetHolidayKeys:
+              body.targetHolidayKeys !== undefined
+                ? JSON.stringify(parseHolidayKeysJson(body.targetHolidayKeys))
+                : existing.targetHolidayKeys,
+            targetMoments:
+              body.targetMoments !== undefined
+                ? JSON.stringify(parseMomentKeysJson(body.targetMoments))
+                : existing.targetMoments,
+            includeHolidayEve:
+              body.includeHolidayEve !== undefined
+                ? parseBooleanInput(body.includeHolidayEve, existing.includeHolidayEve)
+                : existing.includeHolidayEve,
+            specificDates:
+              body.specificDates !== undefined
+                ? JSON.stringify(parseSpecificDatesJson(body.specificDates))
+                : existing.specificDates,
+            targetAudiences:
+              body.targetAudiences !== undefined
+                ? JSON.stringify(parseAudienceSegmentsJson(body.targetAudiences))
+                : existing.targetAudiences,
+            targetCounties:
+              body.targetCounties !== undefined
+                ? JSON.stringify(parseCountiesJson(body.targetCounties))
+                : existing.targetCounties,
+            targetRoomTypes:
+              body.targetRoomTypes !== undefined
+                ? JSON.stringify(parseRoomTypesJson(body.targetRoomTypes))
+                : existing.targetRoomTypes,
+            targetEventMode:
+              body.targetEventMode !== undefined
+                ? normalizeAdEventMode(body.targetEventMode)
+                : existing.targetEventMode,
+            targetEventIds:
+              body.targetEventIds !== undefined
+                ? JSON.stringify(parseEventIdsJson(body.targetEventIds))
+                : existing.targetEventIds,
+            targetEventCategories:
+              body.targetEventCategories !== undefined
+                ? JSON.stringify(parseEventCategoriesJson(body.targetEventCategories))
+                : existing.targetEventCategories,
+            contextNote,
+            isActive:
+              body.isActive !== undefined
+                ? parseBooleanInput(body.isActive, existing.isActive)
+                : existing.isActive,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(sponsorAdCampaigns.id, existing.id))
+          .returning();
+
+        if (nextImageUrl !== existing.imageUrl && existing.imageUrl) {
+          deleteOldLogoFile(existing.imageUrl);
+        }
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          category: 'governance',
+          action: 'partner_campaign_updated',
+          summary: `Partner manager ${req.user!.name} updated campaign "${updated.title}".`,
+        });
+
+        res.json({campaign: serializeCampaign(updated)});
+      } catch (err) {
+        cleanup();
+        console.error('Failed to update partner campaign:', err);
+        res.status(500).json({error: 'Unable to update campaign right now.'});
+      }
+    },
+  );
+
+  // Delete a campaign owned by an assigned partnership.
+  app.delete(
+    '/api/partner/campaigns/:campaignId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const campaignId = Number(req.params.campaignId);
+        if (!Number.isInteger(campaignId) || campaignId <= 0) {
+          res.status(400).json({error: 'Invalid campaign ID'});
+          return;
+        }
+        const existing = (
+          await db
+            .select()
+            .from(sponsorAdCampaigns)
+            .where(eq(sponsorAdCampaigns.id, campaignId))
+            .limit(1)
+        )[0];
+        if (!existing) {
+          res.status(404).json({error: 'Campaign not found'});
+          return;
+        }
+
+        const isAllowed = await canUserManageSponsor(req.user!.id, existing.sponsorId);
+        if (!isAllowed) {
+          res.status(403).json({error: 'You are not assigned to delete this campaign.'});
+          return;
+        }
+
+        await db.delete(sponsorAdCampaigns).where(eq(sponsorAdCampaigns.id, campaignId));
+        if (existing.imageUrl) deleteOldLogoFile(existing.imageUrl);
+
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          category: 'governance',
+          action: 'partner_campaign_deleted',
+          summary: `Partner manager ${req.user!.name} deleted campaign "${existing.title}".`,
+        });
+
+        res.json({ok: true});
+      } catch (err) {
+        console.error('Failed to delete partner campaign:', err);
+        res.status(500).json({error: 'Unable to delete campaign right now.'});
       }
     },
   );

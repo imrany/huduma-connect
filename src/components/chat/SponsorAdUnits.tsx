@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Link, useNavigate} from '@tanstack/react-router';
+import {Link} from '@tanstack/react-router';
 import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Tag, X} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
@@ -42,27 +42,46 @@ function useTrackImpression(ad: ServedSponsorAd | null | undefined) {
   }, [ad?.campaignId]);
 }
 
-function useAdClickHandler(navigate: ReturnType<typeof useNavigate>) {
-  return async (ad: ServedSponsorAd) => {
-    let target = ad.targetUrl || ad.partnerPageUrl;
-    try {
-      const res = await api.recordAdClick(ad.campaignId);
-      if (isSafeHref(res.targetUrl)) {
-        target = res.targetUrl;
-      }
-    } catch {
-      // Fall back to pre-resolved safe URL
-    }
-    if (!isSafeHref(target)) {
-      void navigate({to: '/partners/$slug', params: {slug: ad.sponsorSlug}});
-      return;
-    }
-    if (target.startsWith('/')) {
-      void navigate({href: target});
-      return;
-    }
-    window.open(target, '_blank', 'noopener,noreferrer');
+function resolveAdDestination(ad: ServedSponsorAd): {href: string; isExternal: boolean} {
+  const candidate = isSafeHref(ad.targetUrl) ? ad.targetUrl.trim() : ad.partnerPageUrl;
+  const href = isSafeHref(candidate) ? candidate : `/partners/${encodeURIComponent(ad.sponsorSlug)}`;
+  return {href, isExternal: /^https?:\/\//i.test(href)};
+}
+
+function AdActionLink({
+  ad,
+  className,
+  style,
+  children,
+}: {
+  ad: ServedSponsorAd;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const {href, isExternal} = resolveAdDestination(ad);
+  const handleTrack = () => {
+    api.recordAdClickBeacon(ad.campaignId);
   };
+  if (isExternal) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={handleTrack}
+        className={className}
+        style={style}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link to={href} onClick={handleTrack} className={className} style={style}>
+      {children}
+    </Link>
+  );
 }
 
 interface ActiveSlotAd {
@@ -232,8 +251,6 @@ function buildAdExclusions(
 export const ChatroomSponsorBanner: React.FC<{
   channelSlug: string;
 }> = ({channelSlug}) => {
-  const navigate = useNavigate();
-  const handleClick = useAdClickHandler(navigate);
   const device = useMemo(() => detectClientDevice(), []);
   const channelState = useChannelAdState(channelSlug);
 
@@ -318,9 +335,8 @@ export const ChatroomSponsorBanner: React.FC<{
           )}
         </Link>
 
-        <button
-          type="button"
-          onClick={() => void handleClick(ad)}
+        <AdActionLink
+          ad={ad}
           className="flex min-w-0 flex-1 items-center gap-2 rounded text-left transition hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
         >
           <span className="hidden shrink-0 text-[11px] font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
@@ -343,18 +359,17 @@ export const ChatroomSponsorBanner: React.FC<{
               <span>{ad.contextBadge || ad.windowBadge}</span>
             </span>
           )}
-        </button>
+        </AdActionLink>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleClick(ad)}
+          <AdActionLink
+            ad={ad}
             className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[36px]"
             style={{backgroundColor: accent}}
           >
             <span>{ad.ctaLabel || 'View'}</span>
-            {ad.targetUrl.startsWith('http') && <ExternalLink className="h-2.5 w-2.5" aria-hidden />}
-          </button>
+            {resolveAdDestination(ad).isExternal && <ExternalLink className="h-2.5 w-2.5" aria-hidden />}
+          </AdActionLink>
           <button
             type="button"
             onClick={() => dismissSlotAd(channelSlug, 'banner', ad.campaignId)}
@@ -384,8 +399,6 @@ function formatSponsorCategoryLabel(category?: string | null): string {
 export const ChatroomSponsoredCard: React.FC<{
   channelSlug: string;
 }> = ({channelSlug}) => {
-  const navigate = useNavigate();
-  const handleClick = useAdClickHandler(navigate);
   const device = useMemo(() => detectClientDevice(), []);
   const channelState = useChannelAdState(channelSlug);
   const [standaloneReady, setStandaloneReady] = useState(false);
@@ -562,13 +575,12 @@ export const ChatroomSponsoredCard: React.FC<{
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void handleClick(ad)}
+                <AdActionLink
+                  ad={ad}
                   className="mt-0.5 block text-left font-display text-sm font-bold text-black hover:underline dark:text-white"
                 >
                   {ad.headline}
-                </button>
+                </AdActionLink>
 
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400">
                   <span>{categoryLabel}</span>
@@ -592,9 +604,8 @@ export const ChatroomSponsoredCard: React.FC<{
           </div>
 
           {safeImageUrl && (
-            <button
-              type="button"
-              onClick={() => void handleClick(ad)}
+            <AdActionLink
+              ad={ad}
               className="block h-36 w-full overflow-hidden border-y border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
             >
               <MediaImage
@@ -610,19 +621,18 @@ export const ChatroomSponsoredCard: React.FC<{
                 }
                 className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
               />
-            </button>
+            </AdActionLink>
           )}
 
           <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2.5">
-            <Button
-              size="sm"
-              variant="primary"
+            <AdActionLink
+              ad={ad}
+              className={buttonVariants({variant: 'primary', size: 'sm'})}
               style={{backgroundColor: accent, borderColor: accent}}
-              onClick={() => void handleClick(ad)}
             >
               <span>{ad.ctaLabel || 'Learn more'}</span>
-              {ad.targetUrl.startsWith('http') && <ExternalLink className="h-3.5 w-3.5" aria-hidden />}
-            </Button>
+              {resolveAdDestination(ad).isExternal && <ExternalLink className="h-3.5 w-3.5" aria-hidden />}
+            </AdActionLink>
             <Link
               to="/partners/$slug"
               params={{slug: ad.sponsorSlug}}

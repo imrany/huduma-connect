@@ -3,6 +3,7 @@ import {useNavigate, useParams} from '@tanstack/react-router';
 import {KeyRound, Lock, Save, Shield, ShieldCheck, User} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
+import {AdminUserPartnershipsSection} from '../components/AdminUserPartnershipsSection.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
@@ -553,6 +554,12 @@ export const AdminUserEditPage: React.FC = () => {
                 </div>
               </AdminSettingsSection>
             )}
+
+            <AdminUserPartnershipsSection
+              userId={draft.id}
+              userName={draft.name || 'This user'}
+              isOnline={isOnline}
+            />
 
             <AdminSettingsSection
               id="edit-security"
