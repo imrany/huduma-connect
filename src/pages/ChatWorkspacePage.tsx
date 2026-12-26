@@ -5105,25 +5105,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
   /* ---------- Message pieces ---------- */
 
-  const mediaDelete = (
-    msg: ChatMessage,
-    label: string,
-    compact = false,
-    assetId?: number,
-    assetName?: string,
-  ) =>
-    msg.senderId === user.id && msg.id > 0 ? (
-      <button
-        type="button"
-        onClick={() => setDeleteConfirm({msg, mode: 'media', assetId, assetName})}
-        title={compact ? 'Delete attachment' : undefined}
-        className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS_RING}`}
-      >
-        <Trash2 className="h-3 w-3" />
-        <span>{label}</span>
-      </button>
-    ) : null;
-
   const renderAttachment = (msg: ChatMessage, insidePoll = false) => {
     const attachments = getMessageAttachments(msg);
     if (attachments.length === 0) return null;
@@ -5198,12 +5179,6 @@ export const ChatWorkspacePage: React.FC = () => {
                 }
               />
             </button>
-            {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name) && (
-              <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
-                <span className="truncate">{images[0].name || 'Photo'}</span>
-                {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name)}
-              </div>
-            )}
           </div>
         )}
 
@@ -5342,7 +5317,6 @@ export const ChatWorkspacePage: React.FC = () => {
                   <Maximize2 className="h-3 w-3" />
                   <span>Full</span>
                 </button>
-                {mediaDelete(msg, 'Delete media', false, vid.id, vid.name)}
               </div>
             </div>
           </div>
@@ -5386,7 +5360,6 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     </div>
                   </button>
-                  {mediaDelete(msg, 'Delete', true, doc.id, doc.name)}
                 </div>
               );
             })}
