@@ -9,12 +9,15 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Compass,
   Copy,
   CornerUpLeft,
   Download,
   ExternalLink,
   FileText,
+  Handshake,
   Hash,
+  HelpCircle,
   Image as ImageIcon,
   Info,
   Link2,
@@ -22,6 +25,7 @@ import {
   Lock,
   LogOut,
   Maximize2,
+  Megaphone,
   Menu,
   MessageCircle,
   Mic,
@@ -37,10 +41,14 @@ import {
   Send,
   Settings,
   Shield,
+  ShieldCheck,
   Smile,
+  Sparkles,
   Square,
+  Terminal,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
@@ -60,6 +68,16 @@ import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkP
 import {MarkdownComposer} from '../components/chat/MarkdownComposer.tsx';
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
 import {renderMarkdown} from '../lib/markdown.tsx';
+import {
+  SlashCommandPalette,
+  SlashCommandsHelpDialog,
+  detectSlashTrigger,
+  filterSlashCommands,
+  matchSubmittedSlashCommand,
+  type SlashArgOption,
+  type SlashCommandDef,
+  type SlashTrigger,
+} from '../components/chat/SlashCommandPalette.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
 import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLightbox.tsx';
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
@@ -519,6 +537,11 @@ export const DirectMessagesPage: React.FC = () => {
   const [composerPreviewUrl, setComposerPreviewUrl] = useState<string | null>(null);
   const [dismissedComposerUrls, setDismissedComposerUrls] = useState<ReadonlySet<string>>(new Set());
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
+  const [slashTrigger, setSlashTrigger] = useState<SlashTrigger | null>(null);
+  const [slashHighlightIdx, setSlashHighlightIdx] = useState(0);
+  const [showSlashHelp, setShowSlashHelp] = useState(false);
+  const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
   const [actionsMsgId, setActionsMsgId] = useState<number | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
@@ -724,7 +747,17 @@ export const DirectMessagesPage: React.FC = () => {
   const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
   const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
   const canManageSettings = hasAdminRight(user, 'canManageSettings');
+  const canSendBroadcasts = hasAdminRight(user, 'canSendBroadcasts');
   const isReadOnlyManager = Boolean(user?.role === 'manager' && !canParticipateInChat);
+
+  const {data: partnerOverview} = useQuery({
+    queryKey: ['partner-portal-me', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyPartnerOverview(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const isPartnerManager = Boolean(partnerOverview?.isPartnerManager);
 
   const activeConversation: DirectConversation | undefined = citizenToCitizenDmEnabled
     ? dmMessagesData?.conversation ||
@@ -1033,6 +1066,14 @@ export const DirectMessagesPage: React.FC = () => {
     allowRight: true,
     onSwipeRight: () => setMobileRightDrawerOpen(false),
   });
+
+  useEffect(() => {
+    setSlashHighlightIdx(0);
+  }, [slashTrigger?.mode, slashTrigger?.commandName, slashTrigger?.query]);
+
+  useEffect(() => {
+    setSlashTrigger(null);
+  }, [activeConversationId]);
 
   if (isAuthLoading || !user || isBootstrapLoading) return null;
 
@@ -1409,13 +1450,24 @@ export const DirectMessagesPage: React.FC = () => {
     }
   };
 
-  const handleSendMessage = async (e?: React.FormEvent) => {
+  const handleSendMessage = async (e?: React.FormEvent, overrideText?: string) => {
     if (e) e.preventDefault();
     if (!activeConversationId || isComposerLocked || sending) return;
 
-    const text = draft.trim();
+    const rawText = overrideText !== undefined ? overrideText : draft;
+    const text = rawText.trim();
     const filesToSend = attachedFiles;
     if (!text && filesToSend.length === 0) return;
+
+    if (overrideText === undefined && filesToSend.length === 0 && text.startsWith('/')) {
+      const matchedCmd = matchSubmittedSlashCommand(text, dmSlashCommands);
+      if (matchedCmd) {
+        setDraft('');
+        setSlashTrigger(null);
+        await matchedCmd.command.execute(matchedCmd.args);
+        return;
+      }
+    }
 
     if (!isOnline) {
       toast.warning('Reconnect to the internet to send private messages.');
@@ -2017,6 +2069,451 @@ export const DirectMessagesPage: React.FC = () => {
       },
     );
     return items;
+  };
+
+  const focusDmSearch = (initialQuery?: string) => {
+    if (initialQuery !== undefined) {
+      setSearchQuery(initialQuery);
+    }
+    const isDesktop =
+      typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
+    if (isDesktop) {
+      window.setTimeout(() => desktopSearchInputRef.current?.focus(), 0);
+    } else {
+      setMobileSearchOpen(true);
+      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+    }
+  };
+
+  const prefillDmSlashArg = (cmdName: string) => {
+    const next = `/${cmdName} `;
+    setDraft(next);
+    setSlashTrigger({mode: 'arg', commandName: cmdName, query: ''});
+    window.setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
+  };
+
+  const dmCallAction = (() => {
+    if (!activeConversation) return null;
+    const dmCall = voiceCall.getCallForDm(activeConversation.id);
+    const peerOnline =
+      onlineUserIds.includes(activeConversation.peer.id) ||
+      activeConversation.peer.isOnline;
+    const canCall = Boolean(peerOnline && isOnline && wsConnected);
+    const inThisCall = Boolean(dmCall && voiceCall.currentCall?.callId === dmCall.callId);
+    const callDisabled =
+      !dmCall && (!canCall || voiceCall.isConnecting || Boolean(voiceCall.currentCall));
+    if (callDisabled) return null;
+    return {
+      label: dmCall
+        ? inThisCall
+          ? 'Voice call in progress'
+          : 'Join voice call'
+        : `Voice call ${activeConversation.peer.name}`,
+      onClick: () => {
+        if (dmCall) {
+          if (!inThisCall) void voiceCall.joinCall(dmCall.callId);
+        } else {
+          void voiceCall.startDmCall(activeConversation.id);
+        }
+      },
+    };
+  })();
+
+  const dmSlashCommands: SlashCommandDef[] = (() => {
+    const cmds: SlashCommandDef[] = [
+      {
+        id: 'desk',
+        name: 'desk',
+        aliases: ['goto', 'room'],
+        argHint: '[name]',
+        description: 'Jump directly to a service desk or chatroom',
+        category: 'navigation',
+        keywords: ['channel', 'department', 'switch'],
+        prefersArgFill: true,
+        icon: <Hash className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillDmSlashArg('desk');
+            return;
+          }
+          const exact = channels.find(
+            (c) =>
+              c.slug.toLowerCase() === q ||
+              c.name.toLowerCase() === q ||
+              (c.shortCode && c.shortCode.toLowerCase() === q),
+          );
+          const partial =
+            exact ||
+            channels.find(
+              (c) =>
+                c.name.toLowerCase().includes(q) ||
+                c.slug.toLowerCase().includes(q) ||
+                (c.shortCode && c.shortCode.toLowerCase().includes(q)),
+            );
+          if (partial) {
+            openChannel(partial.slug);
+          } else {
+            toast.warning(`No accessible desk or room matched "${args.trim()}".`);
+          }
+        },
+      },
+      {
+        id: 'dm',
+        name: 'dm',
+        aliases: ['message', 'pm'],
+        argHint: '[user]',
+        description: 'Switch to another direct message conversation',
+        category: 'navigation',
+        keywords: ['private', 'chat', 'user'],
+        prefersArgFill: true,
+        icon: <MessageCircle className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillDmSlashArg('dm');
+            return;
+          }
+          const existing = dmConversations.find((c) =>
+            c.peer.name.toLowerCase().includes(q),
+          );
+          if (existing) {
+            openConversation(existing.id);
+            return;
+          }
+          const peer = (dmUsersData?.users || []).find(
+            (u) => u.id !== user.id && u.name.toLowerCase().includes(q),
+          );
+          if (peer) {
+            void handleStartConversationWithUser(peer);
+          } else {
+            toast.warning(`No user matched "${args.trim()}".`);
+          }
+        },
+      },
+      {
+        id: 'events',
+        name: 'events',
+        description: 'Open Huduma Centre upcoming events and clinics',
+        category: 'navigation',
+        keywords: ['calendar', 'schedule', 'rsvp'],
+        icon: <CalendarDays className="h-4 w-4" />,
+        execute: openEventsHub,
+      },
+      {
+        id: 'centre',
+        name: 'centre',
+        aliases: ['center', 'home'],
+        description: 'Open the Huduma Centre overview page',
+        category: 'navigation',
+        keywords: ['overview', 'hours'],
+        icon: <Building2 className="h-4 w-4" />,
+        execute: () => void navigate({to: '/centre'}),
+      },
+      {
+        id: 'directory',
+        name: 'directory',
+        aliases: ['desks'],
+        description: 'Browse all Departments & Service Desks',
+        category: 'navigation',
+        keywords: ['departments', 'services'],
+        icon: <Compass className="h-4 w-4" />,
+        execute: () => void navigate({to: '/departments'}),
+      },
+    ];
+
+    if (user.role === 'citizen') {
+      cmds.push({
+        id: 'verify',
+        name: 'verify',
+        aliases: ['id'],
+        description: 'Verify your National ID or check verification status',
+        category: 'navigation',
+        keywords: ['national id', 'kyc'],
+        icon: <ShieldCheck className="h-4 w-4" />,
+        execute: () => void navigate({to: '/settings/national-id'}),
+      });
+    }
+
+    cmds.push(
+      {
+        id: 'poster',
+        name: 'poster',
+        aliases: ['qr'],
+        description: 'Open the shareable Centre QR code poster',
+        category: 'navigation',
+        keywords: ['print', 'qr'],
+        icon: <QrCode className="h-4 w-4" />,
+        execute: () => void navigate({to: '/poster', search: {type: 'centre'}}),
+      },
+      {
+        id: 'settings',
+        name: 'settings',
+        description: 'Open account, theme, and notification settings',
+        category: 'navigation',
+        keywords: ['preferences', 'profile'],
+        icon: <Settings className="h-4 w-4" />,
+        execute: () => void navigate({to: '/settings'}),
+      },
+      {
+        id: 'search',
+        name: 'search',
+        aliases: ['find'],
+        argHint: '[query]',
+        description: 'Search messages in this direct conversation',
+        category: 'chat',
+        keywords: ['filter', 'messages'],
+        icon: <Search className="h-4 w-4" />,
+        execute: (args) => focusDmSearch(args ? args.trim() : undefined),
+      },
+      {
+        id: 'profile',
+        name: 'profile',
+        aliases: ['members', 'info'],
+        description: activeConversation
+          ? `View ${activeConversation.peer.name}’s profile details`
+          : 'View conversation profile panel',
+        category: 'chat',
+        keywords: ['details', 'user'],
+        icon: <Users className="h-4 w-4" />,
+        execute: () => {
+          const isXl =
+            typeof window !== 'undefined' &&
+            window.matchMedia('(min-width: 1280px)').matches;
+          if (isXl) {
+            setSidePanelOpen(true);
+          } else {
+            setMobileRightDrawerOpen(true);
+          }
+        },
+      },
+    );
+
+    if (dmCallAction) {
+      cmds.push({
+        id: 'call',
+        name: 'call',
+        aliases: ['voice'],
+        description: dmCallAction.label,
+        category: 'chat',
+        keywords: ['audio', 'phone'],
+        icon: <Phone className="h-4 w-4" />,
+        execute: () => dmCallAction.onClick(),
+      });
+    }
+
+    if (!isComposerLocked) {
+      cmds.push(
+        {
+          id: 'shrug',
+          name: 'shrug',
+          argHint: '[message]',
+          description: 'Append ¯\\_(ツ)_/¯ to your message and send',
+          category: 'chat',
+          keywords: ['emoticon', 'kaomoji'],
+          icon: <Smile className="h-4 w-4" />,
+          execute: (args) => {
+            const payload = args ? `${args} ¯\\_(ツ)_/¯` : '¯\\_(ツ)_/¯';
+            void handleSendMessage(undefined, payload);
+          },
+        },
+        {
+          id: 'me',
+          name: 'me',
+          argHint: '[action]',
+          description: 'Send an italicized status or action message',
+          category: 'chat',
+          keywords: ['action', 'emote'],
+          prefersArgFill: true,
+          icon: <Sparkles className="h-4 w-4" />,
+          execute: (args) => {
+            const clean = args.trim();
+            if (!clean) {
+              prefillDmSlashArg('me');
+              return;
+            }
+            void handleSendMessage(undefined, `*${clean}*`);
+          },
+        },
+      );
+    }
+
+    if (isAdminOrManager) {
+      cmds.push({
+        id: 'admin',
+        name: 'admin',
+        aliases: ['console'],
+        description: 'Open the Huduma Centre Admin Console',
+        category: 'admin',
+        roleBadge: 'Admin',
+        keywords: ['dashboard', 'moderation'],
+        icon: <Shield className="h-4 w-4" />,
+        execute: () => void navigate({to: '/admin'}),
+      });
+    }
+
+    if (user.role === 'admin' || canSendBroadcasts) {
+      cmds.push({
+        id: 'broadcast',
+        name: 'broadcast',
+        aliases: ['announce'],
+        description: 'Compose and publish a centre-wide broadcast announcement',
+        category: 'admin',
+        roleBadge: 'Admin',
+        keywords: ['announcement', 'alert'],
+        icon: <Megaphone className="h-4 w-4" />,
+        execute: () => void navigate({to: '/admin/broadcasts/new'}),
+      });
+    }
+
+    if (isPartnerManager) {
+      cmds.push({
+        id: 'partner',
+        name: 'partner',
+        aliases: ['campaigns'],
+        description: 'Open your Partner Portal to manage partnerships & campaigns',
+        category: 'admin',
+        roleBadge: 'Partner',
+        keywords: ['sponsor', 'campaigns', 'portal'],
+        icon: <Handshake className="h-4 w-4" />,
+        execute: () => void navigate({to: '/partner'}),
+      });
+    }
+
+    cmds.push({
+      id: 'help',
+      name: 'help',
+      aliases: ['commands'],
+      description: 'Browse all available slash commands and shortcuts',
+      category: 'chat',
+      keywords: ['guide', 'shortcuts', 'list'],
+      icon: <HelpCircle className="h-4 w-4" />,
+      execute: () => setShowSlashHelp(true),
+    });
+
+    return cmds;
+  })();
+
+  const filteredDmSlashCommands =
+    slashTrigger?.mode === 'command'
+      ? filterSlashCommands(dmSlashCommands, slashTrigger.query)
+      : [];
+
+  const dmSlashArgOptions: SlashArgOption[] = (() => {
+    if (!slashTrigger || slashTrigger.mode !== 'arg') return [];
+    const q = slashTrigger.query.trim().toLowerCase();
+    if (
+      slashTrigger.commandName === 'desk' ||
+      slashTrigger.commandName === 'goto' ||
+      slashTrigger.commandName === 'room'
+    ) {
+      return channels
+        .filter((c) => {
+          if (!q) return true;
+          return (
+            c.name.toLowerCase().includes(q) ||
+            c.slug.toLowerCase().includes(q) ||
+            (c.shortCode && c.shortCode.toLowerCase().includes(q))
+          );
+        })
+        .slice(0, 14)
+        .map((c) => {
+          const isGroup = Boolean(c.isGeneral || c.roomType === 'custom');
+          return {
+            id: `room-${c.id}`,
+            label: c.isGeneral ? '#general' : isGroup ? `#${c.name}` : c.name,
+            sublabel: c.shortCode
+              ? `${c.shortCode}${c.counterNumber ? ` · ${c.counterNumber}` : ''}`
+              : isGroup
+                ? 'Community chatroom'
+                : 'Service desk',
+            icon: isGroup ? (
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                <Hash className="h-3.5 w-3.5" />
+              </span>
+            ) : (
+              <div
+                style={{backgroundColor: c.accentColor || '#059669'}}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold text-white"
+              >
+                {c.shortCode || c.name.slice(0, 2).toUpperCase()}
+              </div>
+            ),
+            onSelect: () => {
+              setDraft('');
+              setSlashTrigger(null);
+              openChannel(c.slug);
+            },
+          };
+        });
+    }
+
+    if (slashTrigger.commandName === 'dm') {
+      const seenPeerIds = new Set<number>();
+      const opts: SlashArgOption[] = [];
+      for (const conv of dmConversations) {
+        if (q && !conv.peer.name.toLowerCase().includes(q)) continue;
+        seenPeerIds.add(conv.peer.id);
+        opts.push({
+          id: `dm-${conv.id}`,
+          label: conv.peer.name,
+          sublabel: `${roleLabel(conv.peer.role)} · Recent chat`,
+          badge: conv.id === activeConversation?.id ? 'Current' : undefined,
+          icon: (
+            <UserAvatar
+              name={conv.peer.name}
+              color={conv.peer.avatarColor}
+              src={conv.peer.avatarUrl}
+              size="xs"
+              online={onlineUserIds.includes(conv.peer.id) || conv.peer.isOnline}
+            />
+          ),
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            openConversation(conv.id);
+          },
+        });
+      }
+      for (const peer of dmUsersData?.users || []) {
+        if (peer.id === user.id || seenPeerIds.has(peer.id)) continue;
+        if (q && !peer.name.toLowerCase().includes(q)) continue;
+        opts.push({
+          id: `peer-${peer.id}`,
+          label: peer.name,
+          sublabel: `${roleLabel(peer.role)} · Start private chat`,
+          icon: (
+            <UserAvatar
+              name={peer.name}
+              color={peer.avatarColor}
+              src={peer.avatarUrl}
+              size="xs"
+              online={onlineUserIds.includes(peer.id) || peer.isOnline}
+            />
+          ),
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            void handleStartConversationWithUser(peer);
+          },
+        });
+      }
+      return opts.slice(0, 14);
+    }
+
+    return [];
+  })();
+
+  const handleSelectDmSlashCommand = (cmd: SlashCommandDef, mode: 'run' | 'fill' = 'run') => {
+    if (mode === 'fill' && cmd.prefersArgFill) {
+      prefillDmSlashArg(cmd.name);
+      return;
+    }
+    setDraft('');
+    setSlashTrigger(null);
+    void cmd.execute('');
   };
 
   const channelRow = (
@@ -3104,6 +3601,7 @@ export const DirectMessagesPage: React.FC = () => {
                       className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
                     />
                     <input
+                      ref={desktopSearchInputRef}
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
@@ -3158,6 +3656,7 @@ export const DirectMessagesPage: React.FC = () => {
           {mobileSearchOpen && activeConversation && (
             <div className="border-b border-neutral-200 px-3 py-2 dark:border-neutral-800 md:hidden">
               <input
+                ref={mobileSearchInputRef}
                 type="search"
                 autoFocus
                 value={searchQuery}
@@ -4243,6 +4742,36 @@ export const DirectMessagesPage: React.FC = () => {
                                     </div>
                                   )}
 
+                                  <SlashCommandPalette
+                                    open={Boolean(slashTrigger)}
+                                    mode={slashTrigger?.mode || 'command'}
+                                    headerTitle={
+                                      slashTrigger?.mode === 'arg'
+                                        ? slashTrigger.commandName === 'dm'
+                                          ? 'Switch direct message'
+                                          : 'Switch to service desk or room'
+                                        : 'Slash commands'
+                                    }
+                                    commands={filteredDmSlashCommands}
+                                    argOptions={dmSlashArgOptions}
+                                    highlightIdx={slashHighlightIdx}
+                                    emptyLabel={
+                                      slashTrigger?.mode === 'arg'
+                                        ? slashTrigger.commandName === 'dm'
+                                          ? 'No matching users or conversations.'
+                                          : 'No matching service desks or rooms.'
+                                        : 'No matching command. Try /help.'
+                                    }
+                                    accentColor="#059669"
+                                    onSelectCommand={(cmd) =>
+                                      handleSelectDmSlashCommand(
+                                        cmd,
+                                        cmd.prefersArgFill ? 'fill' : 'run',
+                                      )
+                                    }
+                                    onSelectArgOption={(opt) => opt.onSelect()}
+                                  />
+
                                   <input
                                     ref={fileInputRef}
                                     type="file"
@@ -4307,8 +4836,9 @@ export const DirectMessagesPage: React.FC = () => {
                                           addPendingFiles(pastedFiles);
                                         }
                                       }}
-                                      onValueChange={(val) => {
+                                      onValueChange={(val, caret) => {
                                         setDraft(val);
+                                        setSlashTrigger(detectSlashTrigger(val, caret));
                                         if (activeConversationId) {
                                           if (val.trim().length > 0) {
                                             sendDmTyping(activeConversationId);
@@ -4319,6 +4849,83 @@ export const DirectMessagesPage: React.FC = () => {
                                       }}
                                       onKeyDown={(e) => {
                                         if (e.nativeEvent.isComposing) return;
+                                        if (slashTrigger) {
+                                          const activeLen =
+                                            slashTrigger.mode === 'command'
+                                              ? filteredDmSlashCommands.length
+                                              : dmSlashArgOptions.length;
+                                          if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            setSlashTrigger(null);
+                                            return;
+                                          }
+                                          if (activeLen > 0) {
+                                            if (e.key === 'ArrowDown') {
+                                              e.preventDefault();
+                                              setSlashHighlightIdx((idx) => (idx + 1) % activeLen);
+                                              return;
+                                            }
+                                            if (e.key === 'ArrowUp') {
+                                              e.preventDefault();
+                                              setSlashHighlightIdx(
+                                                (idx) => (idx - 1 + activeLen) % activeLen,
+                                              );
+                                              return;
+                                            }
+                                            if (e.key === 'Tab') {
+                                              e.preventDefault();
+                                              if (slashTrigger.mode === 'command') {
+                                                const picked =
+                                                  filteredDmSlashCommands[
+                                                    Math.min(slashHighlightIdx, activeLen - 1)
+                                                  ];
+                                                if (picked) {
+                                                  handleSelectDmSlashCommand(
+                                                    picked,
+                                                    picked.prefersArgFill ? 'fill' : 'run',
+                                                  );
+                                                }
+                                              } else {
+                                                const pickedOpt =
+                                                  dmSlashArgOptions[
+                                                    Math.min(slashHighlightIdx, activeLen - 1)
+                                                  ];
+                                                pickedOpt?.onSelect();
+                                              }
+                                              return;
+                                            }
+                                            if (e.key === 'Enter' && !e.shiftKey) {
+                                              e.preventDefault();
+                                              if (slashTrigger.mode === 'command') {
+                                                const picked =
+                                                  filteredDmSlashCommands[
+                                                    Math.min(slashHighlightIdx, activeLen - 1)
+                                                  ];
+                                                if (picked) {
+                                                  handleSelectDmSlashCommand(
+                                                    picked,
+                                                    picked.prefersArgFill ? 'fill' : 'run',
+                                                  );
+                                                }
+                                              } else {
+                                                const pickedOpt =
+                                                  dmSlashArgOptions[
+                                                    Math.min(slashHighlightIdx, activeLen - 1)
+                                                  ];
+                                                pickedOpt?.onSelect();
+                                              }
+                                              return;
+                                            }
+                                          } else if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            if (slashTrigger.mode === 'arg') {
+                                              void handleSendMessage();
+                                            } else {
+                                              toast.info('Unknown command. Type /help to see available commands.');
+                                            }
+                                            return;
+                                          }
+                                        }
                                         if (e.key === 'Enter' && !e.shiftKey) {
                                           e.preventDefault();
                                           void handleSendMessage();
@@ -4975,6 +5582,15 @@ export const DirectMessagesPage: React.FC = () => {
         video={lightboxVideo}
         onClose={() => setLightboxVideo(null)}
         formatBytes={formatBytes}
+      />
+      <SlashCommandsHelpDialog
+        open={showSlashHelp}
+        onOpenChange={setShowSlashHelp}
+        commands={dmSlashCommands}
+        accentColor="#059669"
+        onRunOrFill={(cmd) =>
+          handleSelectDmSlashCommand(cmd, cmd.prefersArgFill ? 'fill' : 'run')
+        }
       />
     </div>
   );

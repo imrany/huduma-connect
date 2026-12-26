@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Compass,
   Copy,
   CornerUpLeft,
   Download,
@@ -28,16 +29,20 @@ import {
   EyeOff,
   FileText,
   Film,
+  Handshake,
   Hash,
+  HelpCircle,
   Image as ImageIcon,
   Inbox,
   Info,
   KeyRound,
   Link2,
+  ListChecks,
   Loader2,
   Lock,
   LogOut,
   Maximize2,
+  Megaphone,
   Menu,
   MessageCircle,
   MessageSquare,
@@ -62,8 +67,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smile,
+  Sparkles,
   Square,
   Sun,
+  Terminal,
   Trash2,
   Upload,
   UserCheck,
@@ -92,6 +99,16 @@ import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkP
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
 import {PollCard} from '../components/chat/PollCard.tsx';
 import {PollComposerDialog} from '../components/chat/PollComposerDialog.tsx';
+import {
+  SlashCommandPalette,
+  SlashCommandsHelpDialog,
+  detectSlashTrigger,
+  filterSlashCommands,
+  matchSubmittedSlashCommand,
+  type SlashArgOption,
+  type SlashCommandDef,
+  type SlashTrigger,
+} from '../components/chat/SlashCommandPalette.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
 import {InquiryFeedbackCard} from '../components/chat/InquiryFeedbackCard.tsx';
 import {ChatroomSponsorBanner, ChatroomSponsoredCard} from '../components/chat/SponsorAdUnits.tsx';
@@ -785,6 +802,11 @@ export const ChatWorkspacePage: React.FC = () => {
     query: string;
   } | null>(null);
   const [mentionHighlightIdx, setMentionHighlightIdx] = useState(0);
+  const [slashTrigger, setSlashTrigger] = useState<SlashTrigger | null>(null);
+  const [slashHighlightIdx, setSlashHighlightIdx] = useState(0);
+  const [showSlashHelp, setShowSlashHelp] = useState(false);
+  const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{
     msg: ChatMessage;
@@ -1029,6 +1051,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setReplyToMessage(null);
     setSelectedRecipient(null);
     setMentionTrigger(null);
+    setSlashTrigger(null);
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setContextMenu(null);
@@ -1124,6 +1147,15 @@ export const ChatWorkspacePage: React.FC = () => {
     () => (citizenToCitizenDmEnabled ? dmConversationsData?.conversations || [] : []),
     [citizenToCitizenDmEnabled, dmConversationsData],
   );
+
+  const {data: partnerOverview} = useQuery({
+    queryKey: ['partner-portal-me', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyPartnerOverview(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const isPartnerManager = Boolean(partnerOverview?.isPartnerManager);
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
     queryKey: ['channels', user?.id],
@@ -1243,6 +1275,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
   const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
   const canManageEvents = hasAdminRight(user, 'canManageEvents');
+  const canSendBroadcasts = hasAdminRight(user, 'canSendBroadcasts');
   const isDeptBlocked = Boolean(activeChannel && !activeChannel.isGeneral && activeChannel.isBlocked);
 
   const canManageInquiries = Boolean(
@@ -2604,6 +2637,14 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const detectMentionTrigger = (text: string, caretIndex: number | null) => {
+    const slash = detectSlashTrigger(text, caretIndex);
+    if (slash) {
+      setSlashTrigger(slash);
+      setMentionTrigger(null);
+      return;
+    }
+    setSlashTrigger(null);
+
     const pos = typeof caretIndex === 'number' ? caretIndex : text.length;
     const beforeCaret = text.slice(0, pos);
     const match = beforeCaret.match(/(?:^|\s)@([^\s@]*)$/);
@@ -3242,9 +3283,25 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleSendMessage = async (e?: React.FormEvent) => {
+  const handleSendMessage = async (e?: React.FormEvent, overrideText?: string) => {
     if (e) e.preventDefault();
     if (!activeChannel || isReadOnlyManager || isDeptBlocked || sending) return;
+
+    const rawText = overrideText !== undefined ? overrideText : draft;
+    const text = rawText.trim();
+    const filesToSend = attachedFiles;
+    if (!text && filesToSend.length === 0) return;
+
+    if (overrideText === undefined && filesToSend.length === 0 && text.startsWith('/')) {
+      const matchedCmd = matchSubmittedSlashCommand(text, slashCommands);
+      if (matchedCmd) {
+        setDraft('');
+        setSlashTrigger(null);
+        await matchedCmd.command.execute(matchedCmd.args);
+        return;
+      }
+    }
+
     if (
       canManageInquiries &&
       selectedCitizenId !== null &&
@@ -3253,10 +3310,6 @@ export const ChatWorkspacePage: React.FC = () => {
       toast.error('Claim this inquiry before sending a reply.');
       return;
     }
-
-    const text = draft.trim();
-    const filesToSend = attachedFiles;
-    if (!text && filesToSend.length === 0) return;
 
     if (text) {
       const check = checkTextAppropriateness(text, {
@@ -4127,6 +4180,779 @@ export const ChatWorkspacePage: React.FC = () => {
         : canManageInquiries
           ? 'Select a conversation, or type @ to pick a client'
           : `Message ${activeChannel?.name ?? 'the desk'}`;
+
+  const isSelectedInquiryLocked = Boolean(
+    canManageInquiries && selectedInquiry && selectedInquiry.canOpen === false,
+  );
+  const hasOpenThreadControls = Boolean(
+    canManageInquiries && selectedInquiry && !isSelectedInquiryLocked,
+  );
+
+  const workspaceVoiceCallAction: {
+    label: string;
+    isActive: boolean;
+    onClick: () => void;
+  } | null = (() => {
+    if (!activeChannel || !user) return null;
+    const isGroupCallRoom = Boolean(activeChannel.isGeneral || isCustomRoom);
+    if (isGroupCallRoom) {
+      const roomCall = voiceCall.getCallForChannel(activeChannel.id);
+      const isInRoomCall = Boolean(
+        roomCall && voiceCall.currentCall?.callId === roomCall.callId,
+      );
+      const canStartRoomCall = onlineUserIds.length > 1 && isOnline && wsConnected;
+      const disabled =
+        !roomCall &&
+        (!canStartRoomCall ||
+          voiceCall.isConnecting ||
+          Boolean(voiceCall.currentCall));
+      if (disabled) return null;
+      return {
+        label: roomCall
+          ? isInRoomCall
+            ? 'In voice call'
+            : `Join voice call (${roomCall.participantCount})`
+          : 'Start voice call',
+        isActive: Boolean(roomCall),
+        onClick: () => {
+          if (roomCall) {
+            if (!isInRoomCall) void voiceCall.joinCall(roomCall.callId);
+          } else {
+            void voiceCall.startChannelCall(activeChannel.id);
+          }
+        },
+      };
+    }
+    if (user.role === 'citizen') {
+      const inqCall = voiceCall.getCallForInquiry(activeChannel.id, user.id);
+      const canCallInquiry = Boolean(
+        isOnline && wsConnected && onlineUserIds.length > 1,
+      );
+      const disabled =
+        !inqCall &&
+        (!canCallInquiry ||
+          voiceCall.isConnecting ||
+          Boolean(voiceCall.currentCall));
+      if (disabled) return null;
+      return {
+        label: inqCall ? 'Join voice call' : 'Call assigned officer',
+        isActive: Boolean(inqCall),
+        onClick: () => {
+          if (inqCall) {
+            if (voiceCall.currentCall?.callId !== inqCall.callId) {
+              void voiceCall.joinCall(inqCall.callId);
+            }
+          } else {
+            void voiceCall.startInquiryCall(activeChannel.id, user.id);
+          }
+        },
+      };
+    }
+    if (
+      selectedInquiry &&
+      (selectedInquiry.assignedOfficerId === user.id || isAdminOrManager)
+    ) {
+      const inqCall = voiceCall.getCallForInquiry(
+        activeChannel.id,
+        selectedInquiry.citizenId,
+      );
+      const citizenOnline = onlineUserIds.includes(selectedInquiry.citizenId);
+      const disabled =
+        !inqCall &&
+        (!citizenOnline ||
+          !wsConnected ||
+          voiceCall.isConnecting ||
+          Boolean(voiceCall.currentCall));
+      if (disabled) return null;
+      return {
+        label: inqCall ? 'Join voice call' : `Call ${selectedInquiry.citizenName}`,
+        isActive: Boolean(inqCall),
+        onClick: () => {
+          if (inqCall) {
+            if (voiceCall.currentCall?.callId !== inqCall.callId) {
+              void voiceCall.joinCall(inqCall.callId);
+            }
+          } else {
+            void voiceCall.startInquiryCall(
+              activeChannel.id,
+              selectedInquiry.citizenId,
+            );
+          }
+        },
+      };
+    }
+    return null;
+  })();
+
+  const focusRoomSearch = (initialQuery?: string) => {
+    if (initialQuery !== undefined) {
+      setSearchQuery(initialQuery);
+    }
+    const isDesktop =
+      typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
+    if (isDesktop) {
+      window.setTimeout(() => desktopSearchInputRef.current?.focus(), 0);
+    } else {
+      setMobileSearchOpen(true);
+      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+    }
+  };
+
+  const prefillSlashArg = (cmdName: string) => {
+    const next = `/${cmdName} `;
+    setDraft(next);
+    setMentionTrigger(null);
+    setSlashTrigger({mode: 'arg', commandName: cmdName, query: ''});
+    window.setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
+  };
+
+  const slashCommands = useMemo<SlashCommandDef[]>(() => {
+    const cmds: SlashCommandDef[] = [
+      {
+        id: 'desk',
+        name: 'desk',
+        aliases: ['goto', 'room'],
+        argHint: '[name]',
+        description: 'Jump directly to a service desk or chatroom',
+        category: 'navigation',
+        keywords: ['channel', 'department', 'switch', 'navigate'],
+        prefersArgFill: true,
+        icon: <Hash className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            prefillSlashArg('desk');
+            return;
+          }
+          const exact = channels.find(
+            (c) =>
+              c.slug.toLowerCase() === q ||
+              c.name.toLowerCase() === q ||
+              (c.shortCode && c.shortCode.toLowerCase() === q),
+          );
+          const partial =
+            exact ||
+            channels.find(
+              (c) =>
+                c.name.toLowerCase().includes(q) ||
+                c.slug.toLowerCase().includes(q) ||
+                (c.shortCode && c.shortCode.toLowerCase().includes(q)),
+            );
+          if (partial) {
+            openChannel(partial.slug);
+          } else {
+            toast.warning(`No accessible desk or room matched "${args.trim()}".`);
+          }
+        },
+      },
+    ];
+
+    if (citizenToCitizenDmEnabled && !isReadOnlyManager) {
+      cmds.push({
+        id: 'dm',
+        name: 'dm',
+        aliases: ['message', 'pm'],
+        argHint: '[user]',
+        description: 'Open Direct Messages or chat privately with a user',
+        category: 'navigation',
+        keywords: ['private', 'direct', 'chat'],
+        prefersArgFill: true,
+        icon: <MessageCircle className="h-4 w-4" />,
+        execute: (args) => {
+          const q = args.trim().toLowerCase();
+          if (!q) {
+            void navigate({to: '/dm'});
+            return;
+          }
+          const existing = dmConversations.find((c) =>
+            c.peer.name.toLowerCase().includes(q),
+          );
+          if (existing) {
+            void navigate({
+              to: '/dm/$conversationId',
+              params: {conversationId: String(existing.id)},
+            });
+            return;
+          }
+          const participant = channelParticipants.find(
+            (p) => p.id !== user?.id && p.name.toLowerCase().includes(q),
+          );
+          if (participant) {
+            void handleStartPrivateChat(participant.id, participant.role);
+          } else {
+            toast.warning(`No user matched "${args.trim()}".`);
+          }
+        },
+      });
+    }
+
+    cmds.push(
+      {
+        id: 'events',
+        name: 'events',
+        description: 'Open Huduma Centre upcoming events and outreach clinics',
+        category: 'navigation',
+        keywords: ['calendar', 'clinic', 'schedule', 'rsvp'],
+        icon: <CalendarDays className="h-4 w-4" />,
+        execute: () => openEventsHub(null),
+      },
+      {
+        id: 'centre',
+        name: 'centre',
+        aliases: ['center', 'home'],
+        description: 'Open the Huduma Centre overview and services page',
+        category: 'navigation',
+        keywords: ['overview', 'hours', 'public'],
+        icon: <Building2 className="h-4 w-4" />,
+        execute: () => void navigate({to: '/centre'}),
+      },
+      {
+        id: 'directory',
+        name: 'directory',
+        aliases: ['desks'],
+        description: 'Browse the full Departments & Service Desks directory',
+        category: 'navigation',
+        keywords: ['departments', 'list', 'services'],
+        icon: <Compass className="h-4 w-4" />,
+        execute: () => void navigate({to: '/departments'}),
+      },
+    );
+
+    if (user?.role === 'citizen') {
+      cmds.push({
+        id: 'verify',
+        name: 'verify',
+        aliases: ['id'],
+        description: 'Verify your National ID or check verification status',
+        category: 'navigation',
+        keywords: ['national id', 'kyc', 'identity'],
+        icon: <ShieldCheck className="h-4 w-4" />,
+        execute: () => void navigate({to: '/settings/national-id'}),
+      });
+    }
+
+    cmds.push(
+      {
+        id: 'poster',
+        name: 'poster',
+        aliases: ['qr'],
+        description: 'Open the shareable QR code poster studio',
+        category: 'navigation',
+        keywords: ['print', 'qr code', 'flyer'],
+        icon: <QrCode className="h-4 w-4" />,
+        execute: () =>
+          void navigate({
+            to: '/poster',
+            search:
+              canRequestPoster && isDepartmentRoom && activeChannel
+                ? {type: 'department', dept: activeChannel.slug}
+                : {type: 'centre'},
+          }),
+      },
+      {
+        id: 'settings',
+        name: 'settings',
+        description: 'Open your account, theme, and notification settings',
+        category: 'navigation',
+        keywords: ['preferences', 'profile', 'dark mode', 'notifications'],
+        icon: <Settings className="h-4 w-4" />,
+        execute: () => void navigate({to: '/settings'}),
+      },
+      {
+        id: 'search',
+        name: 'search',
+        aliases: ['find'],
+        argHint: '[query]',
+        description: 'Search messages in the current room or inquiry',
+        category: 'chat',
+        keywords: ['filter', 'messages', 'history'],
+        icon: <Search className="h-4 w-4" />,
+        execute: (args) => focusRoomSearch(args ? args.trim() : undefined),
+      },
+    );
+
+    if (activeChannel) {
+      cmds.push(
+        {
+          id: 'info',
+          name: 'info',
+          aliases: ['rules', 'about'],
+          description: 'Open the current room rules, description & requirements',
+          category: 'chat',
+          keywords: ['guidelines', 'requirements', 'drawer'],
+          icon: <BookOpen className="h-4 w-4" />,
+          execute: () => setRulesDrawerChannel(activeChannel),
+        },
+        {
+          id: 'members',
+          name: 'members',
+          aliases: ['profile'],
+          description: selectedInquiry
+            ? 'Open the selected citizen profile panel'
+            : 'View room members and online participants',
+          category: 'chat',
+          keywords: ['online', 'people', 'users', 'client'],
+          icon: <Users className="h-4 w-4" />,
+          execute: () => {
+            const isXl =
+              typeof window !== 'undefined' &&
+              window.matchMedia('(min-width: 1280px)').matches;
+            if (isXl) {
+              setSidePanelOpen(true);
+            } else {
+              setMobileRightDrawerOpen(true);
+            }
+          },
+        },
+      );
+    }
+
+    const activeHours = isDepartmentRoom
+      ? activeChannel?.serviceHours?.trim()
+      : branding?.serviceHours?.trim();
+    if (activeHours || isDepartmentRoom) {
+      cmds.push({
+        id: 'hours',
+        name: 'hours',
+        description: 'Check live opening status and service hours (EAT)',
+        category: 'chat',
+        keywords: ['open', 'closed', 'schedule', 'time'],
+        icon: <Clock className="h-4 w-4" />,
+        execute: () => {
+          const status = getDeskOpenStatus(activeHours);
+          const place = activeChannel?.name || centreName;
+          const counter =
+            activeChannel && (activeChannel.counterNumber || activeChannel.floorWing)
+              ? ` · ${[activeChannel.counterNumber, activeChannel.floorWing].filter(Boolean).join(', ')}`
+              : '';
+          if (!activeHours) {
+            toast.info(`Service hours are not configured yet for ${place}.`);
+          } else {
+            const statusText =
+              status.isOpen === null
+                ? activeHours
+                : `${status.label}${status.detail ? ` (${status.detail})` : ''} · ${activeHours}`;
+            toast.info(`${place}${counter}: ${statusText}`);
+          }
+        },
+      });
+    }
+
+    if (workspaceVoiceCallAction) {
+      cmds.push({
+        id: 'call',
+        name: 'call',
+        aliases: ['voice'],
+        description: workspaceVoiceCallAction.label,
+        category: 'chat',
+        keywords: ['audio', 'phone', 'join'],
+        icon: <Phone className="h-4 w-4" />,
+        execute: () => workspaceVoiceCallAction.onClick(),
+      });
+    }
+
+    if (!isDepartmentRoom && isOnline && !isReadOnlyManager && !isDeptBlocked) {
+      cmds.push({
+        id: 'poll',
+        name: 'poll',
+        aliases: ['vote'],
+        description: 'Create an interactive community poll in this room',
+        category: 'chat',
+        keywords: ['survey', 'question', 'vote'],
+        icon: <BarChart3 className="h-4 w-4" />,
+        execute: () => setShowPollComposer(true),
+      });
+    }
+
+    if (
+      isDepartmentRoom &&
+      activeChannel &&
+      !isReadOnlyManager &&
+      !isDeptBlocked &&
+      (activeChannel.servicesOffered ||
+        activeChannel.serviceHours ||
+        activeChannel.counterNumber ||
+        activeChannel.rules)
+    ) {
+      cmds.push({
+        id: 'checklist',
+        name: 'checklist',
+        aliases: ['services'],
+        description: 'Insert this desk’s services, counter & hours summary into draft',
+        category: 'chat',
+        keywords: ['requirements', 'summary', 'template'],
+        icon: <ListChecks className="h-4 w-4" />,
+        execute: () => {
+          const lines: string[] = [`**${activeChannel.name}**`];
+          const loc = [activeChannel.counterNumber, activeChannel.floorWing]
+            .map((v) => v?.trim())
+            .filter(Boolean)
+            .join(' · ');
+          if (loc) lines.push(`Location: ${loc}`);
+          if (activeChannel.serviceHours?.trim()) {
+            lines.push(`Hours: ${activeChannel.serviceHours.trim()}`);
+          }
+          if (activeChannel.servicesOffered?.trim()) {
+            lines.push(`Services: ${activeChannel.servicesOffered.trim()}`);
+          }
+          if (activeChannel.requiresFaceVerification) {
+            lines.push('Face ID verification required before starting.');
+          }
+          setDraft(lines.join('\n'));
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        },
+      });
+    }
+
+    if (!isReadOnlyManager && !isDeptBlocked) {
+      cmds.push(
+        {
+          id: 'shrug',
+          name: 'shrug',
+          argHint: '[message]',
+          description: 'Append ¯\\_(ツ)_/¯ to your message and send',
+          category: 'chat',
+          keywords: ['emoticon', 'kaomoji'],
+          icon: <Smile className="h-4 w-4" />,
+          execute: (args) => {
+            const payload = args ? `${args} ¯\\_(ツ)_/¯` : '¯\\_(ツ)_/¯';
+            void handleSendMessage(undefined, payload);
+          },
+        },
+        {
+          id: 'me',
+          name: 'me',
+          argHint: '[action]',
+          description: 'Send an italicized status or action message',
+          category: 'chat',
+          keywords: ['action', 'emote', 'status'],
+          prefersArgFill: true,
+          icon: <Sparkles className="h-4 w-4" />,
+          execute: (args) => {
+            const clean = args.trim();
+            if (!clean) {
+              prefillSlashArg('me');
+              return;
+            }
+            void handleSendMessage(undefined, `*${clean}*`);
+          },
+        },
+      );
+    }
+
+    if (canManageInquiries && selectedInquiry && !isReadOnlyManager && isOnline) {
+      if (!selectedInquiry.assignedOfficerId) {
+        cmds.push({
+          id: 'claim',
+          name: 'claim',
+          description: `Assign ${selectedInquiry.citizenName}'s inquiry to yourself`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['assign', 'take', 'triage'],
+          icon: <UserCheck className="h-4 w-4" />,
+          execute: () =>
+            void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.'),
+        });
+      }
+      if (selectedInquiry.status === 'resolved') {
+        cmds.push({
+          id: 'reopen',
+          name: 'reopen',
+          description: `Reopen ${selectedInquiry.citizenName}'s resolved inquiry`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['open', 'resume', 'triage'],
+          icon: <RotateCcw className="h-4 w-4" />,
+          execute: () => void handleUpdateInquiryStatus('open'),
+        });
+      } else {
+        cmds.push({
+          id: 'resolve',
+          name: 'resolve',
+          aliases: ['close', 'done'],
+          description: `Mark ${selectedInquiry.citizenName}'s inquiry as resolved`,
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['complete', 'finish', 'triage'],
+          icon: <CheckCircle2 className="h-4 w-4" />,
+          execute: () => void handleUpdateInquiryStatus('resolved'),
+        });
+      }
+      if (hasOpenThreadControls && transferDestinations.length > 0) {
+        cmds.push({
+          id: 'transfer',
+          name: 'transfer',
+          aliases: ['handoff'],
+          description: 'Transfer this citizen inquiry to another service desk',
+          category: 'desk',
+          roleBadge: 'Staff',
+          keywords: ['move', 'department', 'escalate'],
+          icon: <ArrowRightLeft className="h-4 w-4" />,
+          execute: () => {
+            setTransferTargetSlug(transferDestinations[0]?.slug || '');
+            setTransferModalOpen(true);
+          },
+        });
+      }
+    }
+
+    if (canEditActiveDesk && activeChannel) {
+      cmds.push({
+        id: 'desk-settings',
+        name: 'desk-settings',
+        description: `Configure ${activeChannel.name} hours, counter & services`,
+        category: 'desk',
+        roleBadge: 'Staff',
+        keywords: ['department', 'settings', 'counter', 'hours'],
+        icon: <SlidersHorizontal className="h-4 w-4" />,
+        execute: () =>
+          void navigate({
+            to: '/department-settings',
+            search: {dept: activeChannel.slug},
+          }),
+      });
+    }
+
+    if (isAdminOrManager) {
+      cmds.push({
+        id: 'admin',
+        name: 'admin',
+        aliases: ['console'],
+        description: 'Open the Huduma Centre Admin Console',
+        category: 'admin',
+        roleBadge: 'Admin',
+        keywords: ['dashboard', 'moderation', 'users'],
+        icon: <Shield className="h-4 w-4" />,
+        execute: () => void navigate({to: '/admin'}),
+      });
+    }
+
+    if (user?.role === 'admin' || canSendBroadcasts) {
+      cmds.push({
+        id: 'broadcast',
+        name: 'broadcast',
+        aliases: ['announce'],
+        description: 'Compose and publish a centre-wide broadcast announcement',
+        category: 'admin',
+        roleBadge: 'Admin',
+        keywords: ['announcement', 'alert', 'push'],
+        icon: <Megaphone className="h-4 w-4" />,
+        execute: () => void navigate({to: '/admin/broadcasts/new'}),
+      });
+    }
+
+    if (canEditActiveRoomRules && activeChannel) {
+      cmds.push({
+        id: 'edit-room',
+        name: 'edit-room',
+        description: 'Edit rules and description for the current chatroom',
+        category: 'admin',
+        roleBadge: 'Admin',
+        keywords: ['rules', 'description', 'manage'],
+        icon: <Pencil className="h-4 w-4" />,
+        execute: () =>
+          void navigate({
+            to: '/channels/$channelId/rules',
+            params: {channelId: activeChannel.slug},
+          }),
+      });
+    }
+
+    if (isPartnerManager) {
+      cmds.push({
+        id: 'partner',
+        name: 'partner',
+        aliases: ['campaigns'],
+        description: 'Open your Partner Portal to manage partnerships & campaigns',
+        category: 'admin',
+        roleBadge: 'Partner',
+        keywords: ['sponsor', 'campaigns', 'portal'],
+        icon: <Handshake className="h-4 w-4" />,
+        execute: () => void navigate({to: '/partner'}),
+      });
+    }
+
+    cmds.push({
+      id: 'help',
+      name: 'help',
+      aliases: ['commands'],
+      description: 'Browse all available slash commands and shortcuts',
+      category: 'chat',
+      keywords: ['guide', 'shortcuts', 'list'],
+      icon: <HelpCircle className="h-4 w-4" />,
+      execute: () => setShowSlashHelp(true),
+    });
+
+    return cmds;
+  }, [
+    channels,
+    citizenToCitizenDmEnabled,
+    isReadOnlyManager,
+    dmConversations,
+    channelParticipants,
+    user?.id,
+    user?.role,
+    canRequestPoster,
+    isDepartmentRoom,
+    activeChannel,
+    selectedInquiry,
+    branding?.serviceHours,
+    centreName,
+    workspaceVoiceCallAction,
+    isOnline,
+    isDeptBlocked,
+    canManageInquiries,
+    hasOpenThreadControls,
+    transferDestinations,
+    canEditActiveDesk,
+    isAdminOrManager,
+    canSendBroadcasts,
+    canEditActiveRoomRules,
+    isPartnerManager,
+  ]);
+
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashTrigger || slashTrigger.mode !== 'command') return [];
+    return filterSlashCommands(slashCommands, slashTrigger.query);
+  }, [slashTrigger, slashCommands]);
+
+  const slashArgOptions = useMemo<SlashArgOption[]>(() => {
+    if (!slashTrigger || slashTrigger.mode !== 'arg') return [];
+    const q = slashTrigger.query.trim().toLowerCase();
+    if (
+      slashTrigger.commandName === 'desk' ||
+      slashTrigger.commandName === 'goto' ||
+      slashTrigger.commandName === 'room'
+    ) {
+      return channels
+        .filter((c) => {
+          if (!q) return true;
+          return (
+            c.name.toLowerCase().includes(q) ||
+            c.slug.toLowerCase().includes(q) ||
+            (c.shortCode && c.shortCode.toLowerCase().includes(q))
+          );
+        })
+        .slice(0, 14)
+        .map((c) => {
+          const isGroup = Boolean(c.isGeneral || c.roomType === 'custom');
+          return {
+            id: `room-${c.id}`,
+            label: c.isGeneral ? '#general' : isGroup ? `#${c.name}` : c.name,
+            sublabel: c.shortCode
+              ? `${c.shortCode}${c.counterNumber ? ` · ${c.counterNumber}` : ''}`
+              : isGroup
+                ? 'Community chatroom'
+                : 'Service desk',
+            badge: c.id === activeChannel?.id ? 'Current' : undefined,
+            icon: isGroup ? (
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                <Hash className="h-3.5 w-3.5" />
+              </span>
+            ) : (
+              <div
+                style={{backgroundColor: c.accentColor || '#059669'}}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold text-white"
+              >
+                {c.shortCode || c.name.slice(0, 2).toUpperCase()}
+              </div>
+            ),
+            onSelect: () => {
+              setDraft('');
+              setSlashTrigger(null);
+              openChannel(c.slug);
+            },
+          };
+        });
+    }
+
+    if (slashTrigger.commandName === 'dm' && citizenToCitizenDmEnabled && !isReadOnlyManager) {
+      const seenPeerIds = new Set<number>();
+      const opts: SlashArgOption[] = [];
+
+      for (const conv of dmConversations) {
+        if (q && !conv.peer.name.toLowerCase().includes(q)) continue;
+        seenPeerIds.add(conv.peer.id);
+        opts.push({
+          id: `dm-${conv.id}`,
+          label: conv.peer.name,
+          sublabel: `${roleLabel(conv.peer.role)} · Recent chat`,
+          badge: conv.unreadCount > 0 ? `${conv.unreadCount} unread` : undefined,
+          icon: (
+            <UserAvatar
+              name={conv.peer.name}
+              color={conv.peer.avatarColor}
+              src={conv.peer.avatarUrl}
+              size="xs"
+              online={onlineUserIds.includes(conv.peer.id) || conv.peer.isOnline}
+            />
+          ),
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            void navigate({
+              to: '/dm/$conversationId',
+              params: {conversationId: String(conv.id)},
+            });
+          },
+        });
+      }
+
+      for (const p of channelParticipants) {
+        if (p.id === user?.id || seenPeerIds.has(p.id)) continue;
+        if (q && !p.name.toLowerCase().includes(q)) continue;
+        opts.push({
+          id: `user-${p.id}`,
+          label: p.name,
+          sublabel: `${roleLabel(p.role)} · Start private chat`,
+          icon: (
+            <UserAvatar
+              name={p.name}
+              color={p.avatarColor}
+              src={p.avatarUrl}
+              size="xs"
+              online={p.isOnline}
+            />
+          ),
+          onSelect: () => {
+            setDraft('');
+            setSlashTrigger(null);
+            void handleStartPrivateChat(p.id, p.role);
+          },
+        });
+      }
+
+      return opts.slice(0, 14);
+    }
+
+    return [];
+  }, [
+    slashTrigger,
+    channels,
+    activeChannel?.id,
+    citizenToCitizenDmEnabled,
+    isReadOnlyManager,
+    dmConversations,
+    channelParticipants,
+    user?.id,
+    onlineUserIds,
+  ]);
+
+  useEffect(() => {
+    setSlashHighlightIdx(0);
+  }, [slashTrigger?.mode, slashTrigger?.commandName, slashTrigger?.query]);
+
+  const handleSelectSlashCommand = (cmd: SlashCommandDef, mode: 'run' | 'fill' = 'run') => {
+    if (mode === 'fill' && cmd.prefersArgFill) {
+      prefillSlashArg(cmd.name);
+      return;
+    }
+    setDraft('');
+    setSlashTrigger(null);
+    void cmd.execute('');
+  };
 
   /* ---------- Menus ---------- */
 
@@ -5350,13 +6176,6 @@ export const ChatWorkspacePage: React.FC = () => {
       </div>
     );
   };
-
-  const isSelectedInquiryLocked = Boolean(
-    canManageInquiries && selectedInquiry && selectedInquiry.canOpen === false,
-  );
-  const hasOpenThreadControls = Boolean(
-    canManageInquiries && selectedInquiry && !isSelectedInquiryLocked,
-  );
 
   /* ---------- Right panel ---------- */
 
@@ -6894,102 +7713,8 @@ export const ChatWorkspacePage: React.FC = () => {
               )}
 
               {(() => {
-                // Resolve voice call action once so desktop navbar button and mobile dropdown item share exact state.
-                const mobileCallAction: {
-                  label: string;
-                  isActive: boolean;
-                  onClick: () => void;
-                } | null = (() => {
-                  if (!activeChannel) return null;
-                  const isGroupCallRoom = Boolean(activeChannel.isGeneral || isCustomRoom);
-                  if (isGroupCallRoom) {
-                    const roomCall = voiceCall.getCallForChannel(activeChannel.id);
-                    const isInRoomCall = Boolean(
-                      roomCall && voiceCall.currentCall?.callId === roomCall.callId,
-                    );
-                    const canStartRoomCall = onlineUserIds.length > 1 && isOnline && wsConnected;
-                    const disabled =
-                      !roomCall &&
-                      (!canStartRoomCall ||
-                        voiceCall.isConnecting ||
-                        Boolean(voiceCall.currentCall));
-                    if (disabled) return null;
-                    return {
-                      label: roomCall
-                        ? isInRoomCall
-                          ? 'In voice call'
-                          : `Join voice call (${roomCall.participantCount})`
-                        : 'Start voice call',
-                      isActive: Boolean(roomCall),
-                      onClick: () => {
-                        if (roomCall) {
-                          if (!isInRoomCall) void voiceCall.joinCall(roomCall.callId);
-                        } else {
-                          void voiceCall.startChannelCall(activeChannel.id);
-                        }
-                      },
-                    };
-                  }
-                  if (user.role === 'citizen') {
-                    const inqCall = voiceCall.getCallForInquiry(activeChannel.id, user.id);
-                    const canCallInquiry = Boolean(
-                      isOnline && wsConnected && onlineUserIds.length > 1,
-                    );
-                    const disabled =
-                      !inqCall &&
-                      (!canCallInquiry ||
-                        voiceCall.isConnecting ||
-                        Boolean(voiceCall.currentCall));
-                    if (disabled) return null;
-                    return {
-                      label: inqCall ? 'Join voice call' : 'Call assigned officer',
-                      isActive: Boolean(inqCall),
-                      onClick: () => {
-                        if (inqCall) {
-                          if (voiceCall.currentCall?.callId !== inqCall.callId) {
-                            void voiceCall.joinCall(inqCall.callId);
-                          }
-                        } else {
-                          void voiceCall.startInquiryCall(activeChannel.id, user.id);
-                        }
-                      },
-                    };
-                  }
-                  if (
-                    selectedInquiry &&
-                    (selectedInquiry.assignedOfficerId === user.id || isAdminOrManager)
-                  ) {
-                    const inqCall = voiceCall.getCallForInquiry(
-                      activeChannel.id,
-                      selectedInquiry.citizenId,
-                    );
-                    const citizenOnline = onlineUserIds.includes(selectedInquiry.citizenId);
-                    const disabled =
-                      !inqCall &&
-                      (!citizenOnline ||
-                        !wsConnected ||
-                        voiceCall.isConnecting ||
-                        Boolean(voiceCall.currentCall));
-                    if (disabled) return null;
-                    return {
-                      label: inqCall ? 'Join voice call' : `Call ${selectedInquiry.citizenName}`,
-                      isActive: Boolean(inqCall),
-                      onClick: () => {
-                        if (inqCall) {
-                          if (voiceCall.currentCall?.callId !== inqCall.callId) {
-                            void voiceCall.joinCall(inqCall.callId);
-                          }
-                        } else {
-                          void voiceCall.startInquiryCall(
-                            activeChannel.id,
-                            selectedInquiry.citizenId,
-                          );
-                        }
-                      },
-                    };
-                  }
-                  return null;
-                })();
+                // Reuse the resolved voice call action so desktop button, mobile dropdown, and /call stay in sync.
+                const mobileCallAction = workspaceVoiceCallAction;
 
                 return (
                   <>
@@ -7022,6 +7747,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
                       />
                       <input
+                        ref={desktopSearchInputRef}
                         type="search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -7291,6 +8017,7 @@ export const ChatWorkspacePage: React.FC = () => {
           {mobileSearchOpen && (
             <div className="border-b border-neutral-200 px-3 py-2 dark:border-neutral-800 md:hidden">
               <input
+                ref={mobileSearchInputRef}
                 type="search"
                 autoFocus
                 value={searchQuery}
@@ -9321,6 +10048,33 @@ export const ChatWorkspacePage: React.FC = () => {
                                 />
                               </div>
                             )}
+                            <SlashCommandPalette
+                              open={Boolean(slashTrigger)}
+                              mode={slashTrigger?.mode || 'command'}
+                              headerTitle={
+                                slashTrigger?.mode === 'arg'
+                                  ? slashTrigger.commandName === 'dm'
+                                    ? 'Open direct message'
+                                    : 'Switch to service desk or room'
+                                  : 'Slash commands'
+                              }
+                              commands={filteredSlashCommands}
+                              argOptions={slashArgOptions}
+                              highlightIdx={slashHighlightIdx}
+                              emptyLabel={
+                                slashTrigger?.mode === 'arg'
+                                  ? slashTrigger.commandName === 'dm'
+                                    ? 'No matching users or conversations.'
+                                    : 'No matching service desks or rooms.'
+                                  : 'No matching command. Try /help.'
+                              }
+                              accentColor={deptAccent || '#DC2626'}
+                              onSelectCommand={(cmd) =>
+                                handleSelectSlashCommand(cmd, cmd.prefersArgFill ? 'fill' : 'run')
+                              }
+                              onSelectArgOption={(opt) => opt.onSelect()}
+                            />
+
                             <AnimatePresence>
                               {mentionTrigger && (
                                 <motion.div
@@ -9534,6 +10288,84 @@ export const ChatWorkspacePage: React.FC = () => {
                                 onKeyDown={(e) => {
                                   // Enter confirms text in input-method editors; it isn't "send".
                                   if (e.nativeEvent.isComposing) return;
+                                  if (slashTrigger) {
+                                    const activeLen =
+                                      slashTrigger.mode === 'command'
+                                        ? filteredSlashCommands.length
+                                        : slashArgOptions.length;
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setSlashTrigger(null);
+                                      return;
+                                    }
+                                    if (activeLen > 0) {
+                                      if (e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        setSlashHighlightIdx((idx) => (idx + 1) % activeLen);
+                                        return;
+                                      }
+                                      if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        setSlashHighlightIdx(
+                                          (idx) => (idx - 1 + activeLen) % activeLen,
+                                        );
+                                        return;
+                                      }
+                                      if (e.key === 'Tab') {
+                                        e.preventDefault();
+                                        if (slashTrigger.mode === 'command') {
+                                          const picked =
+                                            filteredSlashCommands[
+                                              Math.min(slashHighlightIdx, activeLen - 1)
+                                            ];
+                                          if (picked) {
+                                            handleSelectSlashCommand(
+                                              picked,
+                                              picked.prefersArgFill ? 'fill' : 'run',
+                                            );
+                                          }
+                                        } else {
+                                          const pickedOpt =
+                                            slashArgOptions[
+                                              Math.min(slashHighlightIdx, activeLen - 1)
+                                            ];
+                                          pickedOpt?.onSelect();
+                                        }
+                                        return;
+                                      }
+                                      if (e.key === 'Enter' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (slashTrigger.mode === 'command') {
+                                          const picked =
+                                            filteredSlashCommands[
+                                              Math.min(slashHighlightIdx, activeLen - 1)
+                                            ];
+                                          if (picked) {
+                                            handleSelectSlashCommand(
+                                              picked,
+                                              picked.prefersArgFill ? 'fill' : 'run',
+                                            );
+                                          }
+                                        } else {
+                                          const pickedOpt =
+                                            slashArgOptions[
+                                              Math.min(slashHighlightIdx, activeLen - 1)
+                                            ];
+                                          pickedOpt?.onSelect();
+                                        }
+                                        return;
+                                      }
+                                    } else if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      if (slashTrigger.mode === 'arg') {
+                                        void handleSendMessage();
+                                      } else {
+                                        toast.info('Unknown command. Type /help to see available commands.');
+                                      }
+                                      return;
+                                    }
+                                  }
+
                                   if (mentionTrigger && filteredMentions.length > 0) {
                                     if (e.key === 'ArrowDown') {
                                       e.preventDefault();
@@ -9631,7 +10463,8 @@ export const ChatWorkspacePage: React.FC = () => {
                               disabled={
                                 sending ||
                                 (!draft.trim() && attachedFiles.length === 0) ||
-                                Boolean(canManageInquiries && !selectedCitizenId)
+                                (Boolean(canManageInquiries && !selectedCitizenId) &&
+                                  !matchSubmittedSlashCommand(draft, slashCommands))
                               }
                               onClick={() => void handleSendMessage()}
                               title="Send message"
@@ -10906,6 +11739,15 @@ export const ChatWorkspacePage: React.FC = () => {
         video={lightboxVideo}
         onClose={() => setLightboxVideo(null)}
         formatBytes={formatBytes}
+      />
+      <SlashCommandsHelpDialog
+        open={showSlashHelp}
+        onOpenChange={setShowSlashHelp}
+        commands={slashCommands}
+        accentColor={deptAccent || '#DC2626'}
+        onRunOrFill={(cmd) =>
+          handleSelectSlashCommand(cmd, cmd.prefersArgFill ? 'fill' : 'run')
+        }
       />
     </div>
   );

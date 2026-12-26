@@ -116,6 +116,14 @@ const FORMAT_TIPS: ReadonlyArray<{id: string; content: React.ReactNode}> = [
       </>
     ),
   },
+  {
+    id: 'slash',
+    content: (
+      <>
+        Start with <span className="font-mono text-[0.9em] opacity-85">/</span> for quick commands
+      </>
+    ),
+  },
 ];
 
 const INITIAL_IDLE_MS = 5500;
