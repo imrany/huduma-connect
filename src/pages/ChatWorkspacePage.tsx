@@ -8283,6 +8283,23 @@ export const ChatWorkspacePage: React.FC = () => {
                         Blocked
                       </span>
                     )}
+                    <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
+                    <button
+                      type="button"
+                      onClick={() => setRulesDrawerChannel(activeChannel)}
+                      title={activeChannel.description || 'View rules & description'}
+                      className={`hidden min-w-0 truncate rounded px-1 py-0.5 text-left text-xs text-neutral-500 transition hover:text-black md:block dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                    >
+                      {canManageInquiries
+                        ? `Desk overview · ${openInquiriesCount} open · ${inquiries.length} total`
+                        : isCustomRoom
+                          ? `${activeChannel.isPublic !== false ? 'Public chatroom' : `${activeChannel.memberCount ?? channelParticipants.length} members`}${activeChannel.description ? ` · ${activeChannel.description}` : ''}`
+                          : user.role === 'citizen' && isDepartmentRoom
+                            ? `Private chat with ${activeChannel.name} officers`
+                            : activeChannel.isGeneral && activeChannel.isPublic === false
+                              ? `Private reception · ${activeChannel.memberCount ?? channelParticipants.length} members`
+                              : activeChannel.description || 'View rules & description'}
+                    </button>
                   </div>
                 )
               ) : (
