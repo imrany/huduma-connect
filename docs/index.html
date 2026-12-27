@@ -1280,78 +1280,78 @@
             <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">01 / BRANCH ONBOARDING &amp; DIRECTORY</div>
             <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">61-Centre Claim &amp; Public Profile</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              On first boot, the Centre Admin selects the branch from all 61 pre-indexed Kenya Huduma Centres, uploads the branch emblem and hall photo, sets operating hours, and toggles whether department officers can self-register or must be admin-created.
+              On first boot, the Centre Admin selects the branch from all 61 pre-indexed Kenya Huduma Centres, uploads the branch emblem and hall photo, configures operating hours, upload caps (1–100 MB), and officer registration rules.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / CITIZEN SIGN-UP, PASSCODES &amp; PHONE CHANGES</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">+254 Phone + National ID &amp; Admin Recovery</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / ON-SERVER ID OCR, FACE BIOMETRICS &amp; 2FA</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">+254 Phone + National ID OCR + Self-Service Privacy</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Citizens register with a Kenyan <span class="mono">+254</span> phone number, National ID, and password. Inside Settings they can add a recovery email, set a Quick Login Passcode, download one-time backup recovery codes, or submit a Phone Change Request for Admin/Manager approval.
+              Citizens verify with Kenyan <span class="mono">+254</span> phone, National ID / Maisha Namba (local <span class="mono">tesseract.js</span> OCR + <span class="mono">@vladmandic/human</span> face check), optional face/email 2FA, passcodes, recovery codes, phone-change approvals, and instant desk grant revocation in <strong>Settings → Privacy</strong>.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / THREE DISTINCT CHATROOM TYPES</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">#general, Community Topic Rooms &amp; Agency Desks</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / FOUR WORKSPACE CHANNELS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">#general, Topic Rooms, Agency Desks &amp; 1:1 DMs</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              <strong>#general</strong> anchors public awareness and reception Q&amp;A. <strong>Custom Chatrooms</strong> host open community topics (e.g., Passport Awareness, Business Clinics) or invite-only staff coordination. <strong>Agency Desks</strong> (e.g., NTSA, NRB) run Public directory or <strong>Unlisted</strong> counter-only inquiry rooms.
+              <strong>#general</strong> anchors reception Q&amp;A. <strong>Custom Chatrooms</strong> host public topics or private invited rooms. <strong>Agency Desks</strong> run Public or <strong>Unlisted</strong> inquiry rooms (keeping the general sidebar view for citizens), alongside ad-free <strong>Direct Messages</strong> (<span class="mono">/dm</span>).
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">04 / PRIVATE 1:1 SERVICE INQUIRY CHAT</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Scoped Conversations + Open → Resolved Status</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">04 / INQUIRY TRIAGE &amp; MASKED PII</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Queue Triage + View-Once Face &amp; 30-Min Grants</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Opening an agency desk creates a private real-time thread scoped strictly to that citizen’s ID and that desk’s officers/co-managers—never visible to other citizens. Officers chat under the official desk handle and mark inquiries <strong>Open</strong> or <strong>Resolved</strong>.
+              Desks claim, take over (inside Client Profile), release, reassign, prioritize, and transfer threads. Citizen PII and ID/face records stay masked behind audited grants: face photos allow strictly <strong>1 View-once inspection</strong>, all grants auto-revoke after <strong>30 mins</strong> or case closure, and requests enforce a <strong>4-hour cooldown</strong>.
             </p>
           </article>
         </div>
       </section>
 
-      <!-- SLIDE 06: EXACT MECHANICS — EVENTS, RICH MESSAGING & BROADCASTS -->
-      <section class="slide" id="slide-6" data-slide="5" aria-label="Slide 6: How Events, Messaging, and Broadcasts Work">
+      <!-- SLIDE 06: EXACT MECHANICS — EVENTS, SPONSORS, MESSAGING & BROADCASTS -->
+      <section class="slide" id="slide-6" data-slide="5" aria-label="Slide 6: How Events, Sponsors, Messaging, and Broadcasts Work">
         <div class="kicker">
-          <span>05. Exact System Mechanics — Events, Chat &amp; Alerts</span>
+          <span>05. Exact System Mechanics — Events, Sponsors, Chat &amp; Alerts</span>
           <span class="kicker-accent">Slide 06 / 12</span>
         </div>
 
-        <h2 class="slide-title">Exactly how Events &amp; RSVPs, Voice/Media Messaging, and Notifications work.</h2>
+        <h2 class="slide-title">Exactly how Events, Local Partners, Voice/Media Chat, and Alerts work.</h2>
         <p class="lead" style="margin-top: 12px;">
-          Every operational detail of the Centre Events Hub, real-time messaging engine, and multi-channel alert pipeline.
+          Every operational detail of the Centre Events Hub, partner sponsorships, real-time messaging engine, and multi-channel alert pipeline.
         </p>
 
         <div class="grid-2" style="margin-top: 24px;">
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">01 / EVENTS CREATION &amp; LINKED ROOMS</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Scheduling, Capacity Caps &amp; Auto-Announce</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">01 / EVENTS, SPONSORS &amp; LINKED ROOMS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Scheduling, Capacity Caps &amp; Event Partners</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Centre Admins or permitted Managers publish events (Mobile Outreach, Service Drive, Holiday Notice, Public Forum) with date, all-day or start/end time, venue, cover photo, <em>What to Bring</em> checklist, optional seat capacity, a linked Q&amp;A room, and optional auto-announcement into <span class="mono">#general</span>. Events can also be cancelled or edited live.
+              Centre Admins or permitted Managers publish events (Mobile Outreach, Service Drive, Holiday Notice, Public Forum) with venue, <em>What to Bring</em> checklist, seat capacity, linked Q&amp;A room, linked <strong>Huduma Partners</strong>, and auto-announcement into <span class="mono">#general</span>.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / CITIZEN EVENTS DRAWER &amp; RSVPS</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Filter Tabs, Going Toggle &amp; .ics Calendar</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / EVENTS HUB, RSVPS &amp; PARTNER PORTAL</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">RSVPs, .ics Calendars &amp; Ad-Free Private Chats</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Citizens browse <strong>Upcoming / Going / Past / All</strong> tabs, filter by category or search, toggle <strong>RSVP Going</strong> (enforcing capacity limits with real-time count sync), download a standard <strong>.ics calendar file</strong>, jump straight into the linked agency room, or share rich event cards into chat.
+              Citizens browse <strong>Upcoming / Going / Past</strong> events, toggle <strong>RSVP Going</strong>, download <span class="mono">.ics</span> files, or view sponsor profiles (<span class="mono">/partners/:slug</span>). Context-aware partner cards appear only in public rooms—1:1 desks and DMs remain ad-free.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / REAL-TIME CHAT, VOICE NOTES &amp; 5 MB MEDIA</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Cursor Pagination, Search &amp; Attachments</h3>
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / REAL-TIME CHAT, POLLS &amp; 1–100 MB MEDIA</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Cursor Pagination, Galleries, Voice Notes &amp; Offline Outbox</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Channels load with cursor pagination and sync live over WebSockets (<span class="mono">/ws</span>). Messages support reply quotes, emoji reactions, pinning, Room Rules viewing, full-text search, link previews, in-browser <strong>Voice Notes</strong>, and photo/PDF uploads (5 MB default, admin-adjustable) with skeleton loading placeholders.
+              Channels load with cursor pagination over WebSockets (<span class="mono">/ws</span>), supporting reply quotes, polls, pins, link previews, <strong>Voice Notes</strong>, multi-image touch lightbox galleries, encrypted attachments (5 MB default, 1–100 MB admin-adjustable), and an IndexedDB offline outbox.
             </p>
           </article>
 
           <article class="hairline-card white">
             <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">04 / BROADCASTS, WEB PUSH &amp; SMTP EMAIL</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Outage Advisories &amp; Resolution Alerts</h3>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Outage Advisories, Data Alerts &amp; Resolution Notifications</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
-              Centre Admins dispatch official broadcasts across <span class="mono">#general</span>, Web Push (<span class="mono">VAPID</span>), and user recovery emails simultaneously. Citizens also opt into Push/Email alerts so they are notified automatically whenever an officer replies or marks their 1:1 inquiry <strong>Resolved</strong>.
+              Centre Admins dispatch official broadcasts across <span class="mono">#general</span>, Web Push (<span class="mono">VAPID</span>), and user emails simultaneously. Citizens receive alerts when inquiries resolve or whenever a desk requests temporary verification data access.
             </p>
           </article>
         </div>
@@ -1388,7 +1388,7 @@
             <div>
               <h2 class="slide-title">Built-in A4 Poster Studio—paired with printed help for non-smartphone visitors.</h2>
               <p class="lead" style="margin-top: 14px;">
-                Staff customize printable A4 posters per counter or for the main reception hall (headline, wing, hours, footer instructions, and live QR routing directly to <span class="mono">/d/:slug</span> or <span class="mono">/centre</span>).
+                Staff customize printable A4 posters per counter or for the main reception hall (headline, wing, hours, footer instructions, and live QR routing directly to <span class="mono">/departments/:slug</span> or <span class="mono">/centre</span>).
               </p>
 
               <div class="seg-bar" style="margin-top: 20px;" role="group" aria-label="Poster preview mode">
@@ -1438,9 +1438,9 @@
 
           <div class="pipeline-step">
             <div class="mono" style="font-size: 0.75rem; color: #f87171;">FOR DESK OFFICERS</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Structured Inquiries &amp; Privacy</h3>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Structured Triage &amp; Privacy</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Chat via WebSocket or scheduled desk triage windows under an official agency handle—never exposing personal numbers, with pinned Room Rules deflecting routine checklists.
+              Triage assigned threads under an official desk handle with masked PII by default, 1-time View-once face photo checks, watermarked previews, 30-min access caps, and pinned Room Rules.
             </p>
           </div>
 
@@ -1448,31 +1448,31 @@
             <div class="mono" style="font-size: 0.75rem; color: #4ade80;">FOR OUTREACH &amp; FLOOR LEADS</div>
             <h3 style="font-size: 1.05rem; font-weight: 700;">Event &amp; Community Coordination</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Run public topic rooms, publish community drives with real RSVP counts, rotate Shift Co-Managers, and moderate public channels under clear no-PII rules.
+              Run public topic rooms, publish community drives with real RSVP counts &amp; linked partners, rotate Shift Co-Managers, and moderate public channels under clear no-PII rules.
             </p>
           </div>
 
           <div class="pipeline-step">
             <div class="mono" style="font-size: 0.75rem; color: #4ade80;">FOR CENTRE LEADERSHIP</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Direct Public Awareness</h3>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Audited Awareness &amp; Oversight</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Reach residents instantly on portal outages, policy updates, and service drives while tracking inquiry resolution—with zero risk to NRB, NTSA, or eCitizen databases.
+              Reach residents instantly on portal outages, policy updates, and service drives while inspecting the Compliance Audit Log—with zero risk to NRB, NTSA, or eCitizen databases.
             </p>
           </div>
         </div>
 
         <div class="stat-strip" style="border-color: var(--obsidian-border);">
           <div>
-            <div class="stat-value tabular-nums">4 Core Pillars</div>
-            <div class="stat-label">Service inquiry chat, events &amp; RSVPs, public awareness, and community rooms</div>
+            <div class="stat-value tabular-nums">View-Once + 30m</div>
+            <div class="stat-label">Single-use face views, 30-min auto-revoke, 4-hr request cooldown &amp; citizen self-revoke</div>
           </div>
           <div>
-            <div class="stat-value tabular-nums">5 MB Cap</div>
-            <div class="stat-label">Controlled voice-note and document limits keep storage lean and uploads reliable</div>
+            <div class="stat-value tabular-nums">1–100 MB Limit</div>
+            <div class="stat-label">Encrypted voice notes and document uploads (5 MB default, admin-adjustable)</div>
           </div>
           <div>
             <div class="stat-value tabular-nums">Open → Resolved</div>
-            <div class="stat-label">Every private inquiry stays tracked across shifts with Push/Email notification alerts</div>
+            <div class="stat-label">Tracked queue triage that auto-revokes active PII grants on resolve or transfer</div>
           </div>
         </div>
       </section>
@@ -1480,31 +1480,31 @@
       <!-- SLIDE 09: MULTI-AGENCY GOVERNANCE, ROLES & 8 PERMISSIONS -->
       <section class="slide" id="slide-9" data-slide="8" aria-label="Slide 9: Roles, Permissions, and Privacy">
         <div class="kicker">
-          <span>08. Roles, 8 Manager Permissions &amp; Shift Continuity</span>
+          <span>08. Roles, Permissions &amp; Kenya DPA Controls</span>
           <span class="kicker-accent">Slide 09 / 12</span>
         </div>
 
         <div class="split-60-40">
           <div>
-            <h2 class="slide-title">Exact role model: 4 user tiers, Co-Managers, and 8 granular admin permissions.</h2>
+            <h2 class="slide-title">4 user tiers, Edit Account verification controls, and citizen self-revoke.</h2>
             <p class="lead" style="margin-top: 12px;">
-              Huduma Centres house independent ministries under one roof. Access controls isolate each agency desk while letting Centre Admins delegate safely.
+              Huduma Centres house independent ministries under one roof. Strict purpose-bound rules protect citizen PII while giving admins complete audit visibility.
             </p>
 
             <div class="grid-2" style="margin-top: 24px;">
               <div class="hairline-card white" style="padding: 18px 20px;">
                 <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 01 · CITIZEN</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Verified Visitor Workspace</h3>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Privacy Control &amp; Verified Workspace</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Joins <span class="mono">#general</span> &amp; public rooms, reads Room Rules, opens private 1:1 threads with agencies, RSVPs to events, exports <span class="mono">.ics</span>, and manages security/passcode settings.
+                  Joins <span class="mono">#general</span>, rooms, DMs, and private desks while keeping the general sidebar. Views live desk grants and clicks <strong>Revoke access</strong> anytime in <strong>Settings → Privacy</strong>, plus one-time data exports.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
                 <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 02 · DEPARTMENT &amp; CO-MANAGERS</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Shift Continuity Under One Desk Handle</h3>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Queue Triage &amp; View-Once Face Checks</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Agency leads promote colleagues as <strong>Department Co-Managers</strong>. Every officer sees only their desk’s threads and replies under the official handle—protecting personal phone numbers across shifts.
+                  Claim or take over inquiries in Client Profile under the official desk handle. PII stays masked until approved—enforcing watermarked <strong>View once</strong> face photos, 30-min auto-revoke, and 4-hr cooldowns.
                 </p>
               </div>
 
@@ -1512,15 +1512,15 @@
                 <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">ROLE 03 · DELEGATED MANAGER (8 RIGHTS)</div>
                 <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Granular Floor Supervision</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Presets (<em>Read-only monitor</em>, <em>Chat &amp; events</em>, <em>Operations manager</em>, <em>Full</em>) toggle 8 exact rights: chat replies, moderation, desks, chatrooms, events, broadcasts, users/phone changes, and settings.
+                  Presets (<em>Read-only monitor</em>, <em>Chat &amp; events</em>, <em>Operations manager</em>, <em>Full</em>) toggle 8 exact rights: chat replies, moderation, desks, chatrooms, events/sponsors, broadcasts, users/verifications, and settings.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono muted" style="font-size: 0.72rem;">ROLE 04 · CENTRE ADMIN &amp; DATA PRIVACY</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Full Oversight &amp; PII Separation</h3>
+                <div class="mono muted" style="font-size: 0.72rem;">ROLE 04 · CENTRE ADMIN &amp; AUDIT LOG</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Full Edit Account Control &amp; Compliance Trail</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Centre Admins approve/block desks, review phone-change requests, transfer ownership if stepping down, and enforce “no ID numbers in public rooms” under Kenya Data Protection principles.
+                  Manage or revoke any user’s verifications, photos, devices, sessions, and active grants inside <strong>Edit Account</strong>, review PII unmasking &amp; grant events in the <strong>Compliance Audit Log</strong>, and run daily backups.
                 </p>
               </div>
             </div>
@@ -1572,15 +1572,15 @@
             <text x="279" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">2. Rooms &amp; Events</text>
             <text x="279" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Rules deflect routine Qs</text>
             <text x="279" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Private 1:1 · Events RSVPs</text>
-            <text x="279" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">WS /ws · 5 MB voice &amp; docs</text>
+            <text x="279" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">WS /ws · 1–100 MB encrypted</text>
 
             <line x1="473" y1="77" x2="513" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
             <polygon points="513,73 521,77 513,81" fill="#0A0A0A" />
 
             <rect x="521" y="22" width="205" height="110" rx="10" fill="#0A0A0A" stroke="#0A0A0A" />
-            <text x="537" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">3. Scheduled Triage</text>
-            <text x="537" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Batch replies off-peak</text>
-            <text x="537" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Marks Open → Resolved</text>
+            <text x="537" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">3. Triage &amp; Privacy</text>
+            <text x="537" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">View-once face · 30m TTL</text>
+            <text x="537" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Open → Resolved auto-revoke</text>
             <text x="537" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">VAPID Push + SMTP alert</text>
 
             <line x1="726" y1="77" x2="766" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
@@ -1588,29 +1588,29 @@
 
             <rect x="774" y="22" width="176" height="110" rx="10" fill="#F0FDF4" stroke="#BBF7D0" />
             <text x="790" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">4. Sovereign Host</text>
-            <text x="790" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Node/Express + SQLite</text>
-            <text x="790" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">or Postgres + S3 storage</text>
-            <text x="790" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">Needs SMTP &amp; backups</text>
+            <text x="790" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">SQLite WAL or Postgres</text>
+            <text x="790" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">AES-256-GCM + S3 option</text>
+            <text x="790" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">24h auto-backups &amp; OCR</text>
           </svg>
         </div>
 
         <div class="grid-3" style="margin-top: 18px;">
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Offline PWA &amp; Draft Queuing</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Offline PWA &amp; IndexedDB Outbox</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Cached pages and Room Rules stay readable offline; an offline banner warns citizens when signal drops, and drafted replies send automatically once mobile data returns.
+              Cached channels, Room Rules, and recent messages stay readable offline; an offline banner warns citizens when signal drops, and drafted replies send automatically once mobile data returns.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Account &amp; Upload Guardrails</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Security, Encryption &amp; Upload Guardrails</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Rate-limited auth endpoints, media loading placeholders, configurable 5 MB upload limits, and admin-reviewed phone changes prevent spam and oversized scans.
+              AES-256-GCM encryption at rest, single-device session enforcement, rate-limited auth, configurable 1–100 MB upload caps (5 MB default), and on-server ID OCR &amp; face biometrics protect citizen data.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Real Hosting &amp; Ops Prerequisites</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Hosting &amp; Automated Daily Backups</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Single-branch pilots run on one Linux VM (SQLite + local disk), while multi-branch production scales horizontally using PostgreSQL, S3/GCS object storage, and SMTP email relay.
+              Single-branch pilots run on one Linux VM (SQLite + local encrypted disk), while multi-branch production scales with PostgreSQL, S3/GCS storage, SMTP relay, and automated 24-hour DB snapshots.
             </p>
           </div>
         </div>
@@ -1866,14 +1866,14 @@
         var PREVIEW_DATA = {
           inquiry: {
             roomTitle: 'NTSA · Driving Licence & Smart DL (Private 1:1 Thread)',
-            roomMeta: 'Scoped solely to Amina Wanjiku ↔ NTSA Counter 14 Officers · Batch SLA: Same day',
-            inputHint: 'Reply as NTSA Desk, record a Voice Note, or attach checklist PDF (max 5 MB)...',
+            roomMeta: 'Claimed by Counter 14 · PII Masked by Default · View-Once Face Check · 30m Access TTL',
+            inputHint: 'Reply as NTSA Desk, record a Voice Note, or attach checklist PDF (configurable 1–100 MB)...',
             messages: [
               {
                 initials: 'AW',
                 bg: '#15803D',
                 author: 'Amina Wanjiku',
-                meta: 'Citizen · +254 712 ••• 890 · 10:15',
+                meta: 'Citizen · +254 ••• ••890 (Masked) · 10:15',
                 body: 'Habari. My eCitizen Smart DL status shows printed. Before I travel from Ruiru to GPO Nairobi tomorrow, can I confirm whether it is ready at Counter 14 and what to carry?',
               },
               {
@@ -2043,8 +2043,8 @@
             var statusText =
               key === 'inquiry'
                 ? simState.inquiryStatus === 'resolved'
-                  ? 'Resolved · Push/Email Sent'
-                  : 'Open · Awaiting Triage'
+                  ? 'Resolved · Grants Revoked'
+                  : 'Open · Claimed'
                 : data.statusLabel;
             var statusColor = key === 'inquiry' && simState.inquiryStatus === 'open' ? '#DC2626' : '#15803D';
 
@@ -2107,7 +2107,7 @@
               '<span>' +
               data.inputHint +
               '</span>' +
-              '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Send · Voice · 5MB</span>' +
+              '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Send · Voice · 1–100 MB</span>' +
               '</div>';
           }
 

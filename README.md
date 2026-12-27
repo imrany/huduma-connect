@@ -6,19 +6,20 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 
 ## Key Features
 
-### Real-Time Service Rooms, Events & Messaging
-- **`#general`, Custom Chatrooms & Private Desk Inquiries**:
+### Real-Time Service Rooms, Direct Messages, Events & Desk Triage
+- **`#general`, Custom Chatrooms, Direct Messages & Private Desk Inquiries**:
   - `#general` serves as the public centre-wide reception lobby.
   - Administrators and authorized managers can create **custom centre chatrooms** (public or private) and add/remove room members from `/admin/chatrooms`.
-  - Each department desk hosts private 1-on-1 inquiry threads (`open` / `resolved` status tracking) between an individual citizen and that department's officers.
-- **Huduma Centre Events, RSVPs & Interactive Polls**:
-  - Administrators and authorized managers create and manage outreach/service events from `/admin/events`.
+  - Each department desk hosts private 1-on-1 inquiry threads with full queue triage (`claim`, `take over` via Client Profile, `release`, `reassign`, priority ordering, stage lanes, and cross-desk transfers).
+  - Citizens can also start private 1-on-1 **Direct Messages** (`/dm`, `/dm/$conversationId`) when enabled by the centre.
+- **Huduma Centre Events, RSVPs, Sponsors & Interactive Polls**:
+  - Administrators and authorized managers create and manage outreach/service events from `/admin/events` (`/events` & `/events/$eventId` for public/citizen viewing) and partner sponsor placements from `/admin/sponsors` & `/partner`.
   - Events appear as rich cards inside chat alongside a dedicated **Event details side-sheet/panel** with RSVP tracking (`going` / `interested`) and announcement posts.
   - Interactive **Poll composer & voting cards** enable quick citizen feedback and service ratings.
 - **Cursor-Paginated History, Pinned Messages & Context Menus**:
   - Channels load messages in bounded pages (`limit=60`, `before` cursor) with a **Load earlier messages** control that preserves scroll position as older messages load.
   - Administrators and authorized managers can **pin or unpin messages** in `#general` and chatrooms; pinned messages remain accessible regardless of message history depth.
-- **Live WebSocket Updates**: Instant message delivery, edits, deletions, reactions, typing indicators, debounced delta online presence (`presence:delta`), and live inquiry/department/event/config synchronization.
+- **Live WebSocket Updates**: Instant message delivery, edits, deletions, reactions, typing indicators, debounced delta online presence (`presence:delta`), and live inquiry/triage/data-access/department/event/config synchronization.
 - **Dual Identity for Department Officers**: Department officers reply using their official **Department Desk** identity in private inquiry threads and can toggle between department and personal handles in `#general` and chatrooms.
 - **Multimedia, Bundled Image Galleries, Voice Notes, Link Previews & Face/OCR Verification**:
   - Upload up to 10 attachments per message (images, videos, PDFs, Word documents, CSV/text files). The total upload size limit defaults to **5 MB** and can be configured between **1 MB and 100 MB** in **Admin Console → Settings**.
@@ -28,18 +29,25 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
   - Built-in **Face Capture & Liveness/Biometrics Verification** (`@vladmandic/human`) and **National ID OCR** (`tesseract.js` + `sharp`) for secure identity verification.
 
 ### Offline-First PWA & Notifications
-- **Installable Progressive Web App**: Powered by Vite PWA & Workbox (`src/sw.ts`) with install prompt support on desktop and mobile.
+- **Installable Progressive Web App**: Powered by Vite PWA & Workbox (`src/sw.ts`) with install prompt support on desktop and mobile plus Web Share Target support (`/share-target`).
 - **IndexedDB Caching & Outbox Sync**: Channels and recent message histories are cached locally in IndexedDB; messages composed offline are queued and automatically sent when connectivity returns.
-- **Web Push & Email Alerts**: Browser push notifications (VAPID) and SMTP email notifications for inquiry replies, broadcasts, and events, plus toggleable in-app alert sounds.
+- **Web Push & Email Alerts**: Browser push notifications (VAPID) and SMTP email notifications for inquiry replies, data access alerts, broadcasts, and events, plus toggleable in-app alert sounds.
 
-### Roles, Security & Account Recovery
+### Roles, Privacy Controls & Security
 - **Four User Roles & Granular Manager Permissions**:
-  - **Citizen (`citizen`)**: Joins departments, chats in `#general`, public/joined chatrooms, and private department inquiry threads, RSVPs to events, manages personal profile/security, and submits phone number change requests.
-  - **Department Officer (`department`)**: Handles citizen inquiries in their assigned department room, toggles inquiry status (`open`/`resolved`), edits desk info/rules, and manages co-managers for their desk.
-  - **Manager (`manager`)**: Delegated centre managers with granular permission rights (overview, communications moderation, department approvals, custom chatrooms, events, user/phone management, broadcasts, posters, centre settings) or read-only monitor mode.
-  - **Primary Administrator (`admin`)**: Full centre ownership, manager permission assignment, department creation/approvals, upload size limits, SMTP/VAPID setup, and branding.
+  - **Citizen (`citizen`)**: Joins departments, chats in `#general`, public/joined chatrooms, direct messages, and private department inquiry threads, RSVPs to events, manages verifications/privacy/security, revokes active desk data access grants, and submits phone number change or personal data export requests.
+  - **Department Officer (`department`)**: Claims and handles assigned citizen inquiries in their department room, toggles inquiry status (`open`/`resolved`), manages queue priority/notes/transfers, requests time-limited PII access, edits desk info/rules, and manages co-managers for their desk.
+  - **Manager (`manager`)**: Delegated centre managers with granular permission rights (overview, communications moderation, department approvals, custom chatrooms, events, sponsor management, user/verification/phone management, broadcasts, posters, centre settings) or read-only monitor mode.
+  - **Primary Administrator (`admin`)**: Full centre ownership, manager permission assignment, department creation/approvals, full verification/photo management & revocation in **Edit Account**, database backup management, upload size limits, SMTP/VAPID setup, and branding.
+- **Purpose-Bound Citizen Data Access Governance (Kenya DPA Compliance)**:
+  - Citizen PII (email, phone, location, National ID details/scans, enrolled face photos, and live captures) is hidden by default behind masked values until an officer submits an audited access request.
+  - **Single-Use Face Photo Access**: Face photo grants allow strictly **1 photo view** (**View once** in Client Profile — no auto-loaded thumbnails), after which the server atomically revokes the grant.
+  - **30-Minute Automatic Expiration & Case Lifecycle Revocation**: All temporary data access grants automatically expire and revoke after **30 minutes**, and active grants revoke immediately when an inquiry is resolved, released back to the queue, reassigned to another officer, or transferred.
+  - **4-Hour Cooldown Between Requests**: Enforces a 4-hour server-side timeout between approved data access requests per desk and citizen across all scopes.
+  - **Watermarked Previews, PII Unmask Logging & Citizen Instant Revoke**: Verification photo previews overlay viewer/desk/timestamp watermarks with right-click/drag protection; revealing masked PII logs an audit entry and auto-hides on expiry or inquiry switch; citizens can view active grants and click **Revoke access** in **Settings → Privacy**.
 - **Hardened API & Storage**:
-  - Scrypt password hashing, DB-backed revocable session tokens, and single-use recovery codes.
+  - Scrypt password hashing, DB-backed revocable single-device sessions, device/face challenge 2FA, and single-use recovery codes.
+  - AES-256-GCM encryption at rest for sensitive fields and uploaded identity documents/face captures.
   - Per-session/IP rate limiting on global API routes, authentication/recovery endpoints, and message uploads/link previews.
   - Strict path confinement and time-limited HMAC signatures on uploaded media URLs.
 
@@ -72,19 +80,20 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 | --- | --- | --- |
 | `/` | Public | Smart redirect to `#general` (if signed in), `/centre`, or `/info` (first-time setup) |
 | `/info` | Public | Platform overview and first-run entry point |
-| `/centre` | Public | Public Huduma Centre directory, events, service hours, and check-in link |
-| `/departments/:slug` | Public | Public department profile, counter info, rules, and join action |
-| `/login` | Public | Sign in (password or quick passcode), password recovery, and 3-step first-run centre setup |
-| `/register` | Public | Citizen registration (with department onboarding) or 3-step Department Desk registration |
-| `/channels/:channelId` | Authenticated | Real-time chat workspace (`general`, custom chatroom slug, or department slug) |
-| `/channels/:channelId/rules` | Authenticated | View or edit room rules and service description |
-| `/settings` | Authenticated | Profile photo, personal info, theme, push/email/sound alerts, passcode, recovery codes, sign out & delete account |
+| `/centre` | Public | Public Huduma Centre directory, events, sponsors, service hours, and check-in link |
+| `/departments`, `/departments/$slug` | Public | Searchable departments index and public department profile with rules & join action |
+| `/events`, `/events/$eventId` | Public | Upcoming Huduma Centre events directory, event details, and RSVP view |
+| `/partners/$slug`, `/partner` | Public / Partner | Public sponsor pages and partner campaign/analytics portal |
+| `/login` | Public | Sign in (password or quick passcode), 2FA challenge, password recovery, and first-run centre setup |
+| `/register` | Public | Citizen registration (with face/department onboarding) or Department Desk registration |
+| `/channels/$channelId` | Authenticated | Real-time chat workspace (`general`, custom chatroom slug, or department slug) |
+| `/dm`, `/dm/$conversationId` | Authenticated | Private 1-on-1 Direct Messages workspace |
+| `/channels/$channelId/rules` | Authenticated | View or edit room rules and service description |
+| `/chatrooms/$roomId/members` | Authenticated | View and manage custom chatroom membership |
+| `/settings`, `/settings/national-id`, `/settings/delete-account` | Authenticated | Profile, National ID verification, Face ID, department access revocation, data export, alerts & account security |
 | `/department-settings` | Dept / Admin | Edit desk identity, counter/floor placement, logo, and add/remove department managers |
-| `/admin` | Admin / Manager | Admin Console (Communications, Desks, Users & phone changes, Broadcasts, Settings) |
-| `/admin/chatrooms` | Admin / Manager | Dedicated centre chatroom creation, editing, blocking, and member management |
-| `/admin/events` | Admin / Manager | Dedicated Huduma Centre event scheduling, editing, and RSVP tracking |
-| `/poster` | Authenticated | Printable & PNG-exportable QR posters for the centre or a specific department |
-| `/poster/edit` | Admin / Dept | Customize poster headline, brief info, placement subtitle, and footer visibility |
+| `/admin`, `/admin/*` | Admin / Manager | Admin Console (Dashboard, Messages, Desks, Chatrooms, Events, Broadcasts, Posters, Users & Edit Account verifications, Verifications Queue, Audit Log, Sponsors, Centre/Delivery/Privacy/Database Settings) |
+| `/poster`, `/poster/edit` | Authenticated | Printable & PNG-exportable QR posters and layout customizer for centre or desk counters |
 | `/privacy`, `/terms` | Public | Privacy Policy and Terms & Conditions |
 
 ---
@@ -93,19 +102,24 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 
 ```text
 .
-├── server.ts                  # Express server, REST API routes, Multer memory uploads, graceful shutdown
+├── server.ts                  # Express server, REST API routes, biometrics/OCR pipelines, data-access lifecycle, graceful shutdown
 ├── server/
-│   ├── auth.ts                # Scrypt hashing, DB sessions, short-TTL caches, signed URLs, RBAC middleware
+│   ├── auth.ts                # Scrypt hashing, DB sessions, device/face 2FA, signed URLs, RBAC middleware
+│   ├── biometrics.ts          # @vladmandic/human face detection, embeddings, match & liveness verification
+│   ├── id-ocr.ts              # tesseract.js + sharp National ID OCR verification helpers
+│   ├── event-reminders.ts     # Scheduled background reminder notifications for centre events
+│   ├── sponsorsRoutes.ts      # Partner portal, sponsor campaigns & analytics REST routes
 │   ├── link-preview.ts        # Safe external URL metadata fetcher for chat link previews
 │   ├── notifications.ts       # Nodemailer SMTP & VAPID Web Push delivery helpers
 │   ├── rate-limit.ts          # Bounded sliding-window rate limiters for API, auth, and uploads
-│   ├── storage.ts             # Async local disk & zero-dependency SigV4 S3-compatible object storage
-│   └── ws.ts                  # WebSocket server (/ws) with delta presence & channel/room fan-out
+│   ├── storage.ts             # Encrypted local disk & zero-dependency SigV4 S3-compatible object storage
+│   ├── web-intel.ts           # Department lookup and safe remote logo/live-guide helpers
+│   └── ws.ts                  # WebSocket server (/ws) with delta presence, DM, triage & data-access fan-out
 ├── migrations/                # Versioned SQL migrations & README.md (auto-applied on server startup)
 ├── src/
 │   ├── App.tsx                # TanStack Router route tree & global providers
 │   ├── main.tsx               # React entry point & Service Worker registration
-│   ├── sw.ts                  # Custom Workbox Service Worker + Web Push event handlers
+│   ├── sw.ts                  # Custom Workbox Service Worker + Web Push + share-target handlers
 │   ├── index.css              # Tailwind CSS v4 entry & theme tokens
 │   ├── db/
 │   │   ├── driver.ts          # Automatic SQLite / PostgreSQL engine detection
@@ -121,8 +135,8 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 │   │   ├── HudumaContext.tsx  # Auth session, WebSocket delta sync, theme, online state, unread counts
 │   │   └── ToastContext.tsx   # Global alert/warning toast notification state
 │   ├── lib/                   # Typed API client, IndexedDB offline cache, phone/password/permissions/poster helpers
-│   ├── components/            # Reusable UI, avatars, multi-image gallery, event side-sheet, QR preview, dialogs
-│   └── pages/                 # Route page components (including AdminChatroomsPage & AdminEventsPage)
+│   ├── components/            # Reusable UI, avatars, multi-image gallery, verification inspector, desk workbench, dialogs
+│   └── pages/                 # Route page components (Workspace, DM, Settings, Admin Console, Public Directory, Partner Portal)
 ├── deploy/
 │   └── nginx.conf             # Production Nginx reverse proxy (WebSockets, sticky upstream, 105M upload limit)
 ├── scripts/
@@ -271,7 +285,7 @@ For complete deployment, PostgreSQL/S3 configuration, scaling behind Nginx (`dep
 
 ## API & WebSocket Overview
 
-- **WebSocket**: `ws(s)://<host>/ws` — Authenticates session and broadcasts `presence:update` (initial snapshot), `presence:delta` (join/leave updates), `message:created`, `message:updated`, `message:deleted`, `reaction:updated`, `typing:start`, `typing:stop`, `inquiry:status`, `department:updated`, `event:updated`, `phone-change:updated`, and `config:updated`.
-- **Auth & Account (`/api/auth/*`)**: Bootstrap status, admin setup, citizen/department registration, login (password & quick passcode), account verification for desk linking, email/recovery-code password resets, profile & avatar management, phone-change requests, security settings, and account deletion.
-- **Channels, Messages & Events (`/api/channels/*`, `/api/messages/*`, `/api/events/*`, `/api/link-preview`)**: Channel/chatroom listing with batched counts, cursor-paginated message history (`?before=<id>&limit=60`), pinned message toggling, multipart media/voice uploads, edits, deletions, emoji reactions, event RSVPs, and URL link previews.
-- **Admin & Management (`/api/admin/*`, `/api/departments/:slug/*`, `/api/posters/config`)**: Admin overview KPIs, communications audit, department approvals/creation/blocking, custom chatrooms & member management, centre events, multi-manager desk & permission assignment, user management, announcements broadcast, signup policy, branding/emblem, upload size limits, SMTP/Push config, and custom QR poster layouts.
+- **WebSocket**: `ws(s)://<host>/ws` — Authenticates session and broadcasts `presence:update`, `presence:delta`, `message:created`, `message:updated`, `message:deleted`, `reaction:updated`, `typing:start`, `typing:stop`, `dm:*`, `inquiry:status`, `inquiry:triage`, `face-verification:updated`, `dept-data-access:updated`, `department:updated`, `event:updated`, `phone-change:updated`, and `config:updated`.
+- **Auth, Privacy & Verifications (`/api/auth/*`, `/api/faces/*`, `/api/id-docs/*`)**: Bootstrap status, admin setup, citizen/department registration, login (password & quick passcode), device & biometric 2FA, recovery codes, National ID OCR & face enrollment, personal data export requests, citizen self-service department data access listing/revocation (`/api/auth/me/data-access`), authenticated single-use face image & ID image serving, and account deletion.
+- **Channels, Inquiries, Direct Messages & Events (`/api/channels/*`, `/api/dm/*`, `/api/messages/*`, `/api/events/*`, `/api/link-preview`)**: Channel/chatroom listing, inquiry queue claim/takeover/release/transfer triage, time-limited & single-use department data access requests (30-min auto-revoke & 4-hour cooldown), PII reveal auditing, cursor-paginated messages, polls, pinned messages, multipart media/voice uploads, direct messages, event RSVPs, and link previews.
+- **Admin, Sponsors & Management (`/api/admin/*`, `/api/departments/:slug/*`, `/api/sponsors/*`, `/api/posters/config`)**: Admin overview KPIs, user & full verification/photo/device/session management, compliance audit log (`/api/admin/compliance-audit`), department approvals/creation, custom chatrooms, events, sponsor campaigns & partner portal, multi-manager permissions, announcements broadcast, branding, upload limits, SMTP/VAPID config, database backups, and QR poster layouts.

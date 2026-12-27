@@ -91,100 +91,112 @@ const ROLE_DATA: Record<
 > = {
   citizen: {
     label: 'Citizens & Clients',
-    headline: 'Direct counter guidance, private 1-to-1 chats, and self-managed account security.',
+    headline: 'Direct counter guidance, private 1-to-1 chats, and full privacy control.',
     summary:
-      'Register once with email, Kenyan phone, and National ID, join public #chatrooms and desks, browse local partner offers, message people privately, and manage verification on one active device.',
+      'Register once with email, Kenyan phone, and National ID, join public #chatrooms and desks while keeping your general sidebar, RSVP to events, message privately, and control who accesses your verification data.',
     steps: [
       {
         num: '01',
-        title: 'Identity & Account Security',
+        title: 'Identity, OCR & Security',
         detail:
-          'Verify your account details, set an optional quick passcode, and enable extra sign-in protection such as face verification or email codes. You can manage or remove enrolled security options anytime from Account Settings.',
+          'Verify your National ID or Maisha Namba and Face ID on-server, set a quick passcode, and enable face or email 2FA. Manage sessions or remove enrolled face data anytime in Account Settings.',
       },
       {
         num: '02',
-        title: 'Rooms, Events & Partner Offers',
+        title: 'Live Privacy & Self-Revoke',
         detail:
-          'Browse #chatrooms, vote in polls, RSVP to centre events, read official department guides, and discover timely local partner offers.',
+          'Your contact details and ID/face photos stay masked from desks until an audited request is active. View live grants and click Revoke access anytime under Settings → Privacy.',
       },
       {
         num: '03',
-        title: 'Rich Media & Touch Gestures',
+        title: 'Rooms, Events & Media UX',
         detail:
-          'Share files, voice notes, and quoted messages. Expanded media auto-hides controls (hover the top edge on desktop, tap on touch) with swipe, pinch-zoom, and double-tap zoom.',
+          'Browse #chatrooms, vote in polls, RSVP to events, and share files or voice notes. Expanded galleries auto-hide toolbars and support swipe, pinch-zoom, and double-tap zoom.',
       },
     ],
     highlights: [
-      'Offline message queue, browser push alerts, per-chat mute, and quick app sharing',
-      'Relevant local partner messages without sharing your personal details',
-      'Per-user private chat clear and delete plus personal data export in Account Settings',
+      'Face photo grants allow 1 View-once inspection, auto-revoke in 30 mins (with a 4-hour cooldown), and end on case closure',
+      'Offline message outbox, browser push alerts, per-chat mute, and quick app sharing',
+      'One-time admin-approved personal data export and per-user private chat clear or delete',
     ],
   },
   department: {
     label: 'Department Desks',
-    headline: 'Dedicated counter inbox with live public guidance and dual handle replies.',
+    headline: 'Structured counter inbox with triage workflows and audited PII access.',
     summary:
-      'Operate an official agency counter with custom description, service hours, numbered room rules, live official guidance for citizens, inquiry tracking, and Public or Unlisted (QR/link) visibility.',
+      'Operate an official agency counter with service hours, numbered room rules, live official guides, full queue triage (Claim, Take over in Client Profile, Release, Transfer), and Public or Unlisted (QR/link) visibility.',
     steps: [
       {
         num: '01',
         title: 'Desk Setup & Co-Managers',
         detail:
-          'Create an officer account or link an existing Huduma Hub account to register your agency desk for admin approval, then add co-managers when needed.',
+          'Create an officer account or link an existing Huduma Hub account to register your agency desk for admin approval, then add co-managers for continuous shift coverage.',
       },
       {
         num: '02',
-        title: 'Public Guide & QR Posters',
+        title: 'Queue Triage & Dual Handle',
         detail:
-          'Department public pages automatically pull fresh official guidance to orient visitors before they queue. Print or export A4 counter QR posters directly from Poster Studio.',
+          'Claim inquiries, take over threads from Client Profile, set priority, hand off notes, or transfer across desks. Reply under your official desk handle or toggle personal handle in #chatrooms.',
       },
       {
         num: '03',
-        title: 'Triage, Dual Handle & DMs',
+        title: 'Purpose-Bound Verification Access',
         detail:
-          'Reply to citizens under your official department handle, toggle between department and personal handles in #chatrooms, triage inquiries with handoff notes, and message directly in 1-to-1 DMs.',
+          'Submit audited data access requests when PII or ID checks are needed—strictly View once for face photos, watermarked on screen, auto-revoked in 30 mins (4-hr cooldown), and auto-ended on resolve or transfer.',
       },
     ],
     highlights: [
-      'Public directory listing or Unlisted mode reachable strictly via direct link and QR poster',
-      'Live Official Guide section helps citizens prepare required documents before starting a chat',
-      'Strictly isolated 1-to-1 citizen inquiry threads unaffected by inline sponsored ad cards',
+      'Public directory listing or Unlisted mode reachable strictly via direct link and A4 QR poster',
+      'Live Official Guide section helps citizens prepare required documents before queuing',
+      'Ad-free 1-to-1 citizen inquiry threads with masked PII by default and Reveal audit logging',
     ],
   },
   admin: {
     label: 'Centre Administrators',
-    headline: 'Full oversight over rooms, events, partners, delivery, and security.',
+    headline: 'Full oversight over rooms, verifications, events, delivery, and security.',
     summary:
-      'Manage #chatrooms, #general, service desks, events with linked partners, local sponsorships, sign-in policies, alerts, and workspace settings from the Admin Console.',
+      'Manage #chatrooms, #general, desks, events with partners, sponsor campaigns, user verification & device overrides, compliance logs, backups, and centre policies from the Admin Console.',
     steps: [
       {
         num: '01',
         title: 'Rooms, Events & Partners',
         detail:
-          'Create #general and topic #chatrooms, run polls, publish events with selected partners, and manage local partner profiles and scheduled promotions.',
+          'Create #general and topic #chatrooms, run polls, publish events linked with local partners, and manage sponsor profiles and time-aware promotion schedules.',
       },
       {
         num: '02',
-        title: 'Security & Notifications',
+        title: 'Verifications & Access Control',
         detail:
-          'Configure account verification options, email delivery, browser push alerts, and file upload policies.',
+          'Inspect, modify, or revoke user verifications, photos, devices, sessions, and active desk data-access grants inside Edit Account, backed by the Compliance Audit Log.',
       },
       {
         num: '03',
-        title: 'Desks, Roles & Oversight',
+        title: 'Backups, Limits & Delegation',
         detail:
-          'Approve or restrict department desks, assign manager permissions, customize centre branding and QR posters, and review activity records.',
+          'Set upload caps (1–100 MB), configure SMTP/VAPID alerts, assign granular 8-right manager permissions, customize QR posters, and manage daily database backups.',
       },
     ],
     highlights: [
-      'Flexible partner promotion scheduling tied to time, holidays, audiences, and events',
-      'Event partner picker linking sponsors straight to centre events',
-      'Role-based permissions, activity logs, and unsaved-changes protection',
+      'Compliance audit trail recording PII reveals, photo views, role changes, and grant revocations',
+      'Automated 24-hour SQLite & PostgreSQL backups plus encrypted storage management',
+      'Granular 8-permission manager presets and role-isolated admin workflows',
     ],
   },
 };
 
 const SYSTEM_FAQS = [
+  {
+    q: 'How are my contact details, National ID, and face photos protected from desk misuse?',
+    a: 'All citizen contact info, ID records, and face photos stay masked by default until an officer submits an audited request. Face photo grants allow strictly one View-once inspection before revoking immediately, all active grants auto-revoke after 30 minutes (or on inquiry resolve, release, reassignment, or transfer), and a 4-hour cooldown applies between requests.',
+  },
+  {
+    q: 'Can I revoke a department’s data access early or see who viewed my details?',
+    a: 'Yes. In Settings → Privacy you can inspect active and past desk access grants and click Revoke access anytime for immediate revocation. Verification previews carry viewer/timestamp watermarks, and every Reveal of masked PII is recorded in the compliance audit log.',
+  },
+  {
+    q: 'Can administrators manage verifications, devices, and grants for an account?',
+    a: 'Yes. Primary administrators and authorized managers can review, update, or revoke an account’s verifications, photos, linked devices, active sessions, and temporary data-access grants directly inside Edit Account in the Admin Console.',
+  },
   {
     q: 'How do local partner promotions stay relevant?',
     a: 'Partner messages are matched automatically based on East Africa Time, Kenyan public holidays and seasonal moments, active centre events, room context, and general audience preferences — without sharing your personal details with sponsors.',
@@ -215,7 +227,7 @@ const SYSTEM_FAQS = [
   },
   {
     q: 'How do private 1-to-1 chats differ from department desk threads?',
-    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team with inquiry tracking. Private chats are direct 1-to-1 conversations between two accounts with replies, reactions, voice notes, attachments, pin, mute, and per-user clear or delete.',
+    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team with inquiry triage and privacy-gated access. Private chats are direct 1-to-1 conversations between two accounts with replies, reactions, voice notes, attachments, pin, mute, and per-user clear or delete.',
   },
   {
     q: 'What happens if my phone loses internet — and can I share files from other apps?',
@@ -392,7 +404,7 @@ export const InfoPage: React.FC = () => {
             >
               <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" aria-hidden />
-                <span>Ad-free private &amp; desk threads</span>
+                <span>View-once face ID &amp; 30-min data grants</span>
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
@@ -402,7 +414,7 @@ export const InfoPage: React.FC = () => {
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-neutral-800 dark:text-neutral-200">
                 <ScanFace className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" aria-hidden />
-                <span>Optional 2FA protection</span>
+                <span>Ad-free private &amp; desk threads</span>
               </span>
             </motion.div>
           </motion.div>
@@ -598,7 +610,7 @@ export const InfoPage: React.FC = () => {
                             <Lock className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
                             <span>KRA Desk · Private Thread</span>
                           </span>
-                          <span>1-to-1 · Live Official Guide</span>
+                          <span>1-to-1 · Masked PII &amp; Triage</span>
                         </div>
 
                         <div className="rounded-xl bg-neutral-50/80 p-3.5 text-xs dark:bg-neutral-950/60">
@@ -627,7 +639,7 @@ export const InfoPage: React.FC = () => {
                         <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
                           <span className="inline-flex items-center gap-1.5">
                             <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
-                            <span>Strictly visible to you and KRA Desk Officers</span>
+                            <span>View-once face check · 30m auto-revoke · Self-revoke anytime</span>
                           </span>
                         </div>
                       </motion.div>
@@ -796,23 +808,23 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-emerald-400">
-                    02. Thread Isolation
+                    02. Thread Isolation &amp; Triage
                   </span>
                   <Lock className="h-4 w-4 text-[#15803D] transition-transform group-hover:scale-105 dark:text-emerald-400" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Personal 1-to-1 Department Desks
+                  Personal 1-to-1 Desks &amp; Queue Triage
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Desks appear in the Public directory or operate Unlisted via direct link &amp; QR
-                  poster. Citizen inquiries stay strictly 1-to-1 with open/resolved tracking,
-                  handoff notes, and official department handles.
+                  Desks appear in the Public directory or run Unlisted via QR poster. Citizen
+                  threads stay isolated 1-to-1 with full triage (Claim, Take over in Client Profile,
+                  Release, Priority &amp; Transfers) while preserving the citizen sidebar view.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                 <span>1-to-1 Isolation</span>
                 <span aria-hidden="true">·</span>
-                <span>Public or Unlisted</span>
+                <span>Queue Triage &amp; Transfers</span>
               </div>
             </motion.div>
 
@@ -1096,7 +1108,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-black tabular-nums dark:text-white">
-                    07. Verification, 2FA &amp; Device Security
+                    07. Privacy, Biometrics &amp; Access Control
                   </span>
                   <div className="flex items-center gap-2 text-red-600 transition-transform group-hover:scale-105 dark:text-red-400">
                     <ScanFace className="h-4 w-4" />
@@ -1104,20 +1116,20 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Extra Sign-In Protection &amp; Account Control
+                  Single-Use Face ID, Auto-Revoke &amp; Audit Logging
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Choose optional face verification or email codes for added security, keep backup
-                  recovery options handy, and manage active sessions or enrolled verification data
-                  directly from Account Settings.
+                  Citizen PII, ID scans, and face photos stay masked until approved—enforcing single
+                  View-once face checks, 30-min auto-revocation (4-hr cooldown), watermarked previews,
+                  PII unmask logging, case-close revocation, and citizen Revoke access in Settings.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>Optional 2FA</span>
+                <span>View-Once Face Photos</span>
                 <span aria-hidden="true">·</span>
-                <span>Self-Managed Data</span>
+                <span>30m TTL · 4h Cooldown</span>
                 <span aria-hidden="true">·</span>
-                <span>Session Control</span>
+                <span>Instant Citizen Revoke</span>
               </div>
             </motion.div>
 
@@ -1143,18 +1155,20 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Rich Attachments, QR Posters &amp; Themes
+                  Configurable Attachments, QR Posters &amp; Themes
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Send up to 10 files per message with voice notes and link previews. Print A4 QR
-                  posters for counters and switch between Classic, Paper, Civic Sage, Cool Slate,
-                  and Warm Sand in light or dark mode.
+                  Send up to 10 encrypted files (1–100 MB admin-configurable limit) with voice notes
+                  and link previews. Print A4 counter QR posters and switch between Paper, Civic
+                  Sage, Cool Slate, and Warm Sand in light or dark mode.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                <span>1–100 MB Media Caps</span>
+                <span aria-hidden="true">·</span>
                 <span>A4 QR Poster Studio</span>
                 <span aria-hidden="true">·</span>
-                <span>5 Visual Themes</span>
+                <span>Adaptive Themes</span>
               </div>
             </motion.div>
           </motion.div>
