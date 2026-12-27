@@ -195,7 +195,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     return {
       title: 'About Huduma Hub — Real-Time Citizen Service & Department Hub',
       description:
-        'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, live department guides, and private 1-to-1 chats.',
+        'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, privacy-gated desk triage, live guides, and 1-to-1 DMs.',
       path: '/info',
       image: DEFAULT_OG_IMAGE_PATH,
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
@@ -521,6 +521,45 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/admin/settings/database') {
+    return {
+      title: `Database & Backups — ${centreName} Admin | Huduma Hub`,
+      description: `Manage database backups, automated 24-hour snapshots, and storage health for ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/admin/sponsors')) {
+    return {
+      title: `Partners & Campaigns — ${centreName} Admin | Huduma Hub`,
+      description: `Manage Huduma Centre local partners, scheduled campaigns, and analytics at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/partners' || pathname.startsWith('/partners/')) {
+    return {
+      title: `Centre Partner — ${centreName} | Huduma Hub`,
+      description: `View local Huduma Centre partner information, hours, and active community offers at ${centreName}.`,
+      path: pathname,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/partner') {
+    return {
+      title: `Partner Portal — ${centreName} | Huduma Hub`,
+      description: `View partner campaign performance and engagement metrics at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname.startsWith('/admin')) {
     return {
       title: `Admin Console — ${centreName} | Huduma Hub`,
@@ -554,7 +593,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
   if (pathname === '/settings') {
     return {
       title: `Account Settings — Huduma Hub`,
-      description: `Manage your Huduma Hub profile, security passcode, face verification, and push notifications.`,
+      description: `Manage your Huduma Hub profile, privacy grants, security passcode, face verification, and push notifications.`,
       path: pathname,
       noindex: true,
       siteName: 'Huduma Hub',

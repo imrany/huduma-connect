@@ -153,9 +153,13 @@ export const TermsPage: React.FC = () => {
               <span className="font-semibold text-black dark:text-white">
                 Official Secrets Act (Cap. 187)
               </span>{' '}
-              and the Data Protection Act, 2019. Staff must never copy, screenshot, or share citizen
-              records outside official desk work. Every time staff open an encrypted ID or face
-              photo, the view is recorded.
+              and the Data Protection Act, 2019. Citizen contact info, ID records, and face photos
+              stay masked until an audited temporary grant is active: face photo access is strictly{' '}
+              <span className="font-semibold text-black dark:text-white">single-view (View once)</span>,
+              grants auto-revoke after 30 minutes or upon inquiry closure/transfer with a 4-hour
+              cooldown between requests, and previews are watermarked. Staff must never copy,
+              screenshot, or share citizen records outside official desk work. Every data grant, PII
+              reveal, and encrypted ID or face photo view is permanently recorded.
             </p>
           </section>
 
@@ -168,9 +172,11 @@ export const TermsPage: React.FC = () => {
               you are back online. Saved document checklists and bookmarked desks or events are
               stored locally in your browser. Optional post-resolution feedback should be accurate
               and respectful, and any clearly labeled partner messages are provided by independent
-              sponsors supporting {centreName}&apos;s free citizen services. You can request a copy
-              of your data (available for a one-time download once approved by an administrator or
-              centre manager) or permanently delete your account anytime in{' '}
+              sponsors supporting {centreName}&apos;s free citizen services. You can inspect and
+              immediately revoke active desk data-access grants under{' '}
+              <span className="font-semibold text-black dark:text-white">Privacy</span>, request a
+              one-time download of your data once approved by an administrator or centre manager, or
+              permanently delete your account anytime in{' '}
               <Link
                 to="/settings"
                 className="font-semibold text-red-600 hover:underline dark:text-red-400"

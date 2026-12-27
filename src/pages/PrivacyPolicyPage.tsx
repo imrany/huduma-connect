@@ -201,7 +201,7 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              04. Private 1-to-1 Desk Chats &amp; Staff Accountability
+              04. Private 1-to-1 Desk Chats, Masked PII &amp; Staff Accountability
             </h2>
             <p className="mt-2">
               Messages in{' '}
@@ -209,10 +209,44 @@ export const PrivacyPolicyPage: React.FC = () => {
               rooms can be read by people in those rooms, while private rooms are invite-only.
               Department desk inquiries, uploaded files, internal desk notes, and ID check records
               are strictly private to you, the officers assigned to your desk, and authorized centre
-              administrators. Every time staff view encrypted ID or face photos, change permissions,
-              or delete records, the action is permanently recorded under Kenya&apos;s Official
-              Secrets Act (Cap. 187) and the Data Protection Act, 2019.
+              administrators.
             </p>
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-5">
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Masked by Default &amp; Purpose-Bound Requests:
+                </span>{' '}
+                Your phone number, email address, location, National ID details, and face or ID
+                photos remain masked from desk staff until a temporary, audited access request is
+                active for your open inquiry.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Single-Use Face Photos, 30-Minute Auto-Revoke &amp; 4-Hour Cooldown:
+                </span>{' '}
+                Face photo grants allow strictly{' '}
+                <span className="font-semibold text-black dark:text-white">
+                  one View-once inspection
+                </span>{' '}
+                before revoking immediately. All approved desk data-access grants automatically
+                expire and revoke after{' '}
+                <span className="font-semibold text-black dark:text-white">30 minutes</span> (or
+                immediately when an inquiry is resolved, released, reassigned, or transferred), with
+                a{' '}
+                <span className="font-semibold text-black dark:text-white">4-hour cooldown</span>{' '}
+                between approved requests per desk.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Watermarked Previews &amp; Full Audit Logging:
+                </span>{' '}
+                Verification photo previews display viewer and timestamp watermarks with right-click
+                and drag protection. Every time staff unmask protected details, view encrypted ID or
+                face photos, change permissions, or revoke records, the action is permanently
+                recorded under Kenya&apos;s Official Secrets Act (Cap. 187) and the Data Protection
+                Act, 2019.
+              </li>
+            </ul>
           </section>
 
           <section className="py-6">
@@ -256,10 +290,19 @@ export const PrivacyPolicyPage: React.FC = () => {
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">
-                  Fix Details or Withdraw Permission:
+                  Fix Details or Withdraw Permission &amp; Revoke Desk Access:
                 </span>{' '}
-                Update your profile, request a verified phone number change, remove your saved Face
-                ID photo anytime in Account Settings, or cancel a pending National ID check.
+                Update your profile, request a verified phone number change, inspect active
+                department data-access grants and click{' '}
+                <span className="font-semibold text-black dark:text-white">Revoke access</span>{' '}
+                anytime in{' '}
+                <Link
+                  to="/settings"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Account Settings &rarr; Privacy
+                </Link>
+                , remove your saved Face ID photo anytime, or cancel a pending National ID check.
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">
