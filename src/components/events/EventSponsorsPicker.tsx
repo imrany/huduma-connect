@@ -3,6 +3,7 @@ import {Check, Handshake, Search, X} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import type {EventSponsorItem, EventSponsorOption} from '../../lib/api.ts';
 import {MediaImage} from '../MediaPlaceholder.tsx';
+import {Skeleton} from '../ui/skeleton.tsx';
 
 function formatTier(tier: EventSponsorItem['tier']): string {
   if (tier === 'platinum') return 'Platinum';
@@ -150,12 +151,9 @@ export const EventSponsorsPicker: React.FC<EventSponsorsPickerProps> = ({
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="status" aria-busy="true" aria-label="Loading sponsors">
           {[0, 1].map((i) => (
-            <div
-              key={i}
-              className="h-14 animate-pulse rounded-lg border border-neutral-200 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900"
-            />
+            <Skeleton key={i} className="h-14 rounded-lg border border-neutral-200 dark:border-neutral-800" />
           ))}
         </div>
       ) : options.length === 0 ? (

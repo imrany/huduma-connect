@@ -5,6 +5,7 @@ import {motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {SponsorMiniAvatar} from '../components/events/EventSponsorsPicker.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {
@@ -306,12 +307,9 @@ export const CentreEventsPage: React.FC = () => {
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col">
         {loadingEvents ? (
-          <div className="space-y-3 px-4 py-6 sm:px-6">
+          <div className="space-y-3 px-4 py-6 sm:px-6" role="status" aria-busy="true" aria-label="Loading events">
             {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60"
-              />
+              <Skeleton key={i} className="h-24 rounded-xl" />
             ))}
           </div>
         ) : eventsError ? (

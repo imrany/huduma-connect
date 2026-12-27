@@ -152,10 +152,10 @@ export const AdminPartnerManagersCard: React.FC<AdminPartnerManagersCardProps> =
         )}
         <Button
           type="button"
-          size="sm"
+          size="md"
           disabled={!selectedUserId || busyId !== null || !isOnline}
           onClick={() => void handleAssign()}
-          className="h-9 justify-center"
+          className="justify-center"
         >
           <UserPlus className="h-3.5 w-3.5" aria-hidden />
           <span>{busyId === 'assign' ? 'Assigning…' : 'Grant role'}</span>
@@ -187,7 +187,7 @@ export const AdminPartnerManagersCard: React.FC<AdminPartnerManagersCardProps> =
                       <span className="truncate text-xs font-semibold text-black dark:text-white">
                         {m.name}
                       </span>
-                      <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium capitalize text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                      <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium capitalize text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                         {m.role}
                       </span>
                     </div>

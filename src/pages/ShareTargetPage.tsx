@@ -247,9 +247,14 @@ export const ShareTargetPage: React.FC = () => {
           )}
 
           {loadingPayload ? (
-            <div className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-950/60">
-              <div className="h-4 w-40 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
-              <div className="h-3 w-full animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+            <div
+              className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading shared content"
+            >
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3 w-full" />
             </div>
           ) : hasSharedContent ? (
             <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/90 p-4 dark:border-neutral-800 dark:bg-neutral-950/60">
@@ -322,12 +327,9 @@ export const ShareTargetPage: React.FC = () => {
               Choose destination room
             </p>
             {loadingChannels ? (
-              <div className="space-y-2">
+              <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading rooms">
                 {[1, 2, 3].map((n) => (
-                  <div
-                    key={n}
-                    className="h-11 animate-pulse rounded-lg bg-neutral-100 dark:bg-neutral-800"
-                  />
+                  <Skeleton key={n} className="h-11 rounded-lg" />
                 ))}
               </div>
             ) : selectableChannels.length === 0 ? (

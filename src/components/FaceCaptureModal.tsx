@@ -1094,7 +1094,7 @@ export const FaceCaptureModal: React.FC = () => {
                     setAutoCaptureEnabled(e.target.checked);
                   }}
                   disabled={isBusy}
-                  className="h-3.5 w-3.5 rounded border-neutral-300 accent-emerald-600"
+                  className="h-3.5 w-3.5 rounded border-neutral-300 accent-red-600"
                 />
                 <span>Auto-capture</span>
               </label>

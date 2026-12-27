@@ -669,7 +669,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                       onChange={(e) =>
                         setForm((f) => ({...f, includeHolidayEve: e.target.checked}))
                       }
-                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                     />
                     <span>Also run on holiday eve (1 day before)</span>
                   </label>
@@ -853,7 +853,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                                 : [...f.targetEventIds, ev.id],
                             }))
                           }
-                          className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                          className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                         />
                         <span className="truncate font-medium">{ev.title}</span>
                         <span className="ml-auto shrink-0 font-mono text-[10px] text-neutral-400 tabular-nums">
@@ -873,7 +873,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({...f, boostWhenEventPartner: e.target.checked}))
                 }
-                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>
                 Automatically boost score when this partner sponsors an event today or this week
@@ -987,7 +987,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                 onChange={(e) =>
                   setForm((f) => ({...f, removeImage: e.target.checked}))
                 }
-                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>Remove current image</span>
             </label>
@@ -999,7 +999,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             type="checkbox"
             checked={form.isActive}
             onChange={(e) => setForm((f) => ({...f, isActive: e.target.checked}))}
-            className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+            className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
           />
           <span>Campaign active</span>
         </label>

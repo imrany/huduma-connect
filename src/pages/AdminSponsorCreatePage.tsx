@@ -398,7 +398,7 @@ export const AdminSponsorCreatePage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({...f, showOnCentrePage: e.target.checked}))
                   }
-                  className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                  className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                 />
                 <span>Show logo in Huduma Centre carousel</span>
               </label>
@@ -407,7 +407,7 @@ export const AdminSponsorCreatePage: React.FC = () => {
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(e) => setForm((f) => ({...f, isActive: e.target.checked}))}
-                  className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
+                  className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                 />
                 <span>Active immediately</span>
               </label>

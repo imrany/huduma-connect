@@ -1049,7 +1049,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                                     {isSelf ? ' (you)' : ''}
                                   </span>
                                   {m.isBlocked && (
-                                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                                    <span className="rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
                                       Blocked
                                     </span>
                                   )}

@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type AvailableDepartment} from '../lib/api.ts';
@@ -229,9 +230,14 @@ export const DepartmentsDirectoryPage: React.FC = () => {
         <SavedItemsStrip kindFilter="department" />
 
         {isLoading ? (
-          <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <div
+            className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 p-4 space-y-3 dark:divide-neutral-800 dark:border-neutral-800"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading service desks"
+          >
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-24 animate-pulse bg-neutral-50/70 dark:bg-neutral-900/40" />
+              <Skeleton key={i} className="h-20 rounded-lg" />
             ))}
           </div>
         ) : channelsError ? (

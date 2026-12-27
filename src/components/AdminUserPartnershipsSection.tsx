@@ -114,10 +114,10 @@ export const AdminUserPartnershipsSection: React.FC<AdminUserPartnershipsSection
           )}
           <Button
             type="button"
-            size="sm"
+            size="md"
             disabled={!selectedSponsorId || busyId !== null || !isOnline}
             onClick={() => void handleAssign()}
-            className="h-9 shrink-0 justify-center"
+            className="shrink-0 justify-center"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden />
             <span>{busyId === 'assign' ? 'Granting…' : 'Grant partnership'}</span>
@@ -146,7 +146,7 @@ export const AdminUserPartnershipsSection: React.FC<AdminUserPartnershipsSection
                     <span className="truncate text-xs font-semibold text-black dark:text-white">
                       {s.name}
                     </span>
-                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium capitalize text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium capitalize text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                       Partner manager
                     </span>
                     {!s.isActive && (

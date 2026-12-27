@@ -16,6 +16,7 @@ import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type SponsorTier} from '../lib/api.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
@@ -131,11 +132,16 @@ export const PartnerPublicPage: React.FC = () => {
           floating
           hideExplore
         />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-12 sm:px-6 lg:pt-24 lg:pb-16">
-          <div className="h-64 animate-pulse rounded-2xl bg-neutral-200 dark:bg-neutral-800" />
+        <main
+          className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-12 sm:px-6 lg:pt-24 lg:pb-16"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading partner profile"
+        >
+          <Skeleton className="h-64 rounded-2xl" />
           <div className="mt-7 grid gap-6 lg:grid-cols-3">
-            <div className="h-52 animate-pulse rounded-xl bg-neutral-100 lg:col-span-2 dark:bg-neutral-900" />
-            <div className="h-52 animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-900" />
+            <Skeleton className="h-52 rounded-xl lg:col-span-2" />
+            <Skeleton className="h-52 rounded-xl" />
           </div>
         </main>
         <SiteFooter branding={branding} />

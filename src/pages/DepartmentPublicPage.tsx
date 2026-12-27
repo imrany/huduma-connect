@@ -1064,9 +1064,9 @@ export const DepartmentPublicPage: React.FC = () => {
                   </div>
 
                   {liveGuideQuery.isLoading ? (
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div className="h-28 animate-pulse rounded-xl border border-neutral-200 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/70" />
-                      <div className="h-28 animate-pulse rounded-xl border border-neutral-200 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/70" />
+                    <div className="grid gap-4 md:grid-cols-2" role="status" aria-busy="true" aria-label="Loading live guide">
+                      <Skeleton className="h-28 rounded-xl border border-neutral-200 dark:border-neutral-800" />
+                      <Skeleton className="h-28 rounded-xl border border-neutral-200 dark:border-neutral-800" />
                     </div>
                   ) : !hasAnyContent ? (
                     <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50/40 px-5 py-6 text-center dark:border-neutral-700 dark:bg-neutral-900/40">

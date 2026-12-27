@@ -28,7 +28,7 @@ import {
   DropdownMenuSeparator,
 } from './ui/dropdown-menu.tsx';
 
-export type NavTabKey = 'login' | 'citizen' | 'department' | 'info' | 'centre' | 'none';
+export type NavTabKey = 'login' | 'citizen' | 'department' | 'events' | 'info' | 'centre' | 'none';
 
 interface SiteHeaderProps {
   branding?: AppBranding;
@@ -247,7 +247,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
               {isPartnerManager && (
                 <DropdownMenuItem
-                  icon={<Handshake className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />}
+                  icon={<Handshake className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/partner'});
@@ -376,7 +376,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
                 <Link
                   to="/events"
-                  className={`hidden shrink-0 md:inline ${linkClass(false)}`}
+                  aria-current={activeTab === 'events' ? 'page' : undefined}
+                  className={`hidden shrink-0 md:inline ${linkClass(activeTab === 'events')}`}
                 >
                   Events
                 </Link>

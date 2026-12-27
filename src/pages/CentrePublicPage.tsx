@@ -40,6 +40,7 @@ import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CentreEvent} from '../lib/api.ts';
@@ -727,11 +728,16 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           {isLoading ? (
-            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
+            <div
+              className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading centre statistics"
+            >
               {[0, 1, 2, 3].map((idx) => (
                 <div key={idx} className="space-y-2">
-                  <div className="h-7 w-14 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
-                  <div className="h-3 w-16 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
+                  <Skeleton className="h-7 w-14" />
+                  <Skeleton className="h-3 w-16" />
                 </div>
               ))}
             </div>
@@ -1559,11 +1565,16 @@ export const CentrePublicPage: React.FC = () => {
           )}
 
           {isLoading ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <div
+              className="mt-6 grid gap-4 md:grid-cols-2"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading departments"
+            >
               {[0, 1, 2, 3].map((idx) => (
-                <div
+                <Skeleton
                   key={idx}
-                  className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900"
+                  className="h-32 rounded-xl border border-neutral-200 dark:border-neutral-800"
                 />
               ))}
             </div>

@@ -341,11 +341,11 @@ export const CentreEventDetailPage: React.FC = () => {
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {loadingEvents ? (
-          <div className="space-y-5">
-            <div className="aspect-[16/9] animate-pulse rounded-xl bg-neutral-100 sm:aspect-[2.2/1] dark:bg-neutral-800/60" />
-            <div className="h-7 w-2/3 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
-            <div className="h-4 w-full animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
-            <div className="h-24 w-full animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60" />
+          <div className="space-y-5" role="status" aria-busy="true" aria-label="Loading event details">
+            <Skeleton className="aspect-[16/9] rounded-xl sm:aspect-[2.2/1]" />
+            <Skeleton className="h-7 w-2/3" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-24 w-full rounded-xl" />
           </div>
         ) : !ev ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white p-10 text-center dark:border-neutral-800 dark:bg-neutral-900">

@@ -20,6 +20,7 @@ import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {RoomRulesContent, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
@@ -278,9 +279,9 @@ export const RoomRulesPage: React.FC = () => {
         </div>
 
         {isLoading ? (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="h-96 animate-pulse rounded-2xl bg-neutral-100 lg:col-span-7 dark:bg-neutral-900" />
-            <div className="h-96 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-50 lg:col-span-5 dark:border-neutral-800 dark:bg-neutral-900" />
+          <div className="grid gap-6 lg:grid-cols-12" role="status" aria-busy="true" aria-label="Loading room details">
+            <Skeleton className="h-96 rounded-2xl lg:col-span-7" />
+            <Skeleton className="h-96 rounded-2xl border border-neutral-200 lg:col-span-5 dark:border-neutral-800" />
           </div>
         ) : fetchError || !channel ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">

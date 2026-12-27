@@ -502,7 +502,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                     return (
                       <React.Fragment key={`${opt.group ?? 'default'}::${opt.value}::${idx}`}>
                         {showHeader && (
-                          <div className="bg-neutral-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+                          <div className="bg-neutral-50 px-3 py-1.5 text-[11px] font-semibold text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
                             {opt.group}
                           </div>
                         )}

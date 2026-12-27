@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -402,7 +403,7 @@ export const PartnerPortalPage: React.FC = () => {
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
 
   return (
-    <div className="flex min-h-screen flex-col bg-neutral-50/50 dark:bg-neutral-950">
+    <div className="flex min-h-screen flex-col">
       <SiteHeader
         branding={branding}
         activeTab="none"
@@ -413,14 +414,14 @@ export const PartnerPortalPage: React.FC = () => {
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-14 sm:px-6 lg:pt-24">
         {isAuthLoading || (user && isLoading) ? (
-          <div className="space-y-4">
-            <div className="h-10 w-64 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+          <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading partner portal">
+            <Skeleton className="h-10 w-64 rounded-lg" />
             <div className="grid gap-4 sm:grid-cols-3">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="h-24 animate-pulse rounded-xl bg-neutral-200 dark:bg-neutral-800" />
+                <Skeleton key={i} className="h-24 rounded-xl" />
               ))}
             </div>
-            <div className="h-64 animate-pulse rounded-xl bg-neutral-200 dark:bg-neutral-800" />
+            <Skeleton className="h-64 rounded-xl" />
           </div>
         ) : !user ? (
           <div className="mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
@@ -594,15 +595,17 @@ export const PartnerPortalPage: React.FC = () => {
 
             {/* Tabs */}
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 dark:border-neutral-800">
-              <div className="flex gap-5">
+              <div className="flex gap-5" role="tablist" aria-label="Partner portal sections">
                 {(['campaigns', 'profile'] as const).map((tab) => {
                   const selected = activeTab === tab;
                   return (
                     <button
                       key={tab}
                       type="button"
+                      role="tab"
+                      aria-selected={selected}
                       onClick={() => setActiveTab(tab)}
-                      className={`relative pb-3 text-sm font-semibold transition ${
+                      className={`relative pb-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
                         selected
                           ? 'text-black dark:text-white'
                           : 'text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -1138,7 +1141,7 @@ export const PartnerPortalPage: React.FC = () => {
                 type="checkbox"
                 checked={campaignDraft.isActive}
                 onChange={(e) => setCampaignDraft((d) => ({...d, isActive: e.target.checked}))}
-                className="h-4 w-4 rounded border-neutral-300 accent-emerald-600"
+                className="h-4 w-4 rounded border-neutral-300 accent-red-600"
               />
               <span>Campaign is active</span>
             </label>
