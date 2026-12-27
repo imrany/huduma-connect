@@ -15606,6 +15606,10 @@ async function startServer() {
               : requestedScope === 'contact'
                 ? 'contact details'
                 : 'identity and contact profile';
+        const expiryHint =
+          requestedScope === 'face'
+            ? 'Expires after 1 view or 30m. Revoke anytime in Settings → Privacy.'
+            : 'Auto-revokes in 30m. Revoke anytime in Settings → Privacy.';
         void sendPushToUsers(
           [citizenId],
           {
@@ -15613,9 +15617,9 @@ async function startServer() {
               requestedScope === 'national_id' || requestedPurpose === 'verify_identity'
                 ? `${dept.name}: ID Verification Requested`
                 : `${dept.name}: Identity Access Notice`,
-            body: `${dept.name} (${dept.shortCode}) requested temporary access to your ${scopeLabel}: ${cleanReason}`.slice(
+            body: `${dept.name} (${dept.shortCode}) opened temporary ${scopeLabel} access (${cleanReason}). ${expiryHint}`.slice(
               0,
-              160,
+              220,
             ),
             url: `/channels/${dept.slug}`,
             channelSlug: dept.slug,

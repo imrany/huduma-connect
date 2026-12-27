@@ -512,7 +512,7 @@ export async function resolveServerSeo(
   if (pathname === '/info') {
     const canonicalUrl = toAbsoluteUrl('/info', '/info', origin);
     const description =
-      'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, local funding partners with time-aware ads, live department guides, and private 1-to-1 chats.';
+      'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, privacy-gated desk triage, live guides, and 1-to-1 DMs.';
     return {
       title: `About Huduma Hub — ${centreName} Citizen Service & Department Hub`,
       description,
@@ -602,8 +602,24 @@ export async function resolveServerSeo(
     };
   }
 
+  if (pathname === '/partners' || pathname.startsWith('/partners/')) {
+    return {
+      title: `Centre Partner — ${centreName} | Huduma Hub`,
+      description: `View local Huduma Centre partner information, hours, and active community offers at ${centreName}.`,
+      canonicalUrl: toAbsoluteUrl(pathname, '/centre', origin),
+      ogType: 'website',
+      imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
+      imageAlt: `Centre Partner — ${centreName} | Huduma Hub`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
+      siteName: DEFAULT_SITE_NAME,
+      noindex: false,
+      jsonLd: null,
+    };
+  }
+
   const isPrivateWorkspaceRoute =
     pathname === '/departments' ||
+    pathname === '/partner' ||
     pathname === '/dm' ||
     pathname.startsWith('/dm/') ||
     pathname.startsWith('/channels/') ||
