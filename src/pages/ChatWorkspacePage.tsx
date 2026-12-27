@@ -732,6 +732,7 @@ export const ChatWorkspacePage: React.FC = () => {
     subtitle?: string;
     oneTimeUse?: boolean;
     citizenId?: number;
+    openedAtLabel?: string;
   } | null>(null);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
@@ -2320,7 +2321,19 @@ export const ChatWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     setDataAccessModalOpen(false);
+    setRevealClientContact(false);
   }, [selectedCitizenId, activeChannel?.slug]);
+
+  const selectedHasUnlockedPiiAccess = Boolean(
+    selectedInquiry?.citizenDataAccess?.mode === 'admin_full' ||
+      selectedInquiry?.citizenDataAccess?.hasContactAccess ||
+      selectedInquiry?.citizenDataAccess?.hasNationalIdAccess,
+  );
+  useEffect(() => {
+    if (!selectedHasUnlockedPiiAccess) {
+      setRevealClientContact(false);
+    }
+  }, [selectedHasUnlockedPiiAccess]);
 
   useEffect(() => {
     if (!dataAccessModalOpen) return;
@@ -7181,6 +7194,12 @@ export const ChatWorkspacePage: React.FC = () => {
                   subtitle,
                   oneTimeUse,
                   citizenId: selectedInquiry.citizenId,
+                  openedAtLabel: new Date().toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }),
                 });
               };
 
@@ -7779,7 +7798,15 @@ export const ChatWorkspacePage: React.FC = () => {
                   {hasAnyUnlockedPii && (
                     <button
                       type="button"
-                      onClick={() => setRevealClientContact((v) => !v)}
+                      onClick={() => {
+                        const nextReveal = !revealClientContact;
+                        setRevealClientContact(nextReveal);
+                        if (nextReveal && activeChannel && selectedInquiry) {
+                          void api
+                            .logInquiryPiiReveal(activeChannel.slug, selectedInquiry.citizenId)
+                            .catch(() => {});
+                        }
+                      }}
                       aria-label={revealClientContact ? 'Hide personal details' : 'Reveal personal details'}
                       className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
                     >
@@ -7879,6 +7906,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                 url: selectedInquiry.citizenNationalIdCardUrl!,
                                 title: 'National ID document',
                                 subtitle: selectedInquiry.citizenName,
+                                openedAtLabel: new Date().toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                }),
                               })
                             }
                             aria-label="View National ID card full size"
@@ -7910,6 +7943,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                   subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
                                   oneTimeUse: true,
                                   citizenId: selectedInquiry.citizenId,
+                                  openedAtLabel: new Date().toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  }),
                                 })
                               }
                               aria-label="View ID verification selfie once"
@@ -7928,6 +7967,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                   url: selectedInquiry.citizenNationalIdSelfieUrl!,
                                   title: 'ID verification selfie',
                                   subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
+                                  openedAtLabel: new Date().toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  }),
                                 })
                               }
                               aria-label="View ID verification selfie full size"
@@ -12684,12 +12729,16 @@ export const ChatWorkspacePage: React.FC = () => {
         </DialogHeader>
         <DialogBody className="bg-neutral-950 p-3 sm:p-4">
           {verificationPreview && (
-            <div className="overflow-hidden rounded-lg bg-black">
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              className="relative select-none overflow-hidden rounded-lg bg-black"
+            >
               <MediaImage
                 src={verificationPreview.url}
                 alt={verificationPreview.title}
                 loading="eager"
                 lazy={false}
+                draggable={false}
                 onLoad={() => {
                   if (verificationPreview.oneTimeUse) {
                     void queryClient.invalidateQueries({queryKey: ['inquiries']});
@@ -12704,9 +12753,36 @@ export const ChatWorkspacePage: React.FC = () => {
                     void queryClient.invalidateQueries({queryKey: ['admin-overview']});
                   }
                 }}
-                wrapperClassName="max-h-[68vh] w-full"
-                className="max-h-[68vh] w-full object-contain"
+                wrapperClassName="pointer-events-none max-h-[68vh] w-full select-none"
+                className="pointer-events-none max-h-[68vh] w-full select-none object-contain"
               />
+              {user && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 flex select-none flex-col justify-between p-3"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-white/75 drop-shadow">
+                    <span className="rounded bg-black/45 px-2 py-0.5">
+                      {user.name} · {activeChannel?.shortCode || roleLabel(user.role)}
+                    </span>
+                    <span className="rounded bg-black/45 px-2 py-0.5 tabular-nums">
+                      {verificationPreview.openedAtLabel ||
+                        new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-center -rotate-12 opacity-25">
+                    <span className="rounded border border-white/50 bg-black/30 px-3 py-1 text-center text-[11px] font-bold uppercase tracking-widest text-white">
+                      {verificationPreview.oneTimeUse ? 'Single-use protected · ' : 'Protected · '}
+                      {user.name}
+                    </span>
+                  </div>
+                  <div className="flex justify-end text-[10px] font-medium text-white/70 drop-shadow">
+                    <span className="rounded bg-black/45 px-2 py-0.5">
+                      Confidential · Audit logged
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </DialogBody>

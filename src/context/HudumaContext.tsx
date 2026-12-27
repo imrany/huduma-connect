@@ -999,6 +999,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['my-department-data-access']});
           } else if (payload.type === 'admin:attention') {
             void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});

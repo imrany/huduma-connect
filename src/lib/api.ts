@@ -3164,6 +3164,18 @@ export const api = {
   getMyDataExportRequests: () =>
     apiFetch<{requests: DataExportRequestItem[]}>('/api/auth/data-export-requests'),
 
+  getMyDepartmentDataAccess: () =>
+    apiFetch<{grants: DepartmentDataAccessRequestItem[]}>('/api/auth/me/data-access'),
+
+  revokeMyDepartmentDataAccess: (grantId: number) =>
+    apiFetch<{ok: boolean; grant: DepartmentDataAccessRequestItem}>(
+      `/api/auth/me/data-access/${grantId}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
+
   requestDataExport: (reason?: string) =>
     apiFetch<{request: DataExportRequestItem}>('/api/auth/data-export-requests', {
       method: 'POST',
@@ -3654,6 +3666,12 @@ export const api = {
         body: JSON.stringify({}),
       },
     ),
+
+  logInquiryPiiReveal: (slug: string, citizenId: number) =>
+    apiFetch<{ok: boolean}>(`/api/channels/${slug}/inquiries/${citizenId}/pii-reveal`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   revokeAdminDepartmentDataAccess: (requestId: number) =>
     apiFetch<{ok: boolean; request: DepartmentDataAccessRequestItem}>(

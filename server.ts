@@ -1066,6 +1066,55 @@ async function revokeExpiredDepartmentDataAccessGrants(force = false): Promise<v
   }
 }
 
+async function revokeInquiryDepartmentDataAccessGrants(params: {
+  channelId: number;
+  citizenId: number;
+  revokedById: number;
+  reasonLabel: string;
+  req?: Request;
+}): Promise<number> {
+  try {
+    const nowIso = new Date().toISOString();
+    const revokedRows = await db
+      .update(departmentDataAccessRequests)
+      .set({
+        status: 'revoked',
+        revokedAt: nowIso,
+        revokedById: params.revokedById,
+      })
+      .where(
+        and(
+          eq(departmentDataAccessRequests.channelId, params.channelId),
+          eq(departmentDataAccessRequests.citizenId, params.citizenId),
+          eq(departmentDataAccessRequests.status, 'approved'),
+          isNull(departmentDataAccessRequests.revokedAt),
+        ),
+      )
+      .returning({
+        id: departmentDataAccessRequests.id,
+        scope: departmentDataAccessRequests.scope,
+      });
+    for (const row of revokedRows) {
+      broadcastDepartmentDataAccessUpdated({
+        channelId: params.channelId,
+        citizenId: params.citizenId,
+        requestId: row.id,
+      });
+      void recordComplianceAudit({
+        req: params.req,
+        actorUserId: params.revokedById,
+        targetUserId: params.citizenId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Department data access grant #${row.id} (${row.scope}) automatically revoked (${params.reasonLabel}) on account #${params.citizenId}.`,
+      });
+    }
+    return revokedRows.length;
+  } catch {
+    return 0;
+  }
+}
+
 function formatCooldownRemaining(msRemaining: number): string {
   const totalMinutes = Math.max(1, Math.ceil(msRemaining / 60_000));
   const hours = Math.floor(totalMinutes / 60);
@@ -14400,6 +14449,13 @@ async function startServer() {
       });
 
       if (status === 'resolved') {
+        await revokeInquiryDepartmentDataAccessGrants({
+          channelId: dept.id,
+          citizenId,
+          revokedById: user.id,
+          reasonLabel: 'inquiry resolved',
+          req,
+        });
         const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
         if (citizen && !citizen.isBlocked && citizen.emailNotifications) {
           void sendEmailNotification({
@@ -14721,6 +14777,7 @@ async function startServer() {
         return;
       }
 
+      const previousAssignedOfficerId = ticket.assignedOfficerId;
       let claimedAtomically = false;
       const updates: Partial<typeof inquiryTickets.$inferInsert> = {
         updatedAt: now,
@@ -15041,6 +15098,45 @@ async function startServer() {
               : assignmentAction === 'inquiry_released'
                 ? `${user.name} released inquiry #${citizenId} back to the unassigned queue in ${dept.name}.`
                 : `${user.name} assigned inquiry #${citizenId} in ${dept.name} to officer #${updates.assignedOfficerId}.`,
+        });
+      }
+
+      if (transferredToDepartment) {
+        await revokeInquiryDepartmentDataAccessGrants({
+          channelId: dept.id,
+          citizenId,
+          revokedById: user.id,
+          reasonLabel: `inquiry transferred to ${transferredToDepartment.name}`,
+          req,
+        });
+      } else if (body.ticketStatus === 'resolved') {
+        await revokeInquiryDepartmentDataAccessGrants({
+          channelId: dept.id,
+          citizenId,
+          revokedById: user.id,
+          reasonLabel: 'inquiry resolved',
+          req,
+        });
+      } else if (!body.claimForSelf && body.assignedOfficerId === null && previousAssignedOfficerId !== null) {
+        await revokeInquiryDepartmentDataAccessGrants({
+          channelId: dept.id,
+          citizenId,
+          revokedById: user.id,
+          reasonLabel: 'inquiry released back to queue',
+          req,
+        });
+      } else if (
+        !body.claimForSelf &&
+        body.assignedOfficerId !== undefined &&
+        body.assignedOfficerId !== null &&
+        Number(body.assignedOfficerId) !== previousAssignedOfficerId
+      ) {
+        await revokeInquiryDepartmentDataAccessGrants({
+          channelId: dept.id,
+          citizenId,
+          revokedById: user.id,
+          reasonLabel: 'inquiry reassigned to another officer',
+          req,
         });
       }
 
@@ -15624,6 +15720,59 @@ async function startServer() {
       });
 
       res.json({ok: true, request: updated});
+    },
+  );
+
+  // Desk officer or Admin: Record an immutable compliance log entry when protected PII is unmasked in Client Profile
+  app.post(
+    '/api/channels/:slug/inquiries/:citizenId/pii-reveal',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid department inquiry parameters.'});
+        return;
+      }
+
+      const canAccessDesk =
+        hasFullCitizenDataAccess(user) ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canAccessDesk) {
+        res.status(403).json({error: 'Access denied.'});
+        return;
+      }
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+        const [contactGrant, nationalIdGrant] = await Promise.all([
+          findActiveDepartmentDataAccessGrant(dept.id, citizenId, 'contact'),
+          findActiveDepartmentDataAccessGrant(dept.id, citizenId, 'national_id'),
+        ]);
+        if (!contactGrant && !nationalIdGrant) {
+          res.status(403).json({error: 'No active temporary PII access grant.'});
+          return;
+        }
+      }
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: citizenId,
+        category: 'identity_access',
+        action: 'citizen_pii_revealed',
+        summary: `${user.name} (${user.role}) unmasked protected contact / National ID fields on account #${citizenId} in ${dept.name} (${dept.shortCode}).`,
+      });
+
+      res.json({ok: true});
     },
   );
 
@@ -20838,6 +20987,121 @@ async function startServer() {
       await db.delete(dataExportRequests).where(eq(dataExportRequests.id, requestId));
       broadcastDataExportUpdated(req.user!.id);
       res.json({ok: true});
+    },
+  );
+
+  // Account holder: inspect recent/active department data access grants on their account
+  app.get('/api/auth/me/data-access', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    await revokeExpiredDepartmentDataAccessGrants();
+    const nowIso = new Date().toISOString();
+    const rows = await db
+      .select({
+        id: departmentDataAccessRequests.id,
+        channelId: departmentDataAccessRequests.channelId,
+        requestedById: departmentDataAccessRequests.requestedById,
+        citizenId: departmentDataAccessRequests.citizenId,
+        scope: departmentDataAccessRequests.scope,
+        purpose: departmentDataAccessRequests.purpose,
+        reason: departmentDataAccessRequests.reason,
+        status: departmentDataAccessRequests.status,
+        decisionMode: departmentDataAccessRequests.decisionMode,
+        decisionNote: departmentDataAccessRequests.decisionNote,
+        expiresAt: departmentDataAccessRequests.expiresAt,
+        revokedAt: departmentDataAccessRequests.revokedAt,
+        revokedById: departmentDataAccessRequests.revokedById,
+        accessCount: departmentDataAccessRequests.accessCount,
+        lastAccessedAt: departmentDataAccessRequests.lastAccessedAt,
+        createdAt: departmentDataAccessRequests.createdAt,
+        channelSlug: departments.slug,
+        channelName: departments.name,
+        channelShortCode: departments.shortCode,
+      })
+      .from(departmentDataAccessRequests)
+      .innerJoin(departments, eq(departmentDataAccessRequests.channelId, departments.id))
+      .where(eq(departmentDataAccessRequests.citizenId, user.id))
+      .orderBy(desc(departmentDataAccessRequests.id))
+      .limit(40);
+
+    const requesterIds = Array.from(new Set(rows.map((r) => r.requestedById)));
+    const requesterRows =
+      requesterIds.length > 0
+        ? await db.select({id: users.id, name: users.name}).from(users).where(inArray(users.id, requesterIds))
+        : [];
+    const requesterMap = new Map(requesterRows.map((u) => [u.id, u.name]));
+
+    res.json({
+      grants: rows.map((r) => ({
+        ...r,
+        requestedByName: requesterMap.get(r.requestedById) || null,
+        isActive: r.status === 'approved' && !r.revokedAt && r.expiresAt > nowIso,
+      })),
+    });
+  });
+
+  // Account holder: immediately revoke an active department temporary data access grant on their own account
+  app.post(
+    '/api/auth/me/data-access/:grantId/revoke',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const grantId = Number(req.params.grantId);
+      if (!Number.isFinite(grantId)) {
+        res.status(400).json({error: 'Invalid access grant ID.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(departmentDataAccessRequests)
+        .where(
+          and(
+            eq(departmentDataAccessRequests.id, grantId),
+            eq(departmentDataAccessRequests.citizenId, user.id),
+          ),
+        )
+        .limit(1))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Department data access record not found.'});
+        return;
+      }
+      if (existing.status !== 'approved' || existing.revokedAt) {
+        res.json({ok: true, grant: existing});
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = (await db
+        .update(departmentDataAccessRequests)
+        .set({
+          status: 'revoked',
+          revokedAt: nowIso,
+          revokedById: user.id,
+        })
+        .where(
+          and(
+            eq(departmentDataAccessRequests.id, grantId),
+            eq(departmentDataAccessRequests.citizenId, user.id),
+          ),
+        )
+        .returning())[0];
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: user.id,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Account holder ${user.name} (#${user.id}) revoked temporary ${existing.scope} data access grant #${grantId} for department #${existing.channelId}.`,
+      });
+
+      broadcastDepartmentDataAccessUpdated({
+        channelId: existing.channelId,
+        citizenId: user.id,
+        requestId: grantId,
+      });
+
+      res.json({ok: true, grant: updated});
     },
   );
 
