@@ -730,6 +730,8 @@ export const ChatWorkspacePage: React.FC = () => {
     url: string;
     title: string;
     subtitle?: string;
+    oneTimeUse?: boolean;
+    citizenId?: number;
   } | null>(null);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
@@ -3843,9 +3845,10 @@ export const ChatWorkspacePage: React.FC = () => {
       ]);
       toast.success(
         res.request.decisionNote ||
-          'Data access automatically approved for 4 hours and recorded in the audit log.',
+          'Data access automatically approved for 30 minutes and recorded in the audit log.',
       );
     } catch (err) {
+      void queryClient.invalidateQueries({queryKey: ['inquiries']});
       void queryClient.invalidateQueries({queryKey: ['admin-overview']});
       toast.error(
         err instanceof Error ? err.message : 'Automated request denied and recorded in audit log.',
@@ -6873,11 +6876,15 @@ export const ChatWorkspacePage: React.FC = () => {
                   <span className="font-semibold">{scopeNames[grant.scope]}</span>
                   <span className="text-emerald-700 dark:text-emerald-400">
                     {' '}
-                    · Until{' '}
-                    {new Date(grant.expiresAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    ·{' '}
+                    {grant.scope === 'face'
+                      ? '1 view (auto-revokes)'
+                      : `${grant.scope === 'all' ? 'Face: 1 view · ' : ''}Until ${new Date(
+                          grant.expiresAt,
+                        ).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`}
                   </span>
                 </div>
                 {!isReadOnlyManager && (
@@ -7092,7 +7099,18 @@ export const ChatWorkspacePage: React.FC = () => {
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
             {(() => {
               const dataAccess = selectedInquiry.citizenDataAccess;
+              const isRequestGatedFaceAccess = dataAccess?.mode === 'request_required';
               const canAccessFacePhotos = dataAccess ? dataAccess.hasFaceAccess : true;
+              const faceRequestCooldownAt = dataAccess?.nextRequestAllowedAt || null;
+              const isFaceRequestInCooldown = Boolean(
+                faceRequestCooldownAt && new Date(faceRequestCooldownAt).getTime() > Date.now(),
+              );
+              const faceCooldownTimeLabel = faceRequestCooldownAt
+                ? new Date(faceRequestCooldownAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : null;
               const hasExplicitFaceGrant = Boolean(
                 dataAccess?.mode === 'admin_full' ||
                   dataAccess?.activeGrants?.some(
@@ -7151,8 +7169,19 @@ export const ChatWorkspacePage: React.FC = () => {
               const isMatched = Boolean(latestCheck?.status === 'verified' && !isStaleFromReenroll);
               const shouldBlurMatched = isMatched && !hasExplicitFaceGrant;
 
-              const openPreview = (url: string, title: string, subtitle?: string) => {
-                setVerificationPreview({url, title, subtitle});
+              const openPreview = (
+                url: string,
+                title: string,
+                subtitle?: string,
+                oneTimeUse = isRequestGatedFaceAccess,
+              ) => {
+                setVerificationPreview({
+                  url,
+                  title,
+                  subtitle,
+                  oneTimeUse,
+                  citizenId: selectedInquiry.citizenId,
+                });
               };
 
               const extraAngles = enrolledAngles.filter((a) => a.imageUrl !== enrolledUrl);
@@ -7228,10 +7257,39 @@ export const ChatWorkspacePage: React.FC = () => {
                               : 'Auto-enrolls on check'}
                         </span>
                       </div>
+                      {isRequestGatedFaceAccess &&
+                        canAccessFacePhotos &&
+                        (enrolledUrl ||
+                          latestCheck?.snapshotUrl ||
+                          idSelfieUrl ||
+                          extraAngles.length > 0) && (
+                          <div className="rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[10px] font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
+                            Single-use protection: viewing 1 face photo automatically revokes access afterward.
+                          </div>
+                        )}
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
                           {enrolledUrl ? (
-                            shouldBlurMatched ? (
+                            isRequestGatedFaceAccess ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPreview(
+                                    enrolledUrl,
+                                    'Enrolled face portrait',
+                                    `${selectedInquiry.citizenName}${capturedAt ? ` · Set up ${new Date(capturedAt).toLocaleDateString()}` : ''}`,
+                                    true,
+                                  )
+                                }
+                                aria-label="View enrolled face portrait once"
+                                className={`flex h-20 w-full flex-col items-center justify-center gap-1 rounded bg-neutral-900 px-1.5 text-center text-white transition hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 ${FOCUS_RING}`}
+                              >
+                                <Eye className="h-4 w-4 text-emerald-400" aria-hidden />
+                                <span className="text-[10px] font-semibold leading-tight">
+                                  View once
+                                </span>
+                              </button>
+                            ) : shouldBlurMatched ? (
                               <div
                                 className="relative mx-auto h-20 w-full overflow-hidden rounded"
                                 title="Blurred for security after match"
@@ -7292,7 +7350,26 @@ export const ChatWorkspacePage: React.FC = () => {
 
                         <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
                           {latestCheck?.snapshotUrl ? (
-                            shouldBlurMatched ? (
+                            isRequestGatedFaceAccess ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPreview(
+                                    latestCheck.snapshotUrl!,
+                                    'Live verification capture',
+                                    `${selectedInquiry.citizenName} · ${FACE_STATUS_LABELS[latestCheck.status]}`,
+                                    true,
+                                  )
+                                }
+                                aria-label="View live verification capture once"
+                                className={`flex h-20 w-full flex-col items-center justify-center gap-1 rounded bg-neutral-900 px-1.5 text-center text-white transition hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 ${FOCUS_RING}`}
+                              >
+                                <Eye className="h-4 w-4 text-emerald-400" aria-hidden />
+                                <span className="text-[10px] font-semibold leading-tight">
+                                  View once
+                                </span>
+                              </button>
+                            ) : shouldBlurMatched ? (
                               <div
                                 className="relative mx-auto h-20 w-full overflow-hidden rounded"
                                 title="Blurred for security after match"
@@ -7356,27 +7433,48 @@ export const ChatWorkspacePage: React.FC = () => {
                         <div className="grid grid-cols-2 gap-2">
                           {idSelfieUrl && (
                             <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openPreview(
-                                    idSelfieUrl,
-                                    'ID verification selfie',
-                                    `${selectedInquiry.citizenName} · Captured during National ID setup`,
-                                  )
-                                }
-                                aria-label="View ID verification selfie full size"
-                                className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
-                              >
-                                <MediaImage
-                                  src={idSelfieUrl}
-                                  alt="ID verification selfie"
-                                  loading="eager"
-                                  lazy={false}
-                                  wrapperClassName="h-full w-full"
-                                  className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
-                                />
-                              </button>
+                              {isRequestGatedFaceAccess ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPreview(
+                                      idSelfieUrl,
+                                      'ID verification selfie',
+                                      `${selectedInquiry.citizenName} · Captured during National ID setup`,
+                                      !dataAccess?.hasNationalIdAccess,
+                                    )
+                                  }
+                                  aria-label="View ID verification selfie once"
+                                  className={`flex h-20 w-full flex-col items-center justify-center gap-1 rounded bg-neutral-900 px-1.5 text-center text-white transition hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 ${FOCUS_RING}`}
+                                >
+                                  <Eye className="h-4 w-4 text-emerald-400" aria-hidden />
+                                  <span className="text-[10px] font-semibold leading-tight">
+                                    {dataAccess?.hasNationalIdAccess ? 'View photo' : 'View once'}
+                                  </span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPreview(
+                                      idSelfieUrl,
+                                      'ID verification selfie',
+                                      `${selectedInquiry.citizenName} · Captured during National ID setup`,
+                                    )
+                                  }
+                                  aria-label="View ID verification selfie full size"
+                                  className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                                >
+                                  <MediaImage
+                                    src={idSelfieUrl}
+                                    alt="ID verification selfie"
+                                    loading="eager"
+                                    lazy={false}
+                                    wrapperClassName="h-full w-full"
+                                    className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                  />
+                                </button>
+                              )}
                               <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
                                 ID selfie
                               </span>
@@ -7391,27 +7489,48 @@ export const ChatWorkspacePage: React.FC = () => {
                                 key={`${angle.angleKey}-${angle.imageUrl}`}
                                 className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950"
                               >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openPreview(
-                                      angle.imageUrl,
-                                      `Enrolled face (${angleTitle})`,
-                                      selectedInquiry.citizenName,
-                                    )
-                                  }
-                                  aria-label={`View enrolled ${angleTitle} face photo full size`}
-                                  className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
-                                >
-                                  <MediaImage
-                                    src={angle.imageUrl}
-                                    alt={`Enrolled face (${angleTitle})`}
-                                    loading="eager"
-                                    lazy={false}
-                                    wrapperClassName="h-full w-full"
-                                    className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
-                                  />
-                                </button>
+                                {isRequestGatedFaceAccess ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openPreview(
+                                        angle.imageUrl,
+                                        `Enrolled face (${angleTitle})`,
+                                        selectedInquiry.citizenName,
+                                        true,
+                                      )
+                                    }
+                                    aria-label={`View enrolled ${angleTitle} face photo once`}
+                                    className={`flex h-20 w-full flex-col items-center justify-center gap-1 rounded bg-neutral-900 px-1.5 text-center text-white transition hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 ${FOCUS_RING}`}
+                                  >
+                                    <Eye className="h-4 w-4 text-emerald-400" aria-hidden />
+                                    <span className="text-[10px] font-semibold leading-tight">
+                                      View once
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openPreview(
+                                        angle.imageUrl,
+                                        `Enrolled face (${angleTitle})`,
+                                        selectedInquiry.citizenName,
+                                      )
+                                    }
+                                    aria-label={`View enrolled ${angleTitle} face photo full size`}
+                                    className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                                  >
+                                    <MediaImage
+                                      src={angle.imageUrl}
+                                      alt={`Enrolled face (${angleTitle})`}
+                                      loading="eager"
+                                      lazy={false}
+                                      wrapperClassName="h-full w-full"
+                                      className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                    />
+                                  </button>
+                                )}
                                 <span className="mt-1 block truncate text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
                                   {angleTitle}
                                 </span>
@@ -7428,11 +7547,16 @@ export const ChatWorkspacePage: React.FC = () => {
                           Boolean(latestCheck && latestCheck.status !== 'pending')) && (
                           <button
                             type="button"
+                            disabled={isFaceRequestInCooldown}
                             onClick={() => openDataAccessDialog('face', 'verify_identity')}
-                            className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
+                            className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
                           >
                             <KeyRound className="h-3 w-3" aria-hidden />
-                            <span>Request Face photo access</span>
+                            <span>
+                              {isFaceRequestInCooldown && faceCooldownTimeLabel
+                                ? `Face request cooldown until ${faceCooldownTimeLabel}`
+                                : 'Request Face photo access'}
+                            </span>
                           </button>
                         )}
 
@@ -7552,6 +7676,16 @@ export const ChatWorkspacePage: React.FC = () => {
             const hasNationalIdAccess = dataAccess ? dataAccess.hasNationalIdAccess : true;
             const hasFaceAccess = dataAccess ? dataAccess.hasFaceAccess : true;
             const hasAllAccess = hasContactAccess && hasNationalIdAccess && hasFaceAccess;
+            const requestCooldownAt = dataAccess?.nextRequestAllowedAt || null;
+            const isRequestCooldownActive = Boolean(
+              requestCooldownAt && new Date(requestCooldownAt).getTime() > Date.now(),
+            );
+            const requestCooldownTimeLabel = requestCooldownAt
+              ? new Date(requestCooldownAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : null;
             const nextRecommendedScope: DataAccessScope = !hasNationalIdAccess
               ? 'national_id'
               : !hasFaceAccess
@@ -7677,13 +7811,19 @@ export const ChatWorkspacePage: React.FC = () => {
                           {item.isLocked && !isReadOnlyManager && item.requestScope && (
                             <button
                               type="button"
+                              disabled={isRequestCooldownActive}
+                              title={
+                                isRequestCooldownActive && requestCooldownTimeLabel
+                                  ? `4-hour cooldown between requests · Next request allowed at ${requestCooldownTimeLabel}`
+                                  : undefined
+                              }
                               onClick={() =>
                                 openDataAccessDialog(item.requestScope, item.requestPurpose)
                               }
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-600 hover:underline dark:text-red-400"
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-neutral-400 disabled:no-underline dark:text-red-400 dark:disabled:text-neutral-500"
                             >
                               <Lock className="h-2.5 w-2.5" />
-                              <span>Request</span>
+                              <span>{isRequestCooldownActive ? 'Cooldown' : 'Request'}</span>
                             </button>
                           )}
                         </dt>
@@ -7760,27 +7900,49 @@ export const ChatWorkspacePage: React.FC = () => {
                       )}
                       {selectedInquiry.citizenNationalIdSelfieUrl && (
                         <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setVerificationPreview({
-                                url: selectedInquiry.citizenNationalIdSelfieUrl!,
-                                title: 'ID verification selfie',
-                                subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
-                              })
-                            }
-                            aria-label="View ID verification selfie full size"
-                            className={`group block w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
-                          >
-                            <MediaImage
-                              src={selectedInquiry.citizenNationalIdSelfieUrl}
-                              alt={`${selectedInquiry.citizenName} ID verification selfie`}
-                              loading="eager"
-                              lazy={false}
-                              wrapperClassName="aspect-[16/10] w-full"
-                              className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
-                            />
-                          </button>
+                          {isRequestGatedAccess && !hasNationalIdAccess ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVerificationPreview({
+                                  url: selectedInquiry.citizenNationalIdSelfieUrl!,
+                                  title: 'ID verification selfie',
+                                  subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
+                                  oneTimeUse: true,
+                                  citizenId: selectedInquiry.citizenId,
+                                })
+                              }
+                              aria-label="View ID verification selfie once"
+                              className={`flex aspect-[16/10] w-full flex-col items-center justify-center gap-1 rounded bg-neutral-900 px-1.5 text-center text-white transition hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 ${FOCUS_RING}`}
+                            >
+                              <Eye className="h-4 w-4 text-emerald-400" aria-hidden />
+                              <span className="text-[10px] font-semibold leading-tight">
+                                View once
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVerificationPreview({
+                                  url: selectedInquiry.citizenNationalIdSelfieUrl!,
+                                  title: 'ID verification selfie',
+                                  subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
+                                })
+                              }
+                              aria-label="View ID verification selfie full size"
+                              className={`group block w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                            >
+                              <MediaImage
+                                src={selectedInquiry.citizenNationalIdSelfieUrl}
+                                alt={`${selectedInquiry.citizenName} ID verification selfie`}
+                                loading="eager"
+                                lazy={false}
+                                wrapperClassName="aspect-[16/10] w-full"
+                                className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                              />
+                            </button>
+                          )}
                           <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
                             ID selfie
                           </span>
@@ -7811,11 +7973,16 @@ export const ChatWorkspacePage: React.FC = () => {
                       {!isReadOnlyManager && (
                         <button
                           type="button"
+                          disabled={isRequestCooldownActive}
                           onClick={() => openDataAccessDialog('national_id', 'verify_identity')}
-                          className={`mt-2 inline-flex items-center gap-1 rounded text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS_RING}`}
+                          className={`mt-2 inline-flex items-center gap-1 rounded text-[11px] font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-neutral-400 disabled:no-underline dark:text-red-400 dark:disabled:text-neutral-500 ${FOCUS_RING}`}
                         >
                           <KeyRound className="h-3 w-3" aria-hidden />
-                          <span>Request National ID access</span>
+                          <span>
+                            {isRequestCooldownActive && requestCooldownTimeLabel
+                              ? `Cooldown until ${requestCooldownTimeLabel}`
+                              : 'Request National ID access'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -7823,12 +7990,18 @@ export const ChatWorkspacePage: React.FC = () => {
                 )}
 
                 {!isReadOnlyManager && isRequestGatedAccess && !hasAllAccess && (
-                  <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                  <div className="mt-3 space-y-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    {isRequestCooldownActive && requestCooldownTimeLabel && (
+                      <div className="rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[10px] font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
+                        4-hour cooldown between data access requests · Next request available at{' '}
+                        {requestCooldownTimeLabel}.
+                      </div>
+                    )}
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={!isOnline}
+                      disabled={!isOnline || isRequestCooldownActive}
                       onClick={() =>
                         openDataAccessDialog(
                           nextRecommendedScope,
@@ -7838,7 +8011,11 @@ export const ChatWorkspacePage: React.FC = () => {
                       className="w-full"
                     >
                       <KeyRound className="h-3.5 w-3.5" aria-hidden />
-                      <span>Request citizen data access…</span>
+                      <span>
+                        {isRequestCooldownActive && requestCooldownTimeLabel
+                          ? `Cooldown until ${requestCooldownTimeLabel}`
+                          : 'Request citizen data access…'}
+                      </span>
                     </Button>
                   </div>
                 )}
@@ -12380,7 +12557,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   <span className="font-semibold text-black dark:text-white">
                     {selectedInquiry?.citizenName || 'this citizen'}
                   </span>
-                  . Approved grants remain active for 4 hours.
+                  . All approved grants are automatically revoked after 30 minutes (face photo access revokes immediately after 1 view), with a 4-hour timeout between requests.
                 </p>
               </header>
 
@@ -12394,9 +12571,9 @@ export const ChatWorkspacePage: React.FC = () => {
                     onChange={(e) => setDataAccessScope(e.target.value as DataAccessScope)}
                   >
                     <option value="national_id">National ID number &amp; ID document</option>
-                    <option value="face">Face ID portrait &amp; live captures</option>
+                    <option value="face">Face ID portrait &amp; live captures (1-time view)</option>
                     <option value="contact">Contact details (email, phone, location)</option>
-                    <option value="all">Full citizen record (ID, face &amp; contact)</option>
+                    <option value="all">Full citizen record (ID, contact &amp; 1-time face view)</option>
                   </Select>
                 </label>
 
@@ -12475,11 +12652,29 @@ export const ChatWorkspacePage: React.FC = () => {
       <Dialog
         open={Boolean(verificationPreview)}
         onOpenChange={(open) => {
-          if (!open) setVerificationPreview(null);
+          if (!open) {
+            const wasOneTime = Boolean(verificationPreview?.oneTimeUse);
+            setVerificationPreview(null);
+            if (wasOneTime) {
+              void queryClient.invalidateQueries({queryKey: ['inquiries']});
+              void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+              void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            }
+          }
         }}
         maxWidthClassName="max-w-2xl"
       >
-        <DialogHeader onClose={() => setVerificationPreview(null)}>
+        <DialogHeader
+          onClose={() => {
+            const wasOneTime = Boolean(verificationPreview?.oneTimeUse);
+            setVerificationPreview(null);
+            if (wasOneTime) {
+              void queryClient.invalidateQueries({queryKey: ['inquiries']});
+              void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+              void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            }
+          }}
+        >
           <DialogTitle className="text-base">
             {verificationPreview?.title || 'Verification photo'}
           </DialogTitle>
@@ -12495,6 +12690,20 @@ export const ChatWorkspacePage: React.FC = () => {
                 alt={verificationPreview.title}
                 loading="eager"
                 lazy={false}
+                onLoad={() => {
+                  if (verificationPreview.oneTimeUse) {
+                    void queryClient.invalidateQueries({queryKey: ['inquiries']});
+                    void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+                    void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+                  }
+                }}
+                onError={() => {
+                  if (verificationPreview.oneTimeUse) {
+                    void queryClient.invalidateQueries({queryKey: ['inquiries']});
+                    void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+                    void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+                  }
+                }}
                 wrapperClassName="max-h-[68vh] w-full"
                 className="max-h-[68vh] w-full object-contain"
               />
@@ -12504,9 +12713,26 @@ export const ChatWorkspacePage: React.FC = () => {
         <DialogFooter className="justify-between">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-            <span>Protected identity record · Logged for audit</span>
+            <span>
+              {verificationPreview?.oneTimeUse
+                ? 'Viewed once · Face photo access automatically revoked'
+                : 'Protected identity record · Logged for audit'}
+            </span>
           </span>
-          <Button type="button" variant="outline" size="sm" onClick={() => setVerificationPreview(null)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const wasOneTime = Boolean(verificationPreview?.oneTimeUse);
+              setVerificationPreview(null);
+              if (wasOneTime) {
+                void queryClient.invalidateQueries({queryKey: ['inquiries']});
+                void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+                void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+              }
+            }}
+          >
             Close
           </Button>
         </DialogFooter>

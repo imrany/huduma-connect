@@ -733,7 +733,7 @@ export const AdminVerificationsPage: React.FC = () => {
       {showDeskAccessSection && (
         <AdminSection
           title={`Department citizen data access log (${activeDeptGrants.length} active)`}
-          description="Purpose-bound 4-hour verification data grants requested by service desks. Revoke any grant immediately if needed."
+          description="Purpose-bound verification data grants requested by service desks (automatically revoked after 30 minutes, with a 4-hour timeout between requests). Revoke any grant immediately if needed."
         >
           {deptAccessGrants.length === 0 ? (
             <AdminEmptyState>No department citizen data access requests recorded.</AdminEmptyState>

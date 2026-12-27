@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import './server/bootstrapEnv.ts';
 import crypto from 'crypto';
-import {and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql} from 'drizzle-orm';
+import {and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql} from 'drizzle-orm';
 import express, {type NextFunction, type Request, type RequestHandler, type Response} from 'express';
 import fsPromises from 'fs/promises';
 import http from 'http';
@@ -944,7 +944,9 @@ async function recordComplianceAudit(params: {
   }
 }
 
-const DEPARTMENT_DATA_ACCESS_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours per automated grant
+const DEPARTMENT_DATA_ACCESS_TTL_MS = 30 * 60 * 1000; // 30 minutes max per automated grant
+const DEPARTMENT_DATA_ACCESS_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours cooldown between data access requests per desk & citizen
+const dataAccessRequestInFlight = new Set<string>();
 const VALID_DATA_ACCESS_SCOPES = new Set<DataAccessScope>(['national_id', 'face', 'contact', 'all']);
 const VALID_DATA_ACCESS_PURPOSES = new Set<DataAccessPurpose>([
   'verify_identity',
@@ -1020,6 +1022,98 @@ async function emitUserFaceVerificationUpdated(
   }
 }
 
+let lastDeptAccessSweepAt = 0;
+async function revokeExpiredDepartmentDataAccessGrants(force = false): Promise<void> {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastDeptAccessSweepAt < 10_000) return;
+  lastDeptAccessSweepAt = nowMs;
+  try {
+    const nowIso = new Date(nowMs).toISOString();
+    const expiredRows = await db
+      .update(departmentDataAccessRequests)
+      .set({
+        status: 'revoked',
+        revokedAt: nowIso,
+      })
+      .where(
+        and(
+          eq(departmentDataAccessRequests.status, 'approved'),
+          isNull(departmentDataAccessRequests.revokedAt),
+          lte(departmentDataAccessRequests.expiresAt, nowIso),
+        ),
+      )
+      .returning({
+        id: departmentDataAccessRequests.id,
+        channelId: departmentDataAccessRequests.channelId,
+        citizenId: departmentDataAccessRequests.citizenId,
+        scope: departmentDataAccessRequests.scope,
+      });
+    for (const row of expiredRows) {
+      broadcastDepartmentDataAccessUpdated({
+        channelId: row.channelId,
+        citizenId: row.citizenId,
+        requestId: row.id,
+      });
+      void recordComplianceAudit({
+        targetUserId: row.citizenId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Department data access grant #${row.id} (${row.scope}) automatically revoked after 30-minute limit on account #${row.citizenId}.`,
+      });
+    }
+  } catch {
+    // non-fatal expiration sweep
+  }
+}
+
+function formatCooldownRemaining(msRemaining: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(msRemaining / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours} hour${hours === 1 ? '' : 's'}`;
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+async function getDepartmentDataAccessCooldownMap(
+  channelId: number,
+  citizenIds: number[],
+): Promise<Map<number, {nextRequestAllowedAt: string; lastRequestedAt: string}>> {
+  const result = new Map<number, {nextRequestAllowedAt: string; lastRequestedAt: string}>();
+  if (citizenIds.length === 0) return result;
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - DEPARTMENT_DATA_ACCESS_COOLDOWN_MS).toISOString();
+  const rows = await db
+    .select({
+      citizenId: departmentDataAccessRequests.citizenId,
+      createdAt: departmentDataAccessRequests.createdAt,
+    })
+    .from(departmentDataAccessRequests)
+    .where(
+      and(
+        eq(departmentDataAccessRequests.channelId, channelId),
+        inArray(departmentDataAccessRequests.citizenId, citizenIds),
+        inArray(departmentDataAccessRequests.status, ['approved', 'revoked']),
+        gt(departmentDataAccessRequests.createdAt, cutoffIso),
+      ),
+    )
+    .orderBy(desc(departmentDataAccessRequests.id));
+
+  for (const row of rows) {
+    if (result.has(row.citizenId)) continue;
+    const createdMs = new Date(row.createdAt).getTime();
+    if (!Number.isFinite(createdMs)) continue;
+    const nextAllowedMs = createdMs + DEPARTMENT_DATA_ACCESS_COOLDOWN_MS;
+    if (nextAllowedMs > nowMs) {
+      result.set(row.citizenId, {
+        lastRequestedAt: row.createdAt,
+        nextRequestAllowedAt: new Date(nextAllowedMs).toISOString(),
+      });
+    }
+  }
+  return result;
+}
+
 async function getActiveDepartmentDataAccessMap(channelId: number, citizenIds: number[]) {
   const result = new Map<
     number,
@@ -1043,6 +1137,7 @@ async function getActiveDepartmentDataAccessMap(channelId: number, citizenIds: n
   >();
 
   if (citizenIds.length === 0) return result;
+  await revokeExpiredDepartmentDataAccessGrants();
   const nowIso = new Date().toISOString();
   const rows = await db
     .select()
@@ -1103,6 +1198,7 @@ async function findActiveDepartmentDataAccessGrant(
   citizenId: number,
   neededScope: 'national_id' | 'face' | 'contact',
 ) {
+  await revokeExpiredDepartmentDataAccessGrants();
   const nowIso = new Date().toISOString();
   const rows = await db
     .select()
@@ -1134,6 +1230,35 @@ async function touchDepartmentDataAccessGrant(grantId: number): Promise<void> {
   } catch {
     // non-fatal telemetry update
   }
+}
+
+async function consumeOneTimeFaceGrant(
+  channelId: number,
+  citizenId: number,
+  revokedById: number,
+): Promise<typeof departmentDataAccessRequests.$inferSelect | null> {
+  const nowIso = new Date().toISOString();
+  const rows = await db
+    .update(departmentDataAccessRequests)
+    .set({
+      status: 'revoked',
+      revokedAt: nowIso,
+      revokedById,
+      accessCount: sql`${departmentDataAccessRequests.accessCount} + 1`,
+      lastAccessedAt: nowIso,
+    })
+    .where(
+      and(
+        eq(departmentDataAccessRequests.channelId, channelId),
+        eq(departmentDataAccessRequests.citizenId, citizenId),
+        eq(departmentDataAccessRequests.status, 'approved'),
+        isNull(departmentDataAccessRequests.revokedAt),
+        gt(departmentDataAccessRequests.expiresAt, nowIso),
+        inArray(departmentDataAccessRequests.scope, ['face', 'all']),
+      ),
+    )
+    .returning();
+  return rows[0] ?? null;
 }
 
 async function getStaffUsersByRight(
@@ -3171,7 +3296,7 @@ async function startServer() {
       }
     }
 
-    let matchedDeptGrantId: number | null = null;
+    let consumedDeptGrant: typeof departmentDataAccessRequests.$inferSelect | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
       const assignedTicket = (
         await db
@@ -3187,14 +3312,13 @@ async function startServer() {
           .limit(1)
       )[0];
       if (assignedTicket) {
-        const activeGrant = await findActiveDepartmentDataAccessGrant(
+        consumedDeptGrant = await consumeOneTimeFaceGrant(
           viewer.departmentId,
           ownerId,
-          'face',
+          viewer.id,
         );
-        if (activeGrant) {
+        if (consumedDeptGrant) {
           allowed = true;
-          matchedDeptGrantId = activeGrant.id;
         }
       }
     }
@@ -3203,7 +3327,7 @@ async function startServer() {
       res.status(403).json({
         error:
           viewer.role === 'department'
-            ? 'Department access request required before viewing this citizen portrait.'
+            ? 'Single-use face photo access required before viewing this citizen portrait. Submit a new request to view again.'
             : 'You do not have permission to view this identity image.',
       });
       return;
@@ -3216,12 +3340,24 @@ async function startServer() {
         'X-Content-Type-Options': 'nosniff',
       },
     });
+    if (consumedDeptGrant && viewer.departmentId) {
+      broadcastDepartmentDataAccessUpdated({
+        channelId: viewer.departmentId,
+        citizenId: ownerId,
+        requestId: consumedDeptGrant.id,
+      });
+      void recordComplianceAudit({
+        req,
+        actorUserId: viewer.id,
+        targetUserId: ownerId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Single-use face photo access grant #${consumedDeptGrant.id} (${consumedDeptGrant.scope}) automatically revoked after 1 view by ${viewer.name} (${viewer.role}) for account #${ownerId}.`,
+      });
+    }
     if (!served) {
       res.status(404).json({error: 'Face image not found'});
       return;
-    }
-    if (matchedDeptGrantId) {
-      void touchDepartmentDataAccessGrant(matchedDeptGrantId);
     }
     if (viewer.id !== ownerId) {
       void recordComplianceAudit({
@@ -3230,7 +3366,7 @@ async function startServer() {
         targetUserId: ownerId,
         category: 'identity_access',
         action: 'face_photo_viewed',
-        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) viewed encrypted face portrait for account #${ownerId}.`,
+        summary: `Authorized staff (${viewer.role}${consumedDeptGrant ? `, single-use access request #${consumedDeptGrant.id}` : ''}) viewed encrypted face portrait for account #${ownerId}.`,
       });
     }
   });
@@ -3295,6 +3431,7 @@ async function startServer() {
     }
 
     let matchedDeptGrantId: number | null = null;
+    let consumedFaceGrant: typeof departmentDataAccessRequests.$inferSelect | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
       const assignedTicket = (
         await db
@@ -3310,18 +3447,24 @@ async function startServer() {
           .limit(1)
       )[0];
       if (assignedTicket) {
-        const activeGrant =
-          (await findActiveDepartmentDataAccessGrant(
+        const nationalIdGrant = await findActiveDepartmentDataAccessGrant(
+          viewer.departmentId,
+          ownerId,
+          'national_id',
+        );
+        if (nationalIdGrant) {
+          allowed = true;
+          matchedDeptGrantId = nationalIdGrant.id;
+        } else if (isIdSelfieImage) {
+          consumedFaceGrant = await consumeOneTimeFaceGrant(
             viewer.departmentId,
             ownerId,
-            'national_id',
-          )) ||
-          (isIdSelfieImage
-            ? await findActiveDepartmentDataAccessGrant(viewer.departmentId, ownerId, 'face')
-            : null);
-        if (activeGrant) {
-          allowed = true;
-          matchedDeptGrantId = activeGrant.id;
+            viewer.id,
+          );
+          if (consumedFaceGrant) {
+            allowed = true;
+            matchedDeptGrantId = consumedFaceGrant.id;
+          }
         }
       }
     }
@@ -3331,7 +3474,7 @@ async function startServer() {
         error:
           viewer.role === 'department'
             ? isIdSelfieImage
-              ? 'Department National ID or Face access request required before viewing this ID verification selfie.'
+              ? 'Department National ID or single-use Face access request required before viewing this ID verification selfie.'
               : 'Department access request required before viewing this encrypted National ID image.'
             : 'You do not have permission to view this encrypted National ID image.',
       });
@@ -3345,12 +3488,26 @@ async function startServer() {
         'X-Content-Type-Options': 'nosniff',
       },
     });
+    if (consumedFaceGrant && viewer.departmentId) {
+      broadcastDepartmentDataAccessUpdated({
+        channelId: viewer.departmentId,
+        citizenId: ownerId,
+        requestId: consumedFaceGrant.id,
+      });
+      void recordComplianceAudit({
+        req,
+        actorUserId: viewer.id,
+        targetUserId: ownerId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Single-use face photo access grant #${consumedFaceGrant.id} (${consumedFaceGrant.scope}) automatically revoked after 1 view of ID selfie by ${viewer.name} (${viewer.role}) for account #${ownerId}.`,
+      });
+    } else if (matchedDeptGrantId) {
+      void touchDepartmentDataAccessGrant(matchedDeptGrantId);
+    }
     if (!served) {
       res.status(404).json({error: 'Encrypted ID image not found.'});
       return;
-    }
-    if (matchedDeptGrantId) {
-      void touchDepartmentDataAccessGrant(matchedDeptGrantId);
     }
     if (viewer.id !== ownerId) {
       void recordComplianceAudit({
@@ -3359,7 +3516,7 @@ async function startServer() {
         targetUserId: ownerId,
         category: 'identity_access',
         action: 'id_document_viewed',
-        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) inspected encrypted ${isIdSelfieImage ? 'ID verification selfie' : 'ID verification image'} for account #${ownerId}.`,
+        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, ${consumedFaceGrant ? 'single-use ' : ''}access request #${matchedDeptGrantId}` : ''}) inspected encrypted ${isIdSelfieImage ? 'ID verification selfie' : 'ID verification image'} for account #${ownerId}.`,
       });
     }
   });
@@ -11214,7 +11371,12 @@ async function startServer() {
       }
 
       const callerHasFullAccess = hasFullCitizenDataAccess(user);
-      const activeAccessMap = await getActiveDepartmentDataAccessMap(dept.id, citizenIds);
+      const [activeAccessMap, cooldownMap] = await Promise.all([
+        getActiveDepartmentDataAccessMap(dept.id, citizenIds),
+        callerHasFullAccess
+          ? Promise.resolve(new Map<number, {nextRequestAllowedAt: string; lastRequestedAt: string}>())
+          : getDepartmentDataAccessCooldownMap(dept.id, citizenIds),
+      ]);
 
       const priorityRank: Record<InquiryPriority, number> = {
         urgent: 4,
@@ -11325,6 +11487,7 @@ async function startServer() {
                 hasContactAccess: false,
                 grantedScopes: [],
                 activeGrants: [],
+                nextRequestAllowedAt: null,
               }
             : {
                 mode: callerHasFullAccess ? ('admin_full' as const) : ('request_required' as const),
@@ -11333,6 +11496,9 @@ async function startServer() {
                 hasContactAccess,
                 grantedScopes: grantEntry?.grantedScopes || [],
                 activeGrants: grantEntry?.activeGrants || [],
+                nextRequestAllowedAt: callerHasFullAccess
+                  ? null
+                  : cooldownMap.get(item.citizenId)?.nextRequestAllowedAt || null,
               },
           citizenBlocked: Boolean(profile?.isBlocked),
           priority,
@@ -15186,21 +15352,121 @@ async function startServer() {
         return;
       }
 
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const associated = await isCitizenAssociatedWithDepartment(dept.id, citizenId);
-
-      let denialReason = '';
-      if (targetCitizen.isBlocked) {
-        denialReason = 'Denied automatically: target citizen account is currently suspended.';
-      } else if (targetCitizen.role === 'admin') {
-        denialReason = 'Denied automatically: administrator accounts cannot be accessed by department requests.';
-      } else if (!associated) {
-        denialReason = 'Denied automatically: citizen has no active inquiry, ticket, or desk membership with this department.';
+      const lockKey = `${dept.id}:${citizenId}`;
+      if (dataAccessRequestInFlight.has(lockKey)) {
+        res.status(429).json({
+          error: 'A data access request for this citizen is already being processed.',
+          code: 'DATA_ACCESS_COOLDOWN',
+        });
+        return;
       }
+      dataAccessRequestInFlight.add(lockKey);
+      try {
+        await revokeExpiredDepartmentDataAccessGrants(true);
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const cooldownCutoffIso = new Date(
+          nowMs - DEPARTMENT_DATA_ACCESS_COOLDOWN_MS,
+        ).toISOString();
 
-      if (denialReason) {
-        const deniedRow = (await db
+        const recentRequest = (
+          await db
+            .select({
+              id: departmentDataAccessRequests.id,
+              createdAt: departmentDataAccessRequests.createdAt,
+            })
+            .from(departmentDataAccessRequests)
+            .where(
+              and(
+                eq(departmentDataAccessRequests.channelId, dept.id),
+                eq(departmentDataAccessRequests.citizenId, citizenId),
+                inArray(departmentDataAccessRequests.status, ['approved', 'revoked']),
+                gt(departmentDataAccessRequests.createdAt, cooldownCutoffIso),
+              ),
+            )
+            .orderBy(desc(departmentDataAccessRequests.id))
+            .limit(1)
+        )[0];
+
+        if (recentRequest) {
+          const createdMs = new Date(recentRequest.createdAt).getTime();
+          const nextAllowedMs = Number.isFinite(createdMs)
+            ? createdMs + DEPARTMENT_DATA_ACCESS_COOLDOWN_MS
+            : nowMs + DEPARTMENT_DATA_ACCESS_COOLDOWN_MS;
+          const remainingMs = Math.max(1000, nextAllowedMs - nowMs);
+          res.status(429).json({
+            error: `A data access request for this citizen was already approved recently. Please wait ${formatCooldownRemaining(remainingMs)} (4-hour timeout between requests).`,
+            code: 'DATA_ACCESS_COOLDOWN',
+            nextRequestAllowedAt: new Date(nextAllowedMs).toISOString(),
+            retryAfterSeconds: Math.ceil(remainingMs / 1000),
+          });
+          return;
+        }
+
+        const associated = await isCitizenAssociatedWithDepartment(dept.id, citizenId);
+
+        let denialReason = '';
+        if (targetCitizen.isBlocked) {
+          denialReason = 'Denied automatically: target citizen account is currently suspended.';
+        } else if (targetCitizen.role === 'admin') {
+          denialReason = 'Denied automatically: administrator accounts cannot be accessed by department requests.';
+        } else if (!associated) {
+          denialReason = 'Denied automatically: citizen has no active inquiry, ticket, or desk membership with this department.';
+        }
+
+        if (denialReason) {
+          const deniedRow = (await db
+            .insert(departmentDataAccessRequests)
+            .values({
+              channelId: dept.id,
+              requestedById: user.id,
+              citizenId,
+              scope: requestedScope,
+              purpose: requestedPurpose,
+              reason: cleanReason,
+              status: 'denied',
+              decisionMode: 'auto_denied',
+              decisionNote: denialReason,
+              expiresAt: nowIso,
+              revokedAt: null,
+              revokedById: null,
+              accessCount: 0,
+              lastAccessedAt: null,
+              createdAt: nowIso,
+            })
+            .returning())[0];
+
+          void recordComplianceAudit({
+            req,
+            actorUserId: user.id,
+            targetUserId: citizenId,
+            category: 'identity_access',
+            action: 'department_data_access_auto_denied',
+            summary: `Department ${dept.name} (${dept.shortCode}) request for ${requestedScope} access on account #${citizenId} was auto-denied (${denialReason}). Reason stated: "${cleanReason}".`,
+          });
+
+          broadcastDepartmentDataAccessUpdated({
+            channelId: dept.id,
+            citizenId,
+            requestId: deniedRow.id,
+          });
+
+          res.status(403).json({
+            error: denialReason,
+            request: deniedRow,
+          });
+          return;
+        }
+
+        const expiresAtIso = new Date(nowMs + DEPARTMENT_DATA_ACCESS_TTL_MS).toISOString();
+        const decisionNote =
+          requestedScope === 'face'
+            ? `Automatically approved for ${dept.name} (${dept.shortCode}): single-use access (automatically revokes immediately after 1 face photo view, or after 30 minutes). Next request allowed in 4 hours.`
+            : requestedScope === 'all'
+              ? `Automatically approved for ${dept.name} (${dept.shortCode}): active citizen desk association verified (automatically revokes after 30 minutes; face photo access revokes immediately after 1 view). Next request allowed in 4 hours.`
+              : `Automatically approved for ${dept.name} (${dept.shortCode}): active citizen desk association verified (automatically revokes after 30 minutes). Next request allowed in 4 hours.`;
+
+        const approvedRow = (await db
           .insert(departmentDataAccessRequests)
           .values({
             channelId: dept.id,
@@ -15209,10 +15475,10 @@ async function startServer() {
             scope: requestedScope,
             purpose: requestedPurpose,
             reason: cleanReason,
-            status: 'denied',
-            decisionMode: 'auto_denied',
-            decisionNote: denialReason,
-            expiresAt: nowIso,
+            status: 'approved',
+            decisionMode: 'auto_approved',
+            decisionNote,
+            expiresAt: expiresAtIso,
             revokedAt: null,
             revokedById: null,
             accessCount: 0,
@@ -15226,99 +15492,56 @@ async function startServer() {
           actorUserId: user.id,
           targetUserId: citizenId,
           category: 'identity_access',
-          action: 'department_data_access_auto_denied',
-          summary: `Department ${dept.name} (${dept.shortCode}) request for ${requestedScope} access on account #${citizenId} was auto-denied (${denialReason}). Reason stated: "${cleanReason}".`,
+          action: 'department_data_access_auto_approved',
+          summary: `Department ${dept.name} (${dept.shortCode}) auto-approved for ${requestedScope} access on ${targetCitizen.name} (#${citizenId}) for "${cleanReason}" (request #${approvedRow.id}).`,
         });
 
         broadcastDepartmentDataAccessUpdated({
           channelId: dept.id,
           citizenId,
-          requestId: deniedRow.id,
+          requestId: approvedRow.id,
         });
 
-        res.status(403).json({
-          error: denialReason,
-          request: deniedRow,
+        const scopeLabel =
+          requestedScope === 'national_id'
+            ? 'National ID verification details'
+            : requestedScope === 'face'
+              ? 'Face ID photo (1-time view)'
+              : requestedScope === 'contact'
+                ? 'contact details'
+                : 'identity and contact profile';
+        void sendPushToUsers(
+          [citizenId],
+          {
+            title:
+              requestedScope === 'national_id' || requestedPurpose === 'verify_identity'
+                ? `${dept.name}: ID Verification Requested`
+                : `${dept.name}: Identity Access Notice`,
+            body: `${dept.name} (${dept.shortCode}) requested temporary access to your ${scopeLabel}: ${cleanReason}`.slice(
+              0,
+              160,
+            ),
+            url: `/channels/${dept.slug}`,
+            channelSlug: dept.slug,
+            tag: `dept-id-access-${dept.id}-${citizenId}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
+
+        res.status(201).json({
+          ok: true,
+          request: {
+            ...approvedRow,
+            channelName: dept.name,
+            channelShortCode: dept.shortCode,
+            requestedByName: user.name,
+            citizenName: targetCitizen.name,
+            isActive: true,
+          },
         });
-        return;
+      } finally {
+        dataAccessRequestInFlight.delete(lockKey);
       }
-
-      const expiresAtIso = new Date(nowMs + DEPARTMENT_DATA_ACCESS_TTL_MS).toISOString();
-      const decisionNote = `Automatically approved for ${dept.name} (${dept.shortCode}): active citizen desk association verified (valid 4 hours).`;
-
-      const approvedRow = (await db
-        .insert(departmentDataAccessRequests)
-        .values({
-          channelId: dept.id,
-          requestedById: user.id,
-          citizenId,
-          scope: requestedScope,
-          purpose: requestedPurpose,
-          reason: cleanReason,
-          status: 'approved',
-          decisionMode: 'auto_approved',
-          decisionNote,
-          expiresAt: expiresAtIso,
-          revokedAt: null,
-          revokedById: null,
-          accessCount: 0,
-          lastAccessedAt: null,
-          createdAt: nowIso,
-        })
-        .returning())[0];
-
-      void recordComplianceAudit({
-        req,
-        actorUserId: user.id,
-        targetUserId: citizenId,
-        category: 'identity_access',
-        action: 'department_data_access_auto_approved',
-        summary: `Department ${dept.name} (${dept.shortCode}) auto-approved for ${requestedScope} access on ${targetCitizen.name} (#${citizenId}) for "${cleanReason}" (request #${approvedRow.id}).`,
-      });
-
-      broadcastDepartmentDataAccessUpdated({
-        channelId: dept.id,
-        citizenId,
-        requestId: approvedRow.id,
-      });
-
-      const scopeLabel =
-        requestedScope === 'national_id'
-          ? 'National ID verification details'
-          : requestedScope === 'face'
-            ? 'Face ID verification'
-            : requestedScope === 'contact'
-              ? 'contact details'
-              : 'identity and contact profile';
-      void sendPushToUsers(
-        [citizenId],
-        {
-          title:
-            requestedScope === 'national_id' || requestedPurpose === 'verify_identity'
-              ? `${dept.name}: ID Verification Requested`
-              : `${dept.name}: Identity Access Notice`,
-          body: `${dept.name} (${dept.shortCode}) requested temporary access to your ${scopeLabel}: ${cleanReason}`.slice(
-            0,
-            160,
-          ),
-          url: `/channels/${dept.slug}`,
-          channelSlug: dept.slug,
-          tag: `dept-id-access-${dept.id}-${citizenId}`,
-        },
-        {skipIfActive: false, alwaysShow: true},
-      );
-
-      res.status(201).json({
-        ok: true,
-        request: {
-          ...approvedRow,
-          channelName: dept.name,
-          channelShortCode: dept.shortCode,
-          requestedByName: user.name,
-          citizenName: targetCitizen.name,
-          isActive: true,
-        },
-      });
     },
   );
 
@@ -16386,6 +16609,7 @@ async function startServer() {
         };
       });
 
+      await revokeExpiredDepartmentDataAccessGrants();
       const rawDeptDataAccess = await db
         .select()
         .from(departmentDataAccessRequests)
@@ -25456,10 +25680,16 @@ async function startServer() {
     });
   }
 
+  const deptDataAccessSweepTimer = setInterval(() => {
+    void revokeExpiredDepartmentDataAccessGrants(true);
+  }, 60 * 1000);
+  deptDataAccessSweepTimer.unref();
+
   let shuttingDown = false;
   const shutdown = async (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(deptDataAccessSweepTimer);
     stopEventReminderScheduler();
     stopAutoDbBackupScheduler();
     console.log(`Received ${signal}, closing Huduma Hub server gracefully...`);
@@ -25486,6 +25716,7 @@ async function startServer() {
     console.log(
       `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
     );
+    void revokeExpiredDepartmentDataAccessGrants(true);
     startEventReminderScheduler();
     startAutoDbBackupScheduler();
     void warmBiometricEngine().catch((err) => {

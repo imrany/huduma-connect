@@ -443,6 +443,7 @@ export interface InquirySummary {
     hasContactAccess: boolean;
     grantedScopes: DataAccessScope[];
     activeGrants: DepartmentDataAccessGrantSummary[];
+    nextRequestAllowedAt?: string | null;
   };
   lastMessage: string;
   lastMessageAt: string;
