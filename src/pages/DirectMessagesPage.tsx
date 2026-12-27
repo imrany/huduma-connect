@@ -149,6 +149,7 @@ import {useDocumentSeo} from '../lib/seo.ts';
 import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
+import {openExternalUrl} from '../lib/utils.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -1342,7 +1343,7 @@ export const DirectMessagesPage: React.FC = () => {
   };
 
   const openExternal = (url: string) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const downloadAttachment = async (url: string, filename: string) => {
@@ -1363,7 +1364,7 @@ export const DirectMessagesPage: React.FC = () => {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(objUrl), 10_000);
     } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      openExternalUrl(url);
     }
   };
 

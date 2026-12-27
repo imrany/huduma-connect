@@ -2,6 +2,7 @@ import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
   CheckCircle2,
   Eye,
+  EyeOff,
   FileText,
   History,
   Image as ImageIcon,
@@ -18,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import React, {useMemo, useState} from 'react';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
@@ -26,6 +28,11 @@ import {
   type NationalIdRecordStatus,
 } from '../lib/api.ts';
 import type {NationalIdKind} from '../lib/nationalId.ts';
+import {
+  formatRemainingCountdown,
+  usePrivacyClock,
+  useWindowPrivacyVeil,
+} from '../lib/privacyTiming.ts';
 import {ADMIN_FIELD, ADMIN_FOCUS_RING, AdminSettingsSection, adminErrorText} from './AdminUiPrimitives.tsx';
 import {MediaImage} from './MediaPlaceholder.tsx';
 import {Button} from './ui/button.tsx';
@@ -113,6 +120,7 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
   userName,
   isOnline,
 }) => {
+  const {user: viewer} = useHuduma();
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -121,7 +129,9 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
   const [preview, setPreview] = useState<{url: string; title: string; subtitle?: string} | null>(
     null,
   );
+  const [previewPrivacyVeil, revealPreview] = useWindowPrivacyVeil(preview);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
+  const privacyNowMs = usePrivacyClock(Boolean(isOnline && userId > 0));
 
   // User-level National ID override form
   const [nidOverrideNumber, setNidOverrideNumber] = useState<string | null>(null);
@@ -171,11 +181,10 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
   };
 
   const activeGrantsCount = useMemo(() => {
-    const nowMs = Date.now();
     return (data?.dataAccessRequests || []).filter(
-      (g) => g.status === 'approved' && !g.revokedAt && new Date(g.expiresAt).getTime() > nowMs,
+      (g) => g.status === 'approved' && !g.revokedAt && new Date(g.expiresAt).getTime() > privacyNowMs,
     ).length;
-  }, [data?.dataAccessRequests]);
+  }, [data?.dataAccessRequests, privacyNowMs]);
 
   const activeDevicesCount = useMemo(
     () => (data?.devices || []).filter((d) => !d.revokedAt).length,
@@ -183,9 +192,8 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
   );
 
   const activeSessionsCount = useMemo(() => {
-    const nowMs = Date.now();
-    return (data?.sessions || []).filter((s) => !s.revokedAt && s.expiresAt > nowMs).length;
-  }, [data?.sessions]);
+    return (data?.sessions || []).filter((s) => !s.revokedAt && s.expiresAt > privacyNowMs).length;
+  }, [data?.sessions, privacyNowMs]);
 
   const summary = data?.summary;
   const effectiveNidNumber = nidOverrideNumber ?? summary?.nationalId ?? '';
@@ -1364,7 +1372,7 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
                   ) : (
                     <div className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
                       {data.sessions.map((s) => {
-                        const isExpired = s.expiresAt <= Date.now();
+                        const isExpired = s.expiresAt <= privacyNowMs;
                         const isActive = !s.revokedAt && !isExpired;
                         return (
                           <div
@@ -1428,10 +1436,11 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
                   ) : (
                     <div className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
                       {data.dataAccessRequests.map((g) => {
-                        const isActiveGrant =
-                          g.status === 'approved' &&
-                          !g.revokedAt &&
-                          new Date(g.expiresAt).getTime() > Date.now();
+                        const countdown =
+                          g.status === 'approved' && !g.revokedAt
+                            ? formatRemainingCountdown(g.expiresAt, privacyNowMs)
+                            : null;
+                        const isActiveGrant = Boolean(countdown && !countdown.isExpired);
                         return (
                           <div
                             key={g.id}
@@ -1454,10 +1463,12 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
                                       : 'Expired'}
                                 </span>
                               </div>
-                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                              <p className="mt-0.5 tabular-nums text-[11px] text-neutral-500 dark:text-neutral-400">
                                 Requested by {g.requestedByName || `User #${g.requestedById}`} ·{' '}
-                                {g.accessCount} {g.accessCount === 1 ? 'view' : 'views'} · Expires{' '}
-                                {formatDateTime(g.expiresAt)}
+                                {g.accessCount} {g.accessCount === 1 ? 'view' : 'views'} ·{' '}
+                                {isActiveGrant && countdown
+                                  ? `${countdown.compactLabel} (expires ${formatDateTime(g.expiresAt)})`
+                                  : `Expires ${formatDateTime(g.expiresAt)}`}
                               </p>
                               {g.reason && (
                                 <p className="mt-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
@@ -1538,23 +1549,73 @@ export const AdminUserVerificationsSection: React.FC<AdminUserVerificationsSecti
       >
         {preview && (
           <>
-            <DialogHeader>
+            <DialogHeader onClose={() => setPreview(null)}>
               <DialogTitle>{preview.title}</DialogTitle>
               {preview.subtitle && <DialogDescription>{preview.subtitle}</DialogDescription>}
             </DialogHeader>
-            <DialogBody>
-              <div className="flex max-h-[70vh] items-center justify-center overflow-hidden rounded-lg bg-neutral-950">
+            <DialogBody className="bg-neutral-950 p-3 sm:p-4">
+              <div
+                onContextMenu={(e) => e.preventDefault()}
+                className="relative flex max-h-[70vh] select-none items-center justify-center overflow-hidden rounded-lg bg-black"
+              >
                 <MediaImage
                   src={preview.url}
                   alt={preview.title}
                   loading="eager"
                   lazy={false}
-                  wrapperClassName="flex max-h-[70vh] w-full items-center justify-center"
-                  className="max-h-[70vh] w-auto max-w-full object-contain"
+                  draggable={false}
+                  wrapperClassName="pointer-events-none flex max-h-[70vh] w-full select-none items-center justify-center"
+                  className={`pointer-events-none max-h-[70vh] w-auto max-w-full select-none object-contain transition duration-150 ${
+                    previewPrivacyVeil ? 'scale-105 opacity-25 blur-2xl' : ''
+                  }`}
                 />
+                {!previewPrivacyVeil && (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 flex select-none flex-col justify-between p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-white/75 drop-shadow">
+                      <span className="rounded bg-black/45 px-2 py-0.5">
+                        {viewer?.name || 'Admin inspection'}
+                      </span>
+                      <span className="rounded bg-black/45 px-2 py-0.5 tabular-nums">
+                        {new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-center -rotate-12 opacity-25">
+                      <span className="rounded border border-white/50 bg-black/30 px-3 py-1 text-center text-[11px] font-bold uppercase tracking-widest text-white">
+                        Protected · {viewer?.name || 'Admin'}
+                      </span>
+                    </div>
+                    <div className="flex justify-end text-[10px] font-medium text-white/70 drop-shadow">
+                      <span className="rounded bg-black/45 px-2 py-0.5">
+                        Confidential · Audit logged
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {previewPrivacyVeil && (
+                  <button
+                    type="button"
+                    onClick={revealPreview}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/65 px-4 text-center text-white backdrop-blur-md"
+                  >
+                    <EyeOff className="h-6 w-6 text-amber-400" aria-hidden />
+                    <span className="text-xs font-semibold">
+                      Window unfocused · Photo veiled for privacy
+                    </span>
+                    <span className="text-[11px] text-neutral-300">
+                      Click here or refocus window to continue viewing
+                    </span>
+                  </button>
+                )}
               </div>
             </DialogBody>
-            <DialogFooter>
+            <DialogFooter className="justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <span>Protected identity record · Logged for audit</span>
+              </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setPreview(null)}>
                 Close
               </Button>

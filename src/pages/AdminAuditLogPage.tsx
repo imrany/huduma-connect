@@ -1,12 +1,15 @@
 import {useQuery} from '@tanstack/react-query';
-import {History, Search} from 'lucide-react';
+import {Download, History, Search} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {ADMIN_TABLE_SURFACE, AdminEmptyState, AdminSection} from '../components/AdminUiPrimitives.tsx';
+import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {SkeletonList} from '../components/ui/skeleton.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {formatAdminDateTime, useAdminGuard} from '../lib/adminHelpers.ts';
 import {api, type ComplianceAuditItem} from '../lib/api.ts';
+import {downloadTextFile} from '../lib/utils.ts';
 
 const AUDIT_CATEGORY_LABELS: Record<ComplianceAuditItem['category'], string> = {
   consent: 'Consent & notices',
@@ -17,7 +20,14 @@ const AUDIT_CATEGORY_LABELS: Record<ComplianceAuditItem['category'], string> = {
   governance: 'Governance & roles',
 };
 
+function escapeCsvCell(raw: string | number | null | undefined): string {
+  const str = String(raw ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export const AdminAuditLogPage: React.FC = () => {
+  const toast = useToast();
   const {ready, isOnline} = useAdminGuard();
   const [limit, setLimit] = useState(100);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ComplianceAuditItem['category']>('all');
@@ -42,6 +52,53 @@ export const AdminAuditLogPage: React.FC = () => {
 
   if (!ready) return null;
 
+  const handleExportAudit = (format: 'csv' | 'json') => {
+    if (filteredLogs.length === 0) return;
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    if (format === 'json') {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        categoryFilter,
+        searchQuery: searchQuery.trim() || null,
+        count: filteredLogs.length,
+        entries: filteredLogs,
+      };
+      downloadTextFile(
+        `huduma-compliance-audit-${dateStamp}.json`,
+        JSON.stringify(payload, null, 2),
+        'application/json;charset=utf-8',
+      );
+    } else {
+      const headers = [
+        'ID',
+        'Category',
+        'Action',
+        'Summary',
+        'Actor',
+        'Target',
+        'IP Address',
+        'Timestamp',
+      ];
+      const rows = filteredLogs.map((log) =>
+        [
+          log.id,
+          AUDIT_CATEGORY_LABELS[log.category] || log.category,
+          log.action,
+          log.summary,
+          log.actorName || 'System',
+          log.targetName || '',
+          log.ipAddress || '',
+          log.createdAt,
+        ]
+          .map(escapeCsvCell)
+          .join(','),
+      );
+      const csv = `${headers.map(escapeCsvCell).join(',')}\n${rows.join('\n')}\n`;
+      downloadTextFile(`huduma-compliance-audit-${dateStamp}.csv`, csv, 'text/csv;charset=utf-8');
+    }
+    toast.success(`Exported ${filteredLogs.length} audit log entries (${format.toUpperCase()}).`);
+  };
+
   return (
     <AdminLayout
       title="Compliance & security audit trail"
@@ -59,6 +116,30 @@ export const AdminAuditLogPage: React.FC = () => {
           data
             ? `${filteredLogs.length} of ${data.logs.length} entr${data.logs.length === 1 ? 'y' : 'ies'} shown`
             : 'Kenya Data Protection Act, 2019 accountability log'
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={filteredLogs.length === 0}
+              onClick={() => handleExportAudit('csv')}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden />
+              <span>Export CSV</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={filteredLogs.length === 0}
+              onClick={() => handleExportAudit('json')}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden />
+              <span>Export JSON</span>
+            </Button>
+          </div>
         }
       >
         <div className="grid gap-2 py-3 sm:grid-cols-[1fr_auto_auto] sm:items-center">

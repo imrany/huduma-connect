@@ -223,6 +223,7 @@ import {
 import {useDocumentSeo} from '../lib/seo.ts';
 import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
+import {openExternalUrl} from '../lib/utils.ts';
 import {saveQuotedRoomDraft} from './DirectMessagesPage.tsx';
 
 const FOCUS_RING =
@@ -2952,7 +2953,7 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const openExternal = (url: string) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const downloadAttachment = async (url: string, filename: string) => {
@@ -2973,7 +2974,7 @@ export const ChatWorkspacePage: React.FC = () => {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(objUrl), 10_000);
     } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      openExternalUrl(url);
     }
   };
 

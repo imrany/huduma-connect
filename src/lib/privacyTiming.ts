@@ -82,3 +82,43 @@ export function formatRemainingCountdown(
     clockLabel,
   };
 }
+
+/**
+ * Veils sensitive verification photos whenever the browser tab loses focus or
+ * becomes hidden, with a manual reveal fallback inside the modal.
+ */
+export function useWindowPrivacyVeil(activeKey: unknown): [boolean, () => void] {
+  const [veiled, setVeiled] = useState(false);
+
+  useEffect(() => {
+    if (!activeKey) {
+      setVeiled(false);
+      return;
+    }
+    setVeiled(false);
+    const handleBlur = () => setVeiled(true);
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        setVeiled(false);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        setVeiled(true);
+      } else if (document.hasFocus()) {
+        setVeiled(false);
+      }
+    };
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [activeKey]);
+
+  return [veiled, () => setVeiled(false)];
+}
+

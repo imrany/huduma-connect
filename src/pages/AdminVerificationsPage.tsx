@@ -6,12 +6,13 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  Lock,
   Phone,
   Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_ROW_OK,
@@ -22,6 +23,15 @@ import {
 } from '../components/AdminUiPrimitives.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {
@@ -33,7 +43,11 @@ import {
 } from '../lib/adminHelpers.ts';
 import {api, maskValue} from '../lib/api.ts';
 import {formatKenyanNationalIdKind} from '../lib/nationalId.ts';
-import {formatRemainingCountdown, usePrivacyClock} from '../lib/privacyTiming.ts';
+import {
+  formatRemainingCountdown,
+  usePrivacyClock,
+  useWindowPrivacyVeil,
+} from '../lib/privacyTiming.ts';
 
 type QueueFilter = 'all' | 'national_id' | 'phone' | 'exports' | 'desk_access';
 type DeptAccessStatusFilter = 'all' | 'active' | 'revoked' | 'denied' | 'expired';
@@ -53,7 +67,7 @@ const DATA_ACCESS_PURPOSE_LABELS: Record<string, string> = {
 };
 
 export const AdminVerificationsPage: React.FC = () => {
-  const {ready, isOnline, canManageUsers} = useAdminGuard();
+  const {user, ready, isOnline, canManageUsers} = useAdminGuard();
   const {data, isLoading, isError, isFetching, dataUpdatedAt, refetch} =
     useAdminOverviewQuery(ready);
   const refreshAll = useAdminRefresh();
@@ -64,12 +78,53 @@ export const AdminVerificationsPage: React.FC = () => {
     useState<DeptAccessStatusFilter>('all');
   const [deptAccessSearch, setDeptAccessSearch] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [revealedPhotos, setRevealedPhotos] = useState<Record<string, boolean>>({});
+  const [nidDocPreview, setNidDocPreview] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+    openedAtLabel: string;
+  } | null>(null);
+  const [previewPrivacyVeil, revealPreview] = useWindowPrivacyVeil(nidDocPreview);
   const [nidReviewNotes, setNidReviewNotes] = useState<Record<number, string>>({});
   const [exportReviewNotes, setExportReviewNotes] = useState<Record<number, string>>({});
   const privacyNowMs = usePrivacyClock(ready && (queueFilter === 'all' || queueFilter === 'desk_access'));
 
+  useEffect(() => {
+    const maskAllSensitive = () => {
+      setRevealedIds({});
+      setRevealedPhotos({});
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') maskAllSensitive();
+    };
+    window.addEventListener('blur', maskAllSensitive);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', maskAllSensitive);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const toggleReveal = (key: string) =>
     setRevealedIds((prev) => ({...prev, [key]: !prev[key]}));
+
+  const togglePhotoReveal = (key: string) =>
+    setRevealedPhotos((prev) => ({...prev, [key]: !prev[key]}));
+
+  const openProtectedDocPreview = (url: string, title: string, subtitle?: string) => {
+    setNidDocPreview({
+      url,
+      title,
+      subtitle,
+      openedAtLabel: new Date().toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    });
+  };
 
   const nationalIdVerifications = data?.nationalIdVerifications || [];
   const pendingNationalIds = useMemo(
@@ -281,32 +336,144 @@ export const AdminVerificationsPage: React.FC = () => {
 
                     {(item.idCardImageUrl || item.selfieSnapshotUrl) && (
                       <div className="grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
-                        {item.idCardImageUrl && (
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-                              Front of ID card
+                        {item.idCardImageUrl && (() => {
+                          const cardKey = `${revealKey}-card`;
+                          const cardShown = Boolean(revealedPhotos[cardKey]);
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                                <span>Front of ID card</span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePhotoReveal(cardKey)}
+                                    className="inline-flex items-center gap-1 font-medium text-neutral-600 hover:text-black dark:text-neutral-300 dark:hover:text-white"
+                                  >
+                                    {cardShown ? (
+                                      <>
+                                        <EyeOff className="h-3 w-3" aria-hidden />
+                                        <span>Hide</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3 w-3" aria-hidden />
+                                        <span>Reveal</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openProtectedDocPreview(
+                                        item.idCardImageUrl!,
+                                        'National ID card (front)',
+                                        `${item.userName || `User #${item.userId}`} · ${formatKenyanNationalIdKind(item.idKind)}`,
+                                      )
+                                    }
+                                    className="font-medium text-red-600 hover:underline dark:text-red-400"
+                                  >
+                                    Full view
+                                  </button>
+                                </div>
+                              </div>
+                              <div
+                                onContextMenu={(e) => e.preventDefault()}
+                                className="relative select-none overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900"
+                              >
+                                <MediaImage
+                                  src={item.idCardImageUrl}
+                                  alt={`National ID submission for ${item.userName || 'user'}`}
+                                  draggable={false}
+                                  wrapperClassName="aspect-[16/10] w-full overflow-hidden rounded-lg"
+                                  className={`h-full w-full object-contain transition duration-150 ${
+                                    cardShown ? '' : 'scale-105 opacity-70 blur-lg'
+                                  }`}
+                                />
+                                {!cardShown && (
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePhotoReveal(cardKey)}
+                                    className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 px-3 text-center text-white backdrop-blur-xs transition hover:bg-black/55"
+                                  >
+                                    <Lock className="h-4 w-4 text-amber-300" aria-hidden />
+                                    <span className="text-[11px] font-semibold">
+                                      Protected ID image · Click to reveal
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <MediaImage
-                              src={item.idCardImageUrl}
-                              alt={`National ID submission for ${item.userName || 'user'}`}
-                              wrapperClassName="aspect-[16/10] w-full overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900"
-                              className="h-full w-full object-contain"
-                            />
-                          </div>
-                        )}
-                        {item.selfieSnapshotUrl && (
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-                              Live selfie check
+                          );
+                        })()}
+                        {item.selfieSnapshotUrl && (() => {
+                          const selfieKey = `${revealKey}-selfie`;
+                          const selfieShown = Boolean(revealedPhotos[selfieKey]);
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                                <span>Live selfie check</span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePhotoReveal(selfieKey)}
+                                    className="inline-flex items-center gap-1 font-medium text-neutral-600 hover:text-black dark:text-neutral-300 dark:hover:text-white"
+                                  >
+                                    {selfieShown ? (
+                                      <>
+                                        <EyeOff className="h-3 w-3" aria-hidden />
+                                        <span>Hide</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3 w-3" aria-hidden />
+                                        <span>Reveal</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openProtectedDocPreview(
+                                        item.selfieSnapshotUrl!,
+                                        'Live selfie check',
+                                        `${item.userName || `User #${item.userId}`} · Pending National ID verification`,
+                                      )
+                                    }
+                                    className="font-medium text-red-600 hover:underline dark:text-red-400"
+                                  >
+                                    Full view
+                                  </button>
+                                </div>
+                              </div>
+                              <div
+                                onContextMenu={(e) => e.preventDefault()}
+                                className="relative select-none overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900"
+                              >
+                                <MediaImage
+                                  src={item.selfieSnapshotUrl}
+                                  alt={`Live verification selfie for ${item.userName || 'user'}`}
+                                  draggable={false}
+                                  wrapperClassName="aspect-[16/10] w-full overflow-hidden rounded-lg"
+                                  className={`h-full w-full object-contain transition duration-150 ${
+                                    selfieShown ? '' : 'scale-105 opacity-70 blur-lg'
+                                  }`}
+                                />
+                                {!selfieShown && (
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePhotoReveal(selfieKey)}
+                                    className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 px-3 text-center text-white backdrop-blur-xs transition hover:bg-black/55"
+                                  >
+                                    <Lock className="h-4 w-4 text-amber-300" aria-hidden />
+                                    <span className="text-[11px] font-semibold">
+                                      Protected selfie · Click to reveal
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <MediaImage
-                              src={item.selfieSnapshotUrl}
-                              alt={`Live verification selfie for ${item.userName || 'user'}`}
-                              wrapperClassName="aspect-[16/10] w-full overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900"
-                              className="h-full w-full object-contain"
-                            />
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -961,6 +1128,97 @@ export const AdminVerificationsPage: React.FC = () => {
             </AdminSection>
           );
         })()}
+
+      <Dialog
+        open={Boolean(nidDocPreview)}
+        onOpenChange={(open) => {
+          if (!open) setNidDocPreview(null);
+        }}
+        maxWidthClassName="max-w-2xl"
+      >
+        {nidDocPreview && (
+          <>
+            <DialogHeader onClose={() => setNidDocPreview(null)}>
+              <DialogTitle className="text-base">{nidDocPreview.title}</DialogTitle>
+              {nidDocPreview.subtitle && (
+                <DialogDescription>{nidDocPreview.subtitle}</DialogDescription>
+              )}
+            </DialogHeader>
+            <DialogBody className="bg-neutral-950 p-3 sm:p-4">
+              <div
+                onContextMenu={(e) => e.preventDefault()}
+                className="relative select-none overflow-hidden rounded-lg bg-black"
+              >
+                <MediaImage
+                  src={nidDocPreview.url}
+                  alt={nidDocPreview.title}
+                  loading="eager"
+                  lazy={false}
+                  draggable={false}
+                  wrapperClassName="pointer-events-none max-h-[68vh] w-full select-none"
+                  className={`pointer-events-none max-h-[68vh] w-full select-none object-contain transition duration-150 ${
+                    previewPrivacyVeil ? 'scale-105 opacity-25 blur-2xl' : ''
+                  }`}
+                />
+                {!previewPrivacyVeil && (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 flex select-none flex-col justify-between p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-white/75 drop-shadow">
+                      <span className="rounded bg-black/45 px-2 py-0.5">
+                        {user?.name || 'Administrator review'}
+                      </span>
+                      <span className="rounded bg-black/45 px-2 py-0.5 tabular-nums">
+                        {nidDocPreview.openedAtLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-center -rotate-12 opacity-25">
+                      <span className="rounded border border-white/50 bg-black/30 px-3 py-1 text-center text-[11px] font-bold uppercase tracking-widest text-white">
+                        Protected · {user?.name || 'Admin'}
+                      </span>
+                    </div>
+                    <div className="flex justify-end text-[10px] font-medium text-white/70 drop-shadow">
+                      <span className="rounded bg-black/45 px-2 py-0.5">
+                        Confidential · Audit logged
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {previewPrivacyVeil && (
+                  <button
+                    type="button"
+                    onClick={revealPreview}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/65 px-4 text-center text-white backdrop-blur-md"
+                  >
+                    <EyeOff className="h-6 w-6 text-amber-400" aria-hidden />
+                    <span className="text-xs font-semibold">
+                      Window unfocused · Document veiled for privacy
+                    </span>
+                    <span className="text-[11px] text-neutral-300">
+                      Click here or refocus window to continue reviewing
+                    </span>
+                  </button>
+                )}
+              </div>
+            </DialogBody>
+            <DialogFooter className="justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <span>Protected verification record · Purged once resolved</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setNidDocPreview(null)}
+              >
+                Close
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
     </AdminLayout>
   );
 };
