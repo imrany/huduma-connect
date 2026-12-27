@@ -29,6 +29,7 @@ import {
 } from '../components/AdminUiPrimitives.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {Skeleton, SkeletonTable} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -298,8 +299,14 @@ export const AdminSponsorsPage: React.FC = () => {
             {clock?.timeLabel ?? '--:--'}
           </dd>
           <div className="mt-0.5 truncate text-xs text-neutral-500 dark:text-neutral-400">
-            {clock?.activeDaypartLabel ?? 'Loading…'}
-            {clock?.calendar?.summaryLabel ? ` · ${clock.calendar.summaryLabel}` : ''}
+            {clock?.activeDaypartLabel ? (
+              <>
+                {clock.activeDaypartLabel}
+                {clock.calendar?.summaryLabel ? ` · ${clock.calendar.summaryLabel}` : ''}
+              </>
+            ) : (
+              <Skeleton className="mt-1 h-3.5 w-28" aria-label="Loading active schedule" />
+            )}
           </div>
         </div>
       </dl>
@@ -390,7 +397,7 @@ export const AdminSponsorsPage: React.FC = () => {
           )}
 
           {isLoading ? (
-            <AdminEmptyState>Loading partners…</AdminEmptyState>
+            <SkeletonTable rows={4} columns={4} label="Loading partners" />
           ) : filteredSponsors.length === 0 ? (
             <AdminEmptyState>
               {search.trim() ? (
@@ -615,7 +622,7 @@ export const AdminSponsorsPage: React.FC = () => {
           )}
 
           {isLoading ? (
-            <AdminEmptyState>Loading campaigns…</AdminEmptyState>
+            <SkeletonTable rows={4} columns={4} label="Loading campaigns" />
           ) : filteredCampaigns.length === 0 ? (
             <AdminEmptyState>
               {search.trim() ? (

@@ -42,6 +42,7 @@ import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {
   Dialog,
   DialogBody,
@@ -292,8 +293,46 @@ export const DepartmentPublicPage: React.FC = () => {
         </div>
 
         {isLoading ? (
-          <div className="py-16 text-sm text-neutral-600 dark:text-neutral-400">
-            Loading department profile...
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label="Loading department profile"
+            className="space-y-10"
+          >
+            <span className="sr-only">Loading department profile</span>
+            <div className="grid gap-8 rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8 lg:grid-cols-12 dark:border-neutral-800 dark:bg-neutral-900">
+              <div className="space-y-5 lg:col-span-8">
+                <div className="flex items-start gap-5">
+                  <Skeleton className="h-20 w-20 shrink-0 rounded-2xl" />
+                  <div className="min-w-0 flex-1 space-y-2.5 pt-1">
+                    <Skeleton className="h-7 w-64 max-w-[80%]" />
+                    <Skeleton className="h-4 w-44 max-w-[60%]" />
+                    <Skeleton className="h-3.5 w-full max-w-lg" />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Skeleton className="h-6 w-28 rounded-md" />
+                  <Skeleton className="h-6 w-32 rounded-md" />
+                  <Skeleton className="h-6 w-24 rounded-md" />
+                </div>
+              </div>
+              <div className="flex flex-col gap-2.5 lg:col-span-4">
+                <Skeleton className="h-9 w-full rounded-lg" />
+                <Skeleton className="h-9 w-full rounded-lg" />
+                <Skeleton className="h-9 w-full rounded-lg" />
+              </div>
+            </div>
+            <div className="grid gap-8 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-8">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-36 w-full rounded-xl" />
+              </div>
+              <div className="space-y-4 lg:col-span-4">
+                <Skeleton className="h-5 w-36" />
+                <Skeleton className="h-44 w-full rounded-xl" />
+              </div>
+            </div>
           </div>
         ) : error || !dept ? (
           <Card className="rounded-xl p-8">

@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {SkeletonTable} from '../components/ui/skeleton.tsx';
 import {
   useAdminActions,
   useAdminGuard,
@@ -252,9 +253,11 @@ export const AdminDepartmentsPage: React.FC = () => {
         )}
 
         {!data ? (
-          <AdminEmptyState>
-            {isLoading ? 'Loading service desks…' : 'No service desk data loaded.'}
-          </AdminEmptyState>
+          isLoading ? (
+            <SkeletonTable rows={5} columns={4} label="Loading service desks" />
+          ) : (
+            <AdminEmptyState>No service desk data loaded.</AdminEmptyState>
+          )
         ) : filteredApprovedDepts.length === 0 ? (
           <AdminEmptyState>
             <p>{deskSearch.trim() ? 'No desks match your search.' : 'No active departments yet.'}</p>

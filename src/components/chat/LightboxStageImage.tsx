@@ -107,15 +107,23 @@ export const LightboxStageImage: React.FC<{
     <div className="relative flex h-full w-full items-center justify-center">
       {status === 'loading' && (
         <div
+          role="status"
+          aria-busy="true"
           aria-live="polite"
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-neutral-300"
+          aria-label="Loading image"
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-neutral-300"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
-            <Loader2 className="h-5 w-5 animate-spin text-white" />
+          <span className="sr-only">Loading image</span>
+          <div className="flex h-[52vh] w-[min(76vw,680px)] items-center justify-center rounded-xl bg-white/10 animate-pulse">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 backdrop-blur-sm">
+              <Loader2 className="h-5 w-5 animate-spin text-white" aria-hidden />
+            </div>
           </div>
-          <span className="text-xs font-medium text-neutral-300">
-            {chunkProgress !== null ? `Streaming image… ${chunkProgress}%` : 'Loading image…'}
-          </span>
+          {chunkProgress !== null && (
+            <span className="font-mono text-xs font-medium tabular-nums text-neutral-300">
+              {chunkProgress}%
+            </span>
+          )}
         </div>
       )}
       {status === 'error' ? (

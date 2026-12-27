@@ -7,6 +7,7 @@ import {api} from '../lib/api.ts';
 import {ADMIN_FIELD, AdminSettingsSection, adminErrorText} from './AdminUiPrimitives.tsx';
 import {Button} from './ui/button.tsx';
 import {Select} from './ui/input.tsx';
+import {Skeleton, SkeletonList} from './ui/skeleton.tsx';
 
 interface AdminUserPartnershipsSectionProps {
   userId: number;
@@ -87,28 +88,30 @@ export const AdminUserPartnershipsSection: React.FC<AdminUserPartnershipsSection
     >
       <div className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Select
-            aria-label="Choose partnership to assign"
-            value={selectedSponsorId}
-            onChange={(e) => setSelectedSponsorId(e.target.value)}
-            disabled={isLoading || !isOnline}
-            className={`${ADMIN_FIELD} flex-1`}
-          >
-            <option value="">
-              {isLoading
-                ? 'Loading partnerships…'
-                : unassignedSponsors.length === 0
+          {isLoading ? (
+            <Skeleton className="h-9 flex-1 rounded-lg" aria-label="Loading partnerships" />
+          ) : (
+            <Select
+              aria-label="Choose partnership to assign"
+              value={selectedSponsorId}
+              onChange={(e) => setSelectedSponsorId(e.target.value)}
+              disabled={!isOnline}
+              className={`${ADMIN_FIELD} flex-1`}
+            >
+              <option value="">
+                {unassignedSponsors.length === 0
                   ? allSponsors.length === 0
                     ? 'No partners created yet'
                     : 'All partnerships already assigned'
                   : 'Choose a partnership to grant…'}
-            </option>
-            {unassignedSponsors.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.category})
               </option>
-            ))}
-          </Select>
+              {unassignedSponsors.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.category})
+                </option>
+              ))}
+            </Select>
+          )}
           <Button
             type="button"
             size="sm"
@@ -121,7 +124,9 @@ export const AdminUserPartnershipsSection: React.FC<AdminUserPartnershipsSection
           </Button>
         </div>
 
-        {isError ? (
+        {isLoading ? (
+          <SkeletonList rows={2} withAvatar={false} withAction label="Loading assigned partnerships" />
+        ) : isError ? (
           <p className="text-xs text-red-600 dark:text-red-400">
             Unable to load assigned partnerships right now.
           </p>

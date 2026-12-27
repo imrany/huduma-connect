@@ -23,6 +23,7 @@ import {SponsorMiniAvatar} from '../components/events/EventSponsorsPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {SaveItemButton} from '../components/SavedItemsStrip.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CentreEvent} from '../lib/api.ts';
@@ -384,9 +385,10 @@ export const CentreEventDetailPage: React.FC = () => {
                       referrerPolicy="no-referrer"
                       wrapperClassName="h-full w-full"
                       placeholderContent={
-                        <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
-                          <CalendarDays className="h-6 w-6" />
-                          <span className="text-xs font-medium">Loading event cover…</span>
+                        <div className="relative flex h-full w-full items-center justify-center">
+                          <Skeleton className="h-full w-full rounded-none" />
+                          <CalendarDays className="pointer-events-none absolute h-7 w-7 text-neutral-400/70 dark:text-neutral-600/70" aria-hidden />
+                          <span className="sr-only">Loading event cover</span>
                         </div>
                       }
                       onError={() => setCoverBroken(true)}

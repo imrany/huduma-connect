@@ -9,6 +9,7 @@ import {
   AdminSection,
 } from '../components/AdminUiPrimitives.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {
   formatAdminDateTime,
   useAdminGuard,
@@ -100,7 +101,11 @@ export const AdminBroadcastsPage: React.FC = () => {
         )}
 
         {!data ? (
-          <AdminEmptyState>{isLoading ? 'Loading email log…' : 'No data loaded.'}</AdminEmptyState>
+          isLoading ? (
+            <SkeletonList rows={4} withAvatar={false} withAction={false} bordered={false} label="Loading email log" />
+          ) : (
+            <AdminEmptyState>No data loaded.</AdminEmptyState>
+          )
         ) : filteredLogs.length === 0 ? (
           <AdminEmptyState>
             {logSearch.trim() ? (

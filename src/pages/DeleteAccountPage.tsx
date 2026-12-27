@@ -5,6 +5,7 @@ import {Button} from '../components/ui/button.tsx';
 import {FormField} from '../components/ui/form-field.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {PasswordInput} from '../components/ui/password-input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, maskValue, type LookupUserCandidate} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -183,9 +184,11 @@ export const DeleteAccountPage: React.FC = () => {
                 </div>
 
                 {loadingTransfer ? (
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Loading eligible users…
-                  </p>
+                  <div role="status" aria-busy="true" aria-label="Loading eligible users" className="space-y-2">
+                    <span className="sr-only">Loading eligible users</span>
+                    <Skeleton className="h-3 w-32" />
+                    <Skeleton className="h-9 w-full rounded-lg" />
+                  </div>
                 ) : (
                   <div className="space-y-4">
                     {transferCandidates.length > 0 && (

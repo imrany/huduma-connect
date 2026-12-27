@@ -7,6 +7,7 @@ import {ADMIN_FIELD, adminErrorText} from './AdminUiPrimitives.tsx';
 import {UserAvatar} from './ui/avatar.tsx';
 import {Button} from './ui/button.tsx';
 import {Input, Select} from './ui/input.tsx';
+import {Skeleton, SkeletonList} from './ui/skeleton.tsx';
 
 interface AdminPartnerManagersCardProps {
   sponsorId: number;
@@ -127,26 +128,28 @@ export const AdminPartnerManagersCard: React.FC<AdminPartnerManagersCardProps> =
           onChange={(e) => setSearch(e.target.value)}
           className={ADMIN_FIELD}
         />
-        <Select
-          aria-label="Select user to assign as partner manager"
-          value={selectedUserId}
-          onChange={(e) => setSelectedUserId(e.target.value)}
-          disabled={candidatesLoading || !isOnline}
-          className={ADMIN_FIELD}
-        >
-          <option value="">
-            {candidatesLoading
-              ? 'Loading accounts…'
-              : availableCandidates.length === 0
+        {candidatesLoading ? (
+          <Skeleton className="h-9 w-full rounded-lg" aria-label="Loading accounts" />
+        ) : (
+          <Select
+            aria-label="Select user to assign as partner manager"
+            value={selectedUserId}
+            onChange={(e) => setSelectedUserId(e.target.value)}
+            disabled={!isOnline}
+            className={ADMIN_FIELD}
+          >
+            <option value="">
+              {availableCandidates.length === 0
                 ? 'No matching unassigned accounts'
                 : 'Choose a user account…'}
-          </option>
-          {availableCandidates.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name} ({u.email})
             </option>
-          ))}
-        </Select>
+            {availableCandidates.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.email})
+              </option>
+            ))}
+          </Select>
+        )}
         <Button
           type="button"
           size="sm"
@@ -161,9 +164,7 @@ export const AdminPartnerManagersCard: React.FC<AdminPartnerManagersCardProps> =
 
       <div className="mt-4">
         {managersLoading ? (
-          <p className="py-3 text-xs text-neutral-500 dark:text-neutral-400">
-            Loading assigned partner managers…
-          </p>
+          <SkeletonList rows={2} withAvatar withAction label="Loading assigned partner managers" />
         ) : managersError ? (
           <p className="py-3 text-xs text-red-600 dark:text-red-400">
             Unable to load partner managers right now.

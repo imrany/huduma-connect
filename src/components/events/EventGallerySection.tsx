@@ -14,6 +14,7 @@ import type {EventGalleryImage} from '../../lib/api.ts';
 import {formatBytesCompact, isSaveDataEnabled} from '../../lib/imageOptimize.ts';
 import {useMediaLightboxChrome} from '../../lib/useMediaLightboxChrome.ts';
 import {useMediaViewerGestures} from '../../lib/useMediaViewerGestures.ts';
+import {Skeleton} from '../ui/skeleton.tsx';
 
 interface EventGallerySectionProps {
   images: EventGalleryImage[];
@@ -384,11 +385,16 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
               )}
 
               {!isFullReady && !isFullBroken && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-white backdrop-blur-xs">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Loading full photo…</span>
-                  </span>
+                <div
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Loading full photo"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center p-8"
+                >
+                  <span className="sr-only">Loading full photo</span>
+                  <div className="flex h-[56vh] w-[min(78vw,720px)] items-center justify-center rounded-xl bg-white/10 animate-pulse">
+                    <Loader2 className="h-5 w-5 animate-spin text-white/70" aria-hidden />
+                  </div>
                 </div>
               )}
             </div>

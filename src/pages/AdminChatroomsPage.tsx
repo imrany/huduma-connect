@@ -32,6 +32,7 @@ import {
 } from '../components/AdminUiPrimitives.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {SkeletonTable} from '../components/ui/skeleton.tsx';
 import {
   Dialog,
   DialogDescription,
@@ -558,9 +559,11 @@ export const AdminChatroomsPage: React.FC = () => {
           )}
 
           {!data ? (
-            <AdminEmptyState>
-              {isLoading ? 'Loading chatrooms…' : 'Reconnect to load chatrooms.'}
-            </AdminEmptyState>
+            isLoading ? (
+              <SkeletonTable rows={4} columns={4} label="Loading chatrooms" />
+            ) : (
+              <AdminEmptyState>Reconnect to load chatrooms.</AdminEmptyState>
+            )
           ) : filteredChatrooms.length === 0 ? (
             <AdminEmptyState>
               {customChatrooms.length === 0 ? (

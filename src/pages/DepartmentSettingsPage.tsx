@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {SkeletonFormSections, SkeletonList} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -622,9 +623,11 @@ export const DepartmentSettingsPage: React.FC = () => {
         </AnimatePresence>
 
         {loadingChannels || loadingDetail ? (
-          <Card className="p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
-            Loading department configuration...
-          </Card>
+          <SkeletonFormSections
+            sections={3}
+            fieldsPerSection={3}
+            label="Loading department configuration"
+          />
         ) : editableDepartments.length === 0 ? (
           <Card className="p-8 text-center">
             <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
@@ -1016,9 +1019,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                 {/* Current managers list */}
                 <div className="mt-4">
                   {loadingManagers ? (
-                    <div className="py-4 text-xs text-neutral-500 dark:text-neutral-400">
-                      Loading assigned desk managers...
-                    </div>
+                    <SkeletonList rows={3} withAvatar withAction label="Loading assigned desk managers" />
                   ) : managers.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-neutral-200 p-4 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
                       No officers are currently assigned to this desk.

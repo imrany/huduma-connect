@@ -16,6 +16,7 @@ import {
 import React, {useEffect, useMemo, useState} from 'react';
 import {HudumaLogoMark, HudumaWordmark} from '../components/HudumaLogo.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {
@@ -175,8 +176,27 @@ export const ShareTargetPage: React.FC = () => {
 
   if (isAuthLoading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
-        Loading shared items...
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label="Loading shared items"
+        className="flex min-h-screen items-center justify-center bg-neutral-50 px-4 py-8 dark:bg-neutral-950"
+      >
+        <span className="sr-only">Loading shared items</span>
+        <div className="w-full max-w-xl space-y-5 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-9 w-9 rounded-lg" />
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-56 max-w-[60vw]" />
+              </div>
+            </div>
+            <Skeleton className="h-9 w-9 rounded-lg" />
+          </div>
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-lg" />
+        </div>
       </div>
     );
   }

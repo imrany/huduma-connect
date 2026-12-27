@@ -12,6 +12,7 @@ import {
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {useAdminGuard} from '../lib/adminHelpers.ts';
 import {
@@ -312,9 +313,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         maxWidthClassName="max-w-4xl"
       >
         <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
-          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
-            Loading campaign details…
-          </div>
+          <SkeletonFormSections sections={3} fieldsPerSection={3} label="Loading campaign details" />
         </div>
       </AdminLayout>
     );

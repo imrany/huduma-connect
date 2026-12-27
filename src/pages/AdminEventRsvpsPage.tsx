@@ -31,6 +31,7 @@ import {
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {useAdminOverviewQuery} from '../lib/adminHelpers.ts';
@@ -644,7 +645,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
 
             {/* Attendee list */}
             {rsvpsQuery.isLoading ? (
-              <AdminEmptyState>Loading RSVP attendee details…</AdminEmptyState>
+              <SkeletonList rows={5} withAvatar withAction label="Loading RSVP attendee details" />
             ) : rsvpsQuery.isError ? (
               <AdminEmptyState>
                 <div className="space-y-2.5">

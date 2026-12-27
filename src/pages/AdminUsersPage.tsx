@@ -38,6 +38,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {SkeletonTable} from '../components/ui/skeleton.tsx';
 import {
   ADMIN_ROLE_LABELS,
   useAdminActions,
@@ -164,9 +165,13 @@ export const AdminUsersPage: React.FC = () => {
         </div>
 
         {!data ? (
-          <AdminEmptyState>
-            {isLoading ? 'Loading users…' : !isOnline ? 'Reconnect to load user directory.' : 'No user data loaded.'}
-          </AdminEmptyState>
+          isLoading ? (
+            <SkeletonTable rows={6} columns={5} label="Loading users" />
+          ) : (
+            <AdminEmptyState>
+              {!isOnline ? 'Reconnect to load user directory.' : 'No user data loaded.'}
+            </AdminEmptyState>
+          )
         ) : filteredUsers.length === 0 ? (
           <AdminEmptyState>No users match your search.</AdminEmptyState>
         ) : (

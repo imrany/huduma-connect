@@ -47,6 +47,8 @@ interface SiteHeaderProps {
   floating?: boolean;
   /** Hide the Explore dropdown button from the navigation bar. */
   hideExplore?: boolean;
+  /** Hide the center navigation links (and mobile Explore menu) entirely. */
+  hideNav?: boolean;
 }
 
 const FOCUS_RING =
@@ -70,6 +72,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   overlay = false,
   floating = false,
   hideExplore = false,
+  hideNav = false,
 }) => {
   const navigate = useNavigate();
   const {user, logout} = useHuduma();
@@ -348,7 +351,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </Link>
         )}
 
-        {centreIsConfigured && (
+        {centreIsConfigured && !hideNav && (
           <nav
             aria-label="Primary navigation"
             className="flex items-center gap-3 text-xs font-medium sm:gap-6 sm:text-sm"

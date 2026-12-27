@@ -12,6 +12,7 @@ import {
 } from '../components/AdminUiPrimitives.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {useAdminGuard, useAdminOverviewQuery} from '../lib/adminHelpers.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 
@@ -68,7 +69,11 @@ export const AdminPostersPage: React.FC = () => {
         description="Each QR code joins citizens directly to that department’s private chat."
       >
         {!data ? (
-          <AdminEmptyState>{isLoading ? 'Loading desks…' : 'No data loaded.'}</AdminEmptyState>
+          isLoading ? (
+            <SkeletonList rows={4} withAvatar withAction bordered={false} label="Loading desks" className="mt-3" />
+          ) : (
+            <AdminEmptyState>No data loaded.</AdminEmptyState>
+          )
         ) : approvedDepts.length === 0 ? (
           <AdminEmptyState>Approve or add a department under Service desks first.</AdminEmptyState>
         ) : (

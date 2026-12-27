@@ -5,6 +5,7 @@ import React, {useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {ADMIN_ROW_NEUTRAL, adminErrorText} from '../components/AdminUiPrimitives.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {SkeletonDetailCard} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {useAdminGuard} from '../lib/adminHelpers.ts';
 import {api} from '../lib/api.ts';
@@ -98,9 +99,7 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
         maxWidthClassName="max-w-2xl"
       >
         <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
-          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
-            Loading campaign details…
-          </div>
+          <SkeletonDetailCard label="Loading campaign details" />
         </div>
       </AdminLayout>
     );

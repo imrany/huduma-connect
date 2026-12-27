@@ -27,6 +27,7 @@ import {
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {SkeletonTable} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   ADMIN_ROLE_LABELS,
@@ -287,9 +288,13 @@ export const AdminMessagesPage: React.FC = () => {
         </div>
 
         {!data ? (
-          <AdminEmptyState>
-            {isLoading ? 'Loading messages…' : !isOnline ? 'Reconnect to load messages.' : 'No messages loaded.'}
-          </AdminEmptyState>
+          isLoading ? (
+            <SkeletonTable rows={6} columns={4} label="Loading messages" />
+          ) : (
+            <AdminEmptyState>
+              {!isOnline ? 'Reconnect to load messages.' : 'No messages loaded.'}
+            </AdminEmptyState>
+          )
         ) : table.getRowModel().rows.length === 0 ? (
           <AdminEmptyState>
             {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}

@@ -5,6 +5,7 @@ import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
 import {MediaImage} from '../MediaPlaceholder.tsx';
 import {Button, buttonVariants} from '../ui/button.tsx';
+import {Skeleton} from '../ui/skeleton.tsx';
 
 function isSafeHref(raw?: string | null): boolean {
   if (!raw) return false;
@@ -614,9 +615,10 @@ export const ChatroomSponsoredCard: React.FC<{
                 referrerPolicy="no-referrer"
                 wrapperClassName="h-full w-full"
                 placeholderContent={
-                  <div className="flex flex-col items-center gap-1 text-neutral-400 dark:text-neutral-500">
-                    <Handshake className="h-5 w-5" />
-                    <span className="text-[11px] font-medium">Loading campaign image…</span>
+                  <div className="relative flex h-full w-full items-center justify-center">
+                    <Skeleton className="h-full w-full rounded-none" />
+                    <Handshake className="pointer-events-none absolute h-5 w-5 text-neutral-400/70 dark:text-neutral-600/70" aria-hidden />
+                    <span className="sr-only">Loading campaign image</span>
                   </div>
                 }
                 className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"

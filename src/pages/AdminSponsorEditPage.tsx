@@ -15,6 +15,7 @@ import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {useAdminGuard} from '../lib/adminHelpers.ts';
 import {api, type SponsorCategory, type SponsorTier} from '../lib/api.ts';
@@ -205,9 +206,7 @@ export const AdminSponsorEditPage: React.FC = () => {
         breadcrumbs={breadcrumbs}
       >
         <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
-          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
-            Loading partner details…
-          </div>
+          <SkeletonFormSections sections={3} fieldsPerSection={3} label="Loading partner details" />
         </div>
       </AdminLayout>
     );

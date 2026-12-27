@@ -29,6 +29,7 @@ import {
   ADMIN_TABLE_SURFACE_BOTTOM,
   AdminEmptyState,
 } from '../components/AdminUiPrimitives.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   formatAdminDateTime,
@@ -370,9 +371,11 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {!data ? (
-            <AdminEmptyState>
-              {isLoading ? 'Loading recent activity…' : 'No activity loaded.'}
-            </AdminEmptyState>
+            isLoading ? (
+              <SkeletonList rows={4} withAvatar={false} withAction={false} label="Loading recent activity" />
+            ) : (
+              <AdminEmptyState>No activity loaded.</AdminEmptyState>
+            )
           ) : recentComms.length === 0 ? (
             <AdminEmptyState>No messages recorded yet.</AdminEmptyState>
           ) : (

@@ -4,6 +4,7 @@ import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {ADMIN_TABLE_SURFACE, AdminEmptyState, AdminSection} from '../components/AdminUiPrimitives.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {formatAdminDateTime, useAdminGuard} from '../lib/adminHelpers.ts';
 import {api, type ComplianceAuditItem} from '../lib/api.ts';
 
@@ -101,9 +102,13 @@ export const AdminAuditLogPage: React.FC = () => {
         </div>
 
         {!data ? (
-          <AdminEmptyState>
-            {isLoading ? 'Loading audit trail…' : !isOnline ? 'Reconnect to load audit logs.' : 'No audit logs loaded.'}
-          </AdminEmptyState>
+          isLoading ? (
+            <SkeletonList rows={5} withAvatar={false} withAction={false} bordered={false} label="Loading audit trail" />
+          ) : (
+            <AdminEmptyState>
+              {!isOnline ? 'Reconnect to load audit logs.' : 'No audit logs loaded.'}
+            </AdminEmptyState>
+          )
         ) : filteredLogs.length === 0 ? (
           <AdminEmptyState>
             <div className="flex flex-col items-center gap-2">

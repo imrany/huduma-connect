@@ -22,6 +22,7 @@ import {
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {
   formatAdminDateTime,
   useAdminActions,
@@ -158,7 +159,9 @@ export const AdminVerificationsPage: React.FC = () => {
         })}
       </div>
 
-      {!data && isLoading && <AdminEmptyState>Loading verification queues…</AdminEmptyState>}
+      {!data && isLoading && (
+        <SkeletonList rows={4} withAvatar withAction label="Loading verification queues" />
+      )}
 
       {/* National ID Verifications */}
       {showNidSection && (

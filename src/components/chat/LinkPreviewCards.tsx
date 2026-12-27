@@ -3,6 +3,7 @@ import {Link2, Loader2, X} from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {api} from '../../lib/api.ts';
 import {MediaImage} from '../MediaPlaceholder.tsx';
+import {Skeleton} from '../ui/skeleton.tsx';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -141,9 +142,14 @@ export const ComposerLinkPreviewCard: React.FC<{
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
           <span className="truncate font-medium">{data?.siteName || host}</span>
-          {isLoading && <span>· Loading preview…</span>}
+          {isLoading && <Skeleton className="h-2.5 w-16" aria-label="Loading preview" />}
         </div>
-        {data?.title ? (
+        {isLoading ? (
+          <div className="mt-1 space-y-1">
+            <Skeleton className="h-3 w-48 max-w-[85%]" />
+            <Skeleton className="h-2.5 w-64 max-w-full" />
+          </div>
+        ) : data?.title ? (
           <button
             type="button"
             onClick={() => onOpen(url)}

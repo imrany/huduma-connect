@@ -28,6 +28,7 @@ import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
+import {SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   DEFAULT_CENTRE_HOURS,
@@ -377,7 +378,12 @@ export const AdminSettingsCentrePage: React.FC = () => {
       />
 
       {!data && isLoading ? (
-        <AdminEmptyState>Loading centre configuration…</AdminEmptyState>
+        <SkeletonFormSections
+          sections={4}
+          fieldsPerSection={3}
+          label="Loading centre configuration"
+          className="border-t border-neutral-200 dark:border-neutral-800"
+        />
       ) : (
         <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {/* Centre public profile & emblem */}

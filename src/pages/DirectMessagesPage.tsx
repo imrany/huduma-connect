@@ -104,6 +104,7 @@ import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {Skeleton, SkeletonList} from '../components/ui/skeleton.tsx';
 import {
   Dialog,
   DialogBody,
@@ -2070,6 +2071,16 @@ export const DirectMessagesPage: React.FC = () => {
         icon: <Building2 />,
         onSelect: () => void navigate({to: '/centre'}),
       },
+      ...(isPartnerManager
+        ? [
+            {
+              id: 'ws-partner-portal',
+              label: 'Partner portal',
+              icon: <Handshake />,
+              onSelect: () => void navigate({to: '/partner'}),
+            },
+          ]
+        : []),
       {
         id: 'ws-account-settings',
         label: 'Account settings',
@@ -2984,9 +2995,10 @@ export const DirectMessagesPage: React.FC = () => {
                 lazy
                 loadingWrapperClassName="h-44 w-64 max-w-full"
                 placeholderContent={
-                  <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
-                    <ImageIcon className="h-6 w-6" />
-                    <span className="text-[11px] font-medium">Loading photo…</span>
+                  <div className="relative flex h-full w-full items-center justify-center">
+                    <Skeleton className="h-full w-full rounded-none" />
+                    <ImageIcon className="pointer-events-none absolute h-6 w-6 text-neutral-400/70 dark:text-neutral-600/70" aria-hidden />
+                    <span className="sr-only">Loading photo</span>
                   </div>
                 }
                 className="max-h-72 max-w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]"
@@ -3571,14 +3583,6 @@ export const DirectMessagesPage: React.FC = () => {
               </div>
             </div>
           </div>
-          {isPartnerManager && (
-            <IconButton
-              label="Partner portal"
-              onClick={() => void navigate({to: '/partner'})}
-            >
-              <Handshake className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            </IconButton>
-          )}
           <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
             <Settings className="h-4 w-4" />
           </IconButton>
@@ -4190,10 +4194,7 @@ export const DirectMessagesPage: React.FC = () => {
                         </span>
                       </div>
                       {loadingDmUsers ? (
-                        <div className="flex items-center gap-2 px-4 py-6 text-xs text-neutral-500 dark:text-neutral-400">
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Loading people…</span>
-                        </div>
+                        <SkeletonList rows={4} withAvatar withAction bordered={false} label="Loading people" />
                       ) : (dmUsersData?.users || []).length === 0 ? (
                         <p className="px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
                           No matching people found.
@@ -5419,10 +5420,7 @@ export const DirectMessagesPage: React.FC = () => {
           </div>
           <div className="max-h-72 overflow-y-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
             {loadingDmUsers ? (
-              <div className="flex items-center gap-2 px-4 py-6 text-xs text-neutral-500 dark:text-neutral-400">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading people…</span>
-              </div>
+              <SkeletonList rows={4} withAvatar withAction={false} bordered={false} label="Loading people" />
             ) : (dmUsersData?.users || []).length === 0 ? (
               <p className="px-4 py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
                 No matching users found.

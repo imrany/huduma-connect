@@ -12,6 +12,7 @@ import {
 import {AdminUnsavedDialog} from '../components/AdminUnsavedDialog.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -210,7 +211,12 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
           </p>
         </div>
       ) : !cfg && configQuery.isLoading ? (
-        <AdminEmptyState>Loading delivery configuration…</AdminEmptyState>
+        <SkeletonFormSections
+          sections={3}
+          fieldsPerSection={3}
+          label="Loading delivery configuration"
+          className="border-t border-neutral-200 dark:border-neutral-800"
+        />
       ) : (
         <form
           onSubmit={(e) => {

@@ -16,6 +16,7 @@ import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type AdminOverviewData, type UserRole} from '../lib/api.ts';
@@ -268,7 +269,12 @@ export const AdminUserEditPage: React.FC = () => {
       maxWidthClassName="max-w-4xl"
     >
       {isLoading ? (
-        <AdminEmptyState>Loading account details…</AdminEmptyState>
+        <SkeletonFormSections
+          sections={3}
+          fieldsPerSection={3}
+          label="Loading account details"
+          className="border-t border-neutral-200 dark:border-neutral-800"
+        />
       ) : error || !target ? (
         <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
           <h2 className="font-display text-lg font-bold">Account unavailable</h2>

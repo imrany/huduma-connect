@@ -33,6 +33,7 @@ import {
   adminErrorText,
   type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
+import {SkeletonTable} from '../components/ui/skeleton.tsx';
 import {EventGalleryManager} from '../components/events/EventGalleryManager.tsx';
 import {
   EventSponsorsPicker,
@@ -932,7 +933,7 @@ export const AdminEventsPage: React.FC = () => {
           </div>
 
           {adminEventsQuery.isLoading ? (
-            <AdminEmptyState>Loading events…</AdminEmptyState>
+            <SkeletonTable rows={5} columns={4} label="Loading events" />
           ) : filteredAdminEvents.length === 0 ? (
             <AdminEmptyState>
               {allAdminEvents.length === 0 ? (

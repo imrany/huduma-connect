@@ -21,6 +21,7 @@ import {
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {SkeletonList} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type RoomMemberItem} from '../lib/api.ts';
@@ -289,7 +290,7 @@ export const ChatroomMembersPage: React.FC = () => {
 
                 <div className="max-h-[540px] divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
                   {loadingOverview && allUsers.length === 0 ? (
-                    <AdminEmptyState>Loading users…</AdminEmptyState>
+                    <SkeletonList rows={5} withAvatar withAction bordered={false} label="Loading users" />
                   ) : nonMemberCandidates.length === 0 ? (
                     <div className="p-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
                       {activeUsers.every((u) => memberIdsInRoom.has(u.id))
@@ -362,11 +363,13 @@ export const ChatroomMembersPage: React.FC = () => {
                 </div>
 
                 {members.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                    {loadingMembers
-                      ? 'Loading room members…'
-                      : 'No members added yet. Add citizens or officers on the left to grant them access.'}
-                  </div>
+                  loadingMembers ? (
+                    <SkeletonList rows={4} withAvatar withAction label="Loading room members" />
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                      No members added yet. Add citizens or officers on the left to grant them access.
+                    </div>
+                  )
                 ) : (
                   <ul className="max-h-[580px] divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
                     {members.map((m) => (

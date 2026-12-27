@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '../components/ui/dialog.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {Skeleton, SkeletonFormSections} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
@@ -297,9 +298,11 @@ export const PosterEditPage: React.FC = () => {
         )}
 
         {isLoading ? (
-          <div className="py-12 text-sm text-neutral-500 dark:text-neutral-400">
-            Loading poster configuration...
-          </div>
+          <SkeletonFormSections
+            sections={2}
+            fieldsPerSection={3}
+            label="Loading poster configuration"
+          />
         ) : (
           <div className="space-y-8">
             {/* Target Type Switcher (Admin & Manager) */}
@@ -385,7 +388,11 @@ export const PosterEditPage: React.FC = () => {
                   Department Service Desk
                 </div>
                 <div className="max-w-md rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-medium text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-white">
-                  {activeDept ? `${activeDept.name} (${activeDept.shortCode})` : 'Loading...'}
+                  {activeDept ? (
+                    `${activeDept.name} (${activeDept.shortCode})`
+                  ) : (
+                    <Skeleton className="h-5 w-48" aria-label="Loading department" />
+                  )}
                 </div>
               </section>
             )}

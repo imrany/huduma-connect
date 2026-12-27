@@ -7,6 +7,7 @@ import {
   releaseMediaPlayback,
   withStreamChunkParam,
 } from '../../lib/mediaPlaybackManager.ts';
+import {Skeleton} from '../ui/skeleton.tsx';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -320,7 +321,7 @@ export const VoiceNotePlayer: React.FC<{
         <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
           <span>
             {audioLoading && resolvedDuration <= 0 ? (
-              'Loading…'
+              <Skeleton className="inline-block h-2.5 w-12 align-middle" aria-label="Loading duration" />
             ) : (
               <>
                 {fmt(currentTime)}

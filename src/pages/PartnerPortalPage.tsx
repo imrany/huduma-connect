@@ -403,7 +403,13 @@ export const PartnerPortalPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50/50 dark:bg-neutral-950">
-      <SiteHeader branding={branding} activeTab="none" isFirstRunSetup={isFirstRunSetup} floating />
+      <SiteHeader
+        branding={branding}
+        activeTab="none"
+        isFirstRunSetup={isFirstRunSetup}
+        floating
+        hideNav
+      />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-14 sm:px-6 lg:pt-24">
         {isAuthLoading || (user && isLoading) ? (

@@ -38,6 +38,7 @@ import {
 } from '../components/EnvironmentConfigImporter.tsx';
 import {EnvironmentSectionEditor} from '../components/EnvironmentSectionEditor.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {SkeletonFormSections, SkeletonList} from '../components/ui/skeleton.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -536,7 +537,12 @@ export const AdminSettingsDatabasePage: React.FC = () => {
           </p>
         </div>
       ) : !status && dbStatusQuery.isLoading ? (
-        <AdminEmptyState>Loading database runtime status…</AdminEmptyState>
+        <SkeletonFormSections
+          sections={4}
+          fieldsPerSection={2}
+          label="Loading database runtime status"
+          className="border-t border-neutral-200 dark:border-neutral-800"
+        />
       ) : !status ? (
         <AdminEmptyState>Unable to load database configuration.</AdminEmptyState>
       ) : (
@@ -1494,9 +1500,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
                 )}
               </div>
             ) : (
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Loading automatic backup schedule…
-              </p>
+              <SkeletonList rows={2} withAvatar={false} withAction label="Loading automatic backup schedule" />
             )}
           </AdminSettingsSection>
 

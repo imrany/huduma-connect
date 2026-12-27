@@ -13,6 +13,7 @@ import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Select} from '../components/ui/input.tsx';
+import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
@@ -303,9 +304,25 @@ export const PosterStudioPage: React.FC = () => {
           )}
 
           {isLoading ? (
-            <Card className="mx-auto max-w-[680px] p-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
-              Loading centre and department poster assets...
-            </Card>
+            <div
+              role="status"
+              aria-busy="true"
+              aria-label="Loading poster assets"
+              className="mx-auto flex aspect-[1/1.414] max-w-[680px] flex-col items-center justify-between rounded-2xl border border-neutral-200 bg-white p-10 dark:border-neutral-800 dark:bg-neutral-900"
+            >
+              <span className="sr-only">Loading centre and department poster assets</span>
+              <div className="flex w-full flex-col items-center space-y-3">
+                <Skeleton className="h-14 w-14 rounded-2xl" />
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-8 w-3/4" />
+                <Skeleton className="h-3.5 w-2/3" />
+              </div>
+              <Skeleton className="h-52 w-52 rounded-2xl" />
+              <div className="flex w-full flex-col items-center space-y-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                <Skeleton className="h-3.5 w-56" />
+                <Skeleton className="h-3 w-40" />
+              </div>
+            </div>
           ) : posterMode === 'department' && !activeDept ? (
             <Card className="mx-auto max-w-[680px] p-12 text-center">
               <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
