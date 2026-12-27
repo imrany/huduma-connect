@@ -6135,14 +6135,14 @@ export const ChatWorkspacePage: React.FC = () => {
           onContextMenu={(e) => openWorkspaceMenu(e, false)}
           aria-expanded={Boolean(workspaceContextMenu)}
           aria-haspopup="menu"
-          aria-label={`${inDept && activeChannel ? activeChannel.name : centreName} workspace menu`}
+          aria-label={`${inDept && activeChannel && canManageInquiries ? activeChannel.name : centreName} workspace menu`}
           title="Open workspace menu"
           className={`flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-3 text-left select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80 ${
             workspaceContextMenu ? 'bg-neutral-100/90 dark:bg-neutral-900' : ''
           } ${FOCUS_RING}`}
         >
           <span className="min-w-0 truncate font-display text-[15px] font-bold text-black dark:text-white">
-            {inDept && activeChannel ? activeChannel.name : centreName}
+            {inDept && activeChannel && canManageInquiries ? activeChannel.name : centreName}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
             {isAdminOrManager && adminAttentionCount > 0 && (
@@ -6163,32 +6163,8 @@ export const ChatWorkspacePage: React.FC = () => {
         </button>
 
         <div className="flex-1 overflow-y-auto px-2 pb-3">
-          {inDept && activeChannel ? (
-            <>
-              {canManageInquiries ? (
-                conversationsPanel
-              ) : (
-                <>
-                  <CategoryHeader label="Your chat" />
-                  {channelRow(
-                    'private-chat',
-                    true,
-                    () => setMobileDrawerOpen(false),
-                    <Lock className="h-4 w-4" style={deptAccent ? {color: deptAccent} : undefined} />,
-                    'Private chat',
-                    undefined,
-                    (e) => openRoomMenu(e, activeChannel),
-                    deptAccent || undefined,
-                    (e) => openRoomMenu(e, activeChannel, true),
-                    deptMenu?.dept.id === activeChannel.id,
-                    activeChannel,
-                  )}
-                  <p className="px-2 pt-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                    Only you and this desk’s officers can see this conversation.
-                  </p>
-                </>
-              )}
-            </>
+          {inDept && activeChannel && canManageInquiries ? (
+            conversationsPanel
           ) : (
             <>
               {/* Events entry at top of server sidebar */}
@@ -11897,7 +11873,7 @@ export const ChatWorkspacePage: React.FC = () => {
         <MessageContextMenu
           x={workspaceContextMenu.x}
           y={workspaceContextMenu.y}
-          ariaLabel={`${inDept && activeChannel ? activeChannel.name : centreName} menu`}
+          ariaLabel={`${inDept && activeChannel && canManageInquiries ? activeChannel.name : centreName} menu`}
           ignoreOutsideSelector="[data-workspace-menu-toggle]"
           items={buildWorkspaceContextMenuItems()}
           footer={<div className="px-2 pt-1 empty:hidden"><PWAInstallButton /></div>}
