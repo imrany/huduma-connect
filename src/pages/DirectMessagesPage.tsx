@@ -99,7 +99,7 @@ import {useMediaViewerGestures} from '../lib/useMediaViewerGestures.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {CentreLogo, HudumaLogoMark} from '../components/HudumaLogo.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -3895,10 +3895,6 @@ export const DirectMessagesPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="flex min-w-0 items-center gap-2">
-                  <HudumaLogoMark
-                    variant="monochrome"
-                    className="h-7 w-7 shrink-0 rounded-lg"
-                  />
                   <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
                     Private Chats
                   </h1>

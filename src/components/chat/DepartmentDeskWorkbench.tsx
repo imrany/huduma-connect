@@ -3,7 +3,6 @@ import {
   AlertCircle,
   BookOpen,
   Building2,
-  CheckCircle2,
   ClipboardCheck,
   Copy,
   Inbox,
@@ -13,7 +12,6 @@ import {
   RotateCcw,
   Settings,
   UserCheck,
-  UserMinus,
   Users,
 } from 'lucide-react';
 import React, {useMemo} from 'react';
@@ -46,8 +44,6 @@ export interface DepartmentDeskWorkbenchProps {
   activeLaneFilter: 'all' | InquiryQueueLane;
   onSelectCitizen: (citizenId: number) => void;
   onClaimInquiry: (citizenId: number) => void;
-  onReleaseInquiry: (citizenId: number) => void;
-  onUpdateStatus: (citizenId: number, status: 'open' | 'resolved') => void;
   onSetQuickFilter: (
     status: 'all' | 'open' | 'resolved',
     assign: 'all' | 'mine' | 'unassigned' | 'priority',
@@ -116,8 +112,6 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
   activeLaneFilter,
   onSelectCitizen,
   onClaimInquiry,
-  onReleaseInquiry,
-  onUpdateStatus,
   onSetQuickFilter,
   onResetFilters,
   onOpenRules,
@@ -441,12 +435,7 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
               const isLockedForCaller = inq.canOpen === false;
               const isLockedByOther = isLockedForCaller && inq.accessState === 'assigned_other';
               const isLockedUnassigned = isLockedForCaller && isUnassigned;
-              const canClaimRow = !isReadOnlyManager && (inq.canClaim ?? (isUnassigned && !isResolved));
-              const canReleaseRow =
-                !isReadOnlyManager &&
-                !isLockedForCaller &&
-                Boolean(inq.assignedOfficerId) &&
-                (inq.canRelease ?? isAssignedToMe);
+              const canClaimRow = !isReadOnlyManager && isUnassigned && (inq.canClaim ?? !isResolved);
               const previewText = isLockedUnassigned
                 ? 'Claim this inquiry to view messages and respond.'
                 : isLockedByOther
@@ -545,43 +534,7 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                         onClick={() => onClaimInquiry(inq.citizenId)}
                       >
                         <UserCheck className="h-3.5 w-3.5" aria-hidden />
-                        <span>{isUnassigned ? 'Claim inquiry' : 'Take over'}</span>
-                      </Button>
-                    )}
-                    {canReleaseRow && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={triageBusy || !isOnline}
-                        onClick={() => onReleaseInquiry(inq.citizenId)}
-                        title="Return inquiry to the unassigned queue"
-                      >
-                        <UserMinus className="h-3.5 w-3.5" aria-hidden />
-                        <span>Release</span>
-                      </Button>
-                    )}
-                    {!isReadOnlyManager && !isLockedForCaller && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={triageBusy || !isOnline}
-                        onClick={() =>
-                          onUpdateStatus(inq.citizenId, isResolved ? 'open' : 'resolved')
-                        }
-                      >
-                        {isResolved ? (
-                          <>
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-                            <span>Reopen</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-                            <span>Resolve</span>
-                          </>
-                        )}
+                        <span>Claim inquiry</span>
                       </Button>
                     )}
                     {isLockedForCaller ? (

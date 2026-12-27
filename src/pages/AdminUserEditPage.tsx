@@ -4,6 +4,7 @@ import {KeyRound, Lock, Save, Shield, ShieldCheck, User} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {AdminUserPartnershipsSection} from '../components/AdminUserPartnershipsSection.tsx';
+import {AdminUserVerificationsSection} from '../components/AdminUserVerificationsSection.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
@@ -335,6 +336,7 @@ export const AdminUserEditPage: React.FC = () => {
           </div>
         </div>
       ) : draft ? (
+        <div className="space-y-6">
         <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
             <div className="flex min-w-0 items-center gap-3.5">
@@ -691,6 +693,12 @@ export const AdminUserEditPage: React.FC = () => {
             </Button>
           </div>
         </form>
+        <AdminUserVerificationsSection
+          userId={draft.id}
+          userName={draft.name || 'This user'}
+          isOnline={isOnline}
+        />
+        </div>
         ) : null}
     </AdminLayout>
   );

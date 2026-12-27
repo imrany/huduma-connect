@@ -422,14 +422,17 @@ export interface InquirySummary {
   citizenNationalIdMasked?: string;
   citizenHasNationalId?: boolean;
   citizenHasNationalIdCard?: boolean;
+  citizenHasNationalIdSelfie?: boolean;
   citizenNationalIdStatus?: NationalIdVerificationStatus;
   citizenNationalIdKind?: NationalIdKind | '';
   citizenNationalIdCardUrl?: string | null;
+  citizenNationalIdSelfieUrl?: string | null;
   citizenLocation: string;
   avatarColor: string;
   avatarUrl?: string | null;
   citizenHasFaceReference?: boolean;
   citizenFaceReferenceUrl?: string | null;
+  citizenFaceReferenceAngles?: Array<{angleKey: string; imageUrl: string}>;
   citizenFaceCapturedAt?: string | null;
   citizenHasVerifiedFaceCheck?: boolean;
   citizenLatestVerifiedFaceAt?: string | null;
@@ -555,6 +558,115 @@ export interface NationalIdVerificationItem {
   userAvatarColor?: string;
   userAvatarUrl?: string | null;
   reviewerName?: string | null;
+}
+
+export interface AdminUserVerificationsData {
+  summary: {
+    emailVerified: boolean;
+    email2faEnabled: boolean;
+    face2faEnabled: boolean;
+    nationalId: string;
+    nationalIdKind: NationalIdKind | '';
+    nationalIdStatus: 'unverified' | 'pending_review' | 'verified' | 'rejected';
+    nationalIdVerifiedAt: string | null;
+    nationalIdVerifiedMethod: 'auto_biometric' | 'admin_review' | null;
+    nationalIdCardUrl: string | null;
+    faceReferenceUrl: string | null;
+    faceCapturedAt: string | null;
+    location: string;
+    locationSource: 'self_declared' | 'gps';
+    termsAcceptedAt: string | null;
+    privacyAcceptedAt: string | null;
+    biometricConsentAt: string | null;
+    consentVersion: string;
+    avatarUrl: string | null;
+  };
+  nationalIdVerifications: Array<
+    NationalIdVerificationItem & {reviewedByName?: string | null}
+  >;
+  faceReferences: Array<{
+    id: number;
+    angleKey: 'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light';
+    imageUrl: string;
+    yawDeg: number;
+    pitchDeg: number;
+    rollDeg: number;
+    meanLuma: number;
+    createdAt: string;
+  }>;
+  faceVerifications: Array<{
+    id: number;
+    userId: number;
+    channelId: number | null;
+    channelName: string | null;
+    requestedById: number | null;
+    requestedByName: string | null;
+    purpose: FaceVerificationPurpose;
+    snapshotUrl: string | null;
+    status: FaceVerificationStatus;
+    confidence: number | null;
+    summary: string;
+    method: FaceVerificationMethod;
+    reviewedById: number | null;
+    reviewedByName: string | null;
+    reviewedAt: string | null;
+    reviewNote: string;
+    createdAt: string;
+    completedAt: string | null;
+  }>;
+  devices: Array<{
+    id: number;
+    deviceName: string;
+    browser: string;
+    os: string;
+    ipAddress: string;
+    verifiedVia: string;
+    firstSeenAt: string;
+    lastSeenAt: string;
+    lastVerifiedAt: string | null;
+    revokedAt: string | null;
+  }>;
+  sessions: Array<{
+    id: number;
+    deviceName: string;
+    browser: string;
+    os: string;
+    ipAddress: string;
+    lastActiveAt: string | null;
+    revokedReason: string;
+    expiresAt: number;
+    revokedAt: string | null;
+    createdAt: string;
+  }>;
+  dataAccessRequests: Array<{
+    id: number;
+    channelId: number;
+    channelName: string | null;
+    requestedById: number;
+    requestedByName: string | null;
+    scope: string;
+    purpose: string;
+    reason: string;
+    status: string;
+    decisionMode: string;
+    expiresAt: string;
+    revokedAt: string | null;
+    revokedById: number | null;
+    revokedByName: string | null;
+    accessCount: number;
+    lastAccessedAt: string | null;
+    createdAt: string;
+  }>;
+  auditLogs: Array<{
+    id: number;
+    actorUserId: number | null;
+    actorName: string | null;
+    category: string;
+    action: string;
+    summary: string;
+    ipAddress: string;
+    createdAt: string;
+  }>;
 }
 
 export interface RoomMemberItem {
@@ -2029,6 +2141,9 @@ export const api = {
       departmentRequiresFaceVerification?: boolean;
       citizenHasFaceReference: boolean;
       citizenFaceReferenceUrl: string | null;
+      citizenFaceReferenceAngles?: Array<{angleKey: string; imageUrl: string}>;
+      citizenHasNationalIdSelfie?: boolean;
+      citizenNationalIdSelfieUrl?: string | null;
       citizenFaceCapturedAt: string | null;
       citizenHasVerifiedFaceCheck?: boolean;
       citizenLatestVerifiedFaceAt?: string | null;
@@ -2919,6 +3034,101 @@ export const api = {
   deleteUser: (userId: number) =>
     apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {
       method: 'DELETE',
+    }),
+
+  getAdminUserVerifications: (userId: number) =>
+    apiFetch<AdminUserVerificationsData>(`/api/admin/users/${userId}/verifications`),
+
+  updateAdminUserNationalId: (
+    userId: number,
+    body: {
+      status?: 'verified' | 'pending_review' | 'rejected' | 'unverified';
+      idKind?: 'national_id' | 'maisha_namba' | '';
+      nationalIdNumber?: string;
+      reviewNote?: string;
+      revokePhotos?: boolean;
+    },
+  ) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}/verifications/national-id`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  updateAdminUserNationalIdRecord: (
+    userId: number,
+    verificationId: number,
+    body: {
+      status?: NationalIdRecordStatus;
+      reviewNote?: string;
+      deletePhotos?: boolean;
+      syncProfile?: boolean;
+    },
+  ) =>
+    apiFetch<{ok: boolean; verification: NationalIdVerificationItem}>(
+      `/api/admin/users/${userId}/verifications/national-id/${verificationId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  runAdminUserVerificationAction: (
+    userId: number,
+    action:
+      | 'revoke_face_id'
+      | 'delete_all_face_photos'
+      | 'enable_face_2fa'
+      | 'disable_face_2fa'
+      | 'verify_email'
+      | 'unverify_email'
+      | 'enable_email_2fa'
+      | 'disable_email_2fa'
+      | 'remove_avatar',
+  ) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}/verifications/face`, {
+      method: 'PATCH',
+      body: JSON.stringify({action}),
+    }),
+
+  deleteAdminUserFaceReference: (userId: number, refId: number) =>
+    apiFetch<{ok: boolean}>(
+      `/api/admin/users/${userId}/verifications/face-references/${refId}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  updateAdminUserFaceCheck: (
+    userId: number,
+    verificationId: number,
+    body: {
+      status?: FaceVerificationStatus;
+      reviewNote?: string;
+      deleteSnapshot?: boolean;
+      removeRecord?: boolean;
+    },
+  ) =>
+    apiFetch<{ok: boolean; deleted?: boolean}>(
+      `/api/admin/users/${userId}/verifications/face-checks/${verificationId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  revokeAdminUserDevice: (userId: number, deviceId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}/devices/${deviceId}/revoke`, {
+      method: 'POST',
+    }),
+
+  revokeAdminUserSession: (userId: number, sessionId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}/sessions/${sessionId}/revoke`, {
+      method: 'POST',
+    }),
+
+  revokeAdminUserDataAccessGrant: (userId: number, grantId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}/data-access/${grantId}/revoke`, {
+      method: 'POST',
     }),
 
   deleteMessage: (messageId: number) =>

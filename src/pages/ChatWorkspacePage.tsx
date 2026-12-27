@@ -718,11 +718,19 @@ export const ChatWorkspacePage: React.FC = () => {
     [collapsedSections],
   );
   const [dismissedBannerEventId, setDismissedBannerEventId] = useState<number | null>(null);
+  const [dismissedFaceBannerKeys, setDismissedFaceBannerKeys] = useState<Record<string, boolean>>(
+    {},
+  );
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(
     () => channelSearch.citizenId ?? null,
   );
   const [revealClientContact, setRevealClientContact] = useState(false);
+  const [verificationPreview, setVerificationPreview] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [clientAssignFilter, setClientAssignFilter] = useState<
@@ -1365,6 +1373,9 @@ export const ChatWorkspacePage: React.FC = () => {
           departmentRequiresFaceVerification: false,
           citizenHasFaceReference: false,
           citizenFaceReferenceUrl: null,
+          citizenFaceReferenceAngles: [],
+          citizenHasNationalIdSelfie: false,
+          citizenNationalIdSelfieUrl: null,
           citizenFaceCapturedAt: null,
           citizenHasVerifiedFaceCheck: false,
           citizenLatestVerifiedFaceAt: null,
@@ -2156,6 +2167,11 @@ export const ChatWorkspacePage: React.FC = () => {
     setInternalNotesDraft(selectedInquiry?.internalNotes || '');
   }, [selectedInquiry?.citizenId, selectedInquiry?.internalNotes]);
 
+  useEffect(() => {
+    setRevealClientContact(false);
+    setVerificationPreview(null);
+  }, [selectedInquiry?.citizenId]);
+
   const transferDestinations = useMemo(
     () =>
       channels.filter(
@@ -2660,6 +2676,11 @@ export const ChatWorkspacePage: React.FC = () => {
       return;
     }
     setSlashTrigger(null);
+
+    if (isDepartmentRoom) {
+      setMentionTrigger(null);
+      return;
+    }
 
     const pos = typeof caretIndex === 'number' ? caretIndex : text.length;
     const beforeCaret = text.slice(0, pos);
@@ -3354,7 +3375,7 @@ export const ChatWorkspacePage: React.FC = () => {
       !selectedCitizenId
     ) {
       const msg =
-        'Select a citizen inquiry thread on the left or @mention a citizen before sending a private reply.';
+        'Select a citizen inquiry thread on the left before sending a private reply.';
       setSendError(msg);
       toast.warning(msg);
       return;
@@ -4194,7 +4215,7 @@ export const ChatWorkspacePage: React.FC = () => {
           ? `Reply to ${selectedInquiry.citizenName} as ${myManagedDepartment.shortCode}`
           : `Message ${selectedInquiry.citizenName}`
         : canManageInquiries
-          ? 'Select a conversation, or type @ to pick a client'
+          ? 'Select a conversation to reply'
           : `Message ${activeChannel?.name ?? 'the desk'}`;
 
   const isSelectedInquiryLocked = Boolean(
@@ -4945,30 +4966,6 @@ export const ChatWorkspacePage: React.FC = () => {
           icon: <UserCheck className="h-4 w-4" />,
           execute: () =>
             void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.'),
-        });
-      }
-      if (selectedInquiry.status === 'resolved') {
-        cmds.push({
-          id: 'reopen',
-          name: 'reopen',
-          description: `Reopen ${selectedInquiry.citizenName}'s resolved inquiry`,
-          category: 'desk',
-          roleBadge: 'Staff',
-          keywords: ['open', 'resume', 'triage'],
-          icon: <RotateCcw className="h-4 w-4" />,
-          execute: () => void handleUpdateInquiryStatus('open'),
-        });
-      } else {
-        cmds.push({
-          id: 'resolve',
-          name: 'resolve',
-          aliases: ['close', 'done'],
-          description: `Mark ${selectedInquiry.citizenName}'s inquiry as resolved`,
-          category: 'desk',
-          roleBadge: 'Staff',
-          keywords: ['complete', 'finish', 'triage'],
-          icon: <CheckCircle2 className="h-4 w-4" />,
-          execute: () => void handleUpdateInquiryStatus('resolved'),
         });
       }
       cmds.push(
@@ -6888,19 +6885,21 @@ export const ChatWorkspacePage: React.FC = () => {
         )}
       </div>
     ) : (
-    <div className="space-y-3 p-4">
-      <div className="flex flex-col items-center text-center">
-        <UserAvatar
-          name={selectedInquiry.citizenName}
-          color={selectedInquiry.avatarColor}
-          src={selectedInquiry.avatarUrl}
-          size="lg"
-          online={onlineUserIds.includes(selectedInquiry.citizenId)}
-        />
-        <h2 className="mt-2.5 font-display text-base font-bold text-black dark:text-white">
+    <div className="space-y-3 p-3.5">
+      <div className="rounded-lg border border-neutral-200 bg-white p-3.5 text-center dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex justify-center">
+          <UserAvatar
+            name={selectedInquiry.citizenName}
+            color={selectedInquiry.avatarColor}
+            src={selectedInquiry.avatarUrl}
+            size="lg"
+            online={onlineUserIds.includes(selectedInquiry.citizenId)}
+          />
+        </div>
+        <h2 className="mt-2.5 truncate font-display text-base font-bold text-black dark:text-white">
           {selectedInquiry.citizenName}
         </h2>
-        <p className="mt-1 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+        <p className="mt-0.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
           <span>{selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}</span>
           <span aria-hidden="true"> · </span>
           <span className={PRIORITY_TEXT_CLASS[selectedInquiry.priority || 'normal']}>
@@ -6908,11 +6907,61 @@ export const ChatWorkspacePage: React.FC = () => {
           </span>
         </p>
         {selectedInquiry.citizenBlocked && (
-          <span className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+          <span className="mt-1.5 inline-block rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
             Blocked user
           </span>
         )}
       </div>
+
+      {(() => {
+        const panelDataAccess = selectedInquiry.citizenDataAccess;
+        const panelGrants = panelDataAccess?.activeGrants || [];
+        if (panelDataAccess?.mode !== 'request_required' || panelGrants.length === 0) {
+          return null;
+        }
+        const scopeNames: Record<DataAccessScope, string> = {
+          national_id: 'National ID',
+          face: 'Face Photos',
+          contact: 'Contact Details',
+          all: 'Full Record',
+        };
+        return (
+          <div className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50/75 p-2.5 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
+            <div className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Active temporary access</span>
+            </div>
+            {panelGrants.map((grant) => (
+              <div
+                key={grant.id}
+                className="flex items-center justify-between gap-2 text-[10px] text-emerald-900 dark:text-emerald-200"
+              >
+                <div className="min-w-0 truncate">
+                  <span className="font-semibold">{scopeNames[grant.scope]}</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    {' '}
+                    · Until{' '}
+                    {new Date(grant.expiresAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+                {!isReadOnlyManager && (
+                  <button
+                    type="button"
+                    disabled={revokingGrantId === grant.id || !isOnline}
+                    onClick={() => void handleRevokeDataAccessGrant(grant.id)}
+                    className="shrink-0 font-semibold text-red-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-50 dark:text-red-400"
+                  >
+                    {revokingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center justify-between gap-2">
@@ -7111,12 +7160,33 @@ export const ChatWorkspacePage: React.FC = () => {
             {(() => {
               const dataAccess = selectedInquiry.citizenDataAccess;
               const canAccessFacePhotos = dataAccess ? dataAccess.hasFaceAccess : true;
+              const hasExplicitFaceGrant = Boolean(
+                dataAccess?.mode === 'admin_full' ||
+                  dataAccess?.activeGrants?.some(
+                    (g) => g.scope === 'face' || g.scope === 'all',
+                  ),
+              );
               const enrolledUrl =
                 inquiryFaceData?.citizenFaceReferenceUrl ||
                 selectedInquiry.citizenFaceReferenceUrl ||
                 null;
+              const enrolledAngles = (
+                (inquiryFaceData?.citizenFaceReferenceAngles?.length
+                  ? inquiryFaceData.citizenFaceReferenceAngles
+                  : selectedInquiry.citizenFaceReferenceAngles) || []
+              ).filter((a) => Boolean(a.imageUrl));
+              const idSelfieUrl =
+                inquiryFaceData?.citizenNationalIdSelfieUrl ||
+                selectedInquiry.citizenNationalIdSelfieUrl ||
+                null;
+              const hasIdSelfie = Boolean(
+                idSelfieUrl ||
+                  inquiryFaceData?.citizenHasNationalIdSelfie ||
+                  selectedInquiry.citizenHasNationalIdSelfie,
+              );
               const hasAccountFace = Boolean(
                 enrolledUrl ||
+                  enrolledAngles.length > 0 ||
                   inquiryFaceData?.citizenHasFaceReference ||
                   selectedInquiry.citizenHasFaceReference,
               );
@@ -7146,6 +7216,13 @@ export const ChatWorkspacePage: React.FC = () => {
                   capturedAtMs > latestCheckAtMs + 2000,
               );
               const isMatched = Boolean(latestCheck?.status === 'verified' && !isStaleFromReenroll);
+              const shouldBlurMatched = isMatched && !hasExplicitFaceGrant;
+
+              const openPreview = (url: string, title: string, subtitle?: string) => {
+                setVerificationPreview({url, title, subtitle});
+              };
+
+              const extraAngles = enrolledAngles.filter((a) => a.imageUrl !== enrolledUrl);
 
               return (
                 <>
@@ -7164,12 +7241,14 @@ export const ChatWorkspacePage: React.FC = () => {
                       />
                       <span className="truncate">Face Verification</span>
                       {deptRequiresFace && (
-                        <span className="text-emerald-700 dark:text-emerald-400">· Required</span>
+                        <span className="shrink-0 text-emerald-700 dark:text-emerald-400">
+                          · Required
+                        </span>
                       )}
                     </button>
                     {isMatched ? (
                       <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" />
+                        <CheckCircle2 className="h-3 w-3" aria-hidden />
                         <span>Matched</span>
                       </span>
                     ) : (
@@ -7178,199 +7257,307 @@ export const ChatWorkspacePage: React.FC = () => {
                           type="button"
                           disabled={requestingFaceCheck || !isOnline}
                           onClick={() => void handleRequestFaceCheck()}
-                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                          title="Ask citizen to complete a live face check"
+                          className={`inline-flex shrink-0 items-center gap-1 rounded text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400 ${FOCUS_RING}`}
                         >
-                          <ScanFace className="h-3 w-3" />
-                          <span>{requestingFaceCheck ? 'Sending…' : 'Request'}</span>
+                          <ScanFace className="h-3 w-3" aria-hidden />
+                          <span>{requestingFaceCheck ? 'Sending…' : 'Live check'}</span>
                         </button>
                       )
                     )}
                   </div>
 
                   {!isSectionCollapsed('profile-face') && (
-                  <div className="mt-2.5 space-y-2.5 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
-                    <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
-                      <span
-                        className={`font-semibold ${
-                          hasAccountFace || isMatched
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-neutral-600 dark:text-neutral-400'
-                        }`}
-                      >
-                        {hasAccountFace
-                          ? 'Account Face ID active'
-                          : isMatched
-                            ? 'Identity matched'
-                            : 'No Face ID on account'}
-                      </span>
-                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                        {hasAccountFace
-                          ? capturedAt
-                            ? `Set up ${new Date(capturedAt).toLocaleDateString()}`
-                            : 'Enrolled'
-                          : accountVerifiedBefore
-                            ? 'Prior verified check'
-                            : 'Auto-enrolls on check'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                        {enrolledUrl ? (
-                          <div
-                            className="relative mx-auto h-16 w-full overflow-hidden rounded"
-                            title={isMatched ? 'Blurred for security after match' : undefined}
-                          >
-                            <MediaImage
-                              src={enrolledUrl}
-                              alt={
-                                isMatched
-                                  ? 'Enrolled portrait (blurred for security)'
-                                  : 'Enrolled portrait'
-                              }
-                              draggable={!isMatched}
-                              wrapperClassName={`h-full w-full ${
-                                isMatched ? 'pointer-events-none select-none' : ''
-                              }`}
-                              className={`h-full w-full object-cover ${
-                                isMatched ? 'scale-110 blur-md pointer-events-none select-none' : ''
-                              }`}
-                            />
-                            {isMatched && (
-                              <span
-                                aria-hidden
-                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
-                              >
-                                <Lock className="h-4 w-4 drop-shadow" />
-                              </span>
-                            )}
-                          </div>
-                        ) : hasAccountFace && !canAccessFacePhotos ? (
-                          <div className="flex h-16 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
-                            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                            <span>Protected photo</span>
-                          </div>
-                        ) : (
-                          <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
-                            No sign-up face
-                          </div>
-                        )}
-                        <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
-                          Enrolled
-                        </span>
-                      </div>
-
-                      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                        {latestCheck?.snapshotUrl ? (
-                          <div
-                            className="relative mx-auto h-16 w-full overflow-hidden rounded"
-                            title={isMatched ? 'Blurred for security after match' : undefined}
-                          >
-                            <MediaImage
-                              src={latestCheck.snapshotUrl}
-                              alt={
-                                isMatched
-                                  ? 'Live verification capture (blurred for security)'
-                                  : 'Live verification capture'
-                              }
-                              draggable={!isMatched}
-                              wrapperClassName={`h-full w-full ${
-                                isMatched ? 'pointer-events-none select-none' : ''
-                              }`}
-                              className={`h-full w-full object-cover ${
-                                isMatched ? 'scale-110 blur-md pointer-events-none select-none' : ''
-                              }`}
-                            />
-                            {isMatched && (
-                              <span
-                                aria-hidden
-                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
-                              >
-                                <Lock className="h-4 w-4 drop-shadow" />
-                              </span>
-                            )}
-                          </div>
-                        ) : latestCheck && latestCheck.status !== 'pending' && !canAccessFacePhotos ? (
-                          <div className="flex h-16 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
-                            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                            <span>Capture protected</span>
-                          </div>
-                        ) : (
-                          <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
-                            {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
-                          </div>
-                        )}
-                        <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
-                          Live check
-                        </span>
-                      </div>
-                    </div>
-
-                    {!canAccessFacePhotos &&
-                      !isReadOnlyManager &&
-                      (hasAccountFace || Boolean(latestCheck && latestCheck.status !== 'pending')) && (
-                        <button
-                          type="button"
-                          onClick={() => openDataAccessDialog('face', 'verify_identity')}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                    <div className="mt-2.5 space-y-2.5 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
+                      <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
+                        <span
+                          className={`font-semibold ${
+                            hasAccountFace || hasIdSelfie || isMatched
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-neutral-600 dark:text-neutral-400'
+                          }`}
                         >
-                          <KeyRound className="h-3 w-3" />
-                          <span>Request temporary Face photo access</span>
-                        </button>
-                      )}
-
-                    {latestCheck && (
-                      <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
-                        <div className="flex items-center justify-between gap-2 font-semibold">
-                          <span
-                            className={`inline-flex items-center gap-1 ${
-                              latestCheck.status === 'verified'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : latestCheck.status === 'mismatch'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {latestCheck.status === 'verified' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                            <span>{FACE_STATUS_LABELS[latestCheck.status]}</span>
-                          </span>
-                        </div>
-                        {latestCheck.summary && (
-                          <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                            {latestCheck.summary}
-                          </p>
-                        )}
-                        {!isReadOnlyManager &&
-                          !isMatched &&
-                          latestCheck.snapshotUrl &&
-                          latestCheck.status !== 'pending' &&
-                          latestCheck.status !== 'verified' && (
-                            <div className="mt-2 flex gap-1.5">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                disabled={reviewingFaceId === latestCheck.id || !isOnline}
-                                onClick={() => void handleReviewFaceCheck(latestCheck.id, 'verified')}
-                                className="h-7 flex-1 px-2 text-[11px]"
+                          {hasAccountFace
+                            ? 'Account Face ID active'
+                            : hasIdSelfie
+                              ? 'ID selfie on file'
+                              : isMatched
+                                ? 'Identity matched'
+                                : 'No Face ID on account'}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-neutral-500 dark:text-neutral-400">
+                          {hasAccountFace
+                            ? capturedAt
+                              ? `Set up ${new Date(capturedAt).toLocaleDateString()}`
+                              : 'Enrolled'
+                            : accountVerifiedBefore
+                              ? 'Prior verified check'
+                              : 'Auto-enrolls on check'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                          {enrolledUrl ? (
+                            shouldBlurMatched ? (
+                              <div
+                                className="relative mx-auto h-20 w-full overflow-hidden rounded"
+                                title="Blurred for security after match"
                               >
-                                <ShieldCheck className="h-3 w-3" />
-                                <span>Confirm</span>
-                              </Button>
-                              <Button
+                                <MediaImage
+                                  src={enrolledUrl}
+                                  alt="Enrolled portrait (blurred for security)"
+                                  loading="eager"
+                                  lazy={false}
+                                  draggable={false}
+                                  wrapperClassName="pointer-events-none h-full w-full select-none"
+                                  className="pointer-events-none h-full w-full scale-110 select-none object-cover blur-md"
+                                />
+                                <span
+                                  aria-hidden
+                                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                                >
+                                  <Lock className="h-4 w-4 drop-shadow" />
+                                </span>
+                              </div>
+                            ) : (
+                              <button
                                 type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={reviewingFaceId === latestCheck.id || !isOnline}
-                                onClick={() => void handleReviewFaceCheck(latestCheck.id, 'mismatch')}
-                                className="h-7 flex-1 px-2 text-[11px]"
+                                onClick={() =>
+                                  openPreview(
+                                    enrolledUrl,
+                                    'Enrolled face portrait',
+                                    `${selectedInquiry.citizenName}${capturedAt ? ` · Set up ${new Date(capturedAt).toLocaleDateString()}` : ''}`,
+                                  )
+                                }
+                                aria-label="View enrolled face portrait full size"
+                                className={`group relative block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
                               >
-                                <span>Mismatch</span>
-                              </Button>
+                                <MediaImage
+                                  src={enrolledUrl}
+                                  alt="Enrolled portrait"
+                                  loading="eager"
+                                  lazy={false}
+                                  wrapperClassName="h-full w-full"
+                                  className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                />
+                              </button>
+                            )
+                          ) : hasAccountFace && !canAccessFacePhotos ? (
+                            <div className="flex h-20 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+                              <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+                              <span>Protected photo</span>
+                            </div>
+                          ) : (
+                            <div className="flex h-20 items-center justify-center text-[10px] text-neutral-400">
+                              No sign-up face
                             </div>
                           )}
+                          <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                            Enrolled
+                          </span>
+                        </div>
+
+                        <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                          {latestCheck?.snapshotUrl ? (
+                            shouldBlurMatched ? (
+                              <div
+                                className="relative mx-auto h-20 w-full overflow-hidden rounded"
+                                title="Blurred for security after match"
+                              >
+                                <MediaImage
+                                  src={latestCheck.snapshotUrl}
+                                  alt="Live verification capture (blurred for security)"
+                                  loading="eager"
+                                  lazy={false}
+                                  draggable={false}
+                                  wrapperClassName="pointer-events-none h-full w-full select-none"
+                                  className="pointer-events-none h-full w-full scale-110 select-none object-cover blur-md"
+                                />
+                                <span
+                                  aria-hidden
+                                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                                >
+                                  <Lock className="h-4 w-4 drop-shadow" />
+                                </span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPreview(
+                                    latestCheck.snapshotUrl!,
+                                    'Live verification capture',
+                                    `${selectedInquiry.citizenName} · ${FACE_STATUS_LABELS[latestCheck.status]}`,
+                                  )
+                                }
+                                aria-label="View live verification capture full size"
+                                className={`group relative block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                              >
+                                <MediaImage
+                                  src={latestCheck.snapshotUrl}
+                                  alt="Live verification capture"
+                                  loading="eager"
+                                  lazy={false}
+                                  wrapperClassName="h-full w-full"
+                                  className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                />
+                              </button>
+                            )
+                          ) : latestCheck && latestCheck.status !== 'pending' && !canAccessFacePhotos ? (
+                            <div className="flex h-20 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+                              <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+                              <span>Capture protected</span>
+                            </div>
+                          ) : (
+                            <div className="flex h-20 items-center justify-center text-[10px] text-neutral-400">
+                              {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
+                            </div>
+                          )}
+                          <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                            Live check
+                          </span>
+                        </div>
                       </div>
-                    )}
-                  </div>
+
+                      {canAccessFacePhotos && (idSelfieUrl || extraAngles.length > 0) && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {idSelfieUrl && (
+                            <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPreview(
+                                    idSelfieUrl,
+                                    'ID verification selfie',
+                                    `${selectedInquiry.citizenName} · Captured during National ID setup`,
+                                  )
+                                }
+                                aria-label="View ID verification selfie full size"
+                                className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                              >
+                                <MediaImage
+                                  src={idSelfieUrl}
+                                  alt="ID verification selfie"
+                                  loading="eager"
+                                  lazy={false}
+                                  wrapperClassName="h-full w-full"
+                                  className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                />
+                              </button>
+                              <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                                ID selfie
+                              </span>
+                            </div>
+                          )}
+                          {extraAngles.map((angle) => {
+                            const angleTitle = angle.angleKey
+                              .replace(/[_-]+/g, ' ')
+                              .replace(/\b\w/g, (c) => c.toUpperCase());
+                            return (
+                              <div
+                                key={`${angle.angleKey}-${angle.imageUrl}`}
+                                className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPreview(
+                                      angle.imageUrl,
+                                      `Enrolled face (${angleTitle})`,
+                                      selectedInquiry.citizenName,
+                                    )
+                                  }
+                                  aria-label={`View enrolled ${angleTitle} face photo full size`}
+                                  className={`group block h-20 w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                                >
+                                  <MediaImage
+                                    src={angle.imageUrl}
+                                    alt={`Enrolled face (${angleTitle})`}
+                                    loading="eager"
+                                    lazy={false}
+                                    wrapperClassName="h-full w-full"
+                                    className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                  />
+                                </button>
+                                <span className="mt-1 block truncate text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                                  {angleTitle}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {!canAccessFacePhotos &&
+                        !isReadOnlyManager &&
+                        (hasAccountFace ||
+                          hasIdSelfie ||
+                          Boolean(latestCheck && latestCheck.status !== 'pending')) && (
+                          <button
+                            type="button"
+                            onClick={() => openDataAccessDialog('face', 'verify_identity')}
+                            className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
+                          >
+                            <KeyRound className="h-3 w-3" aria-hidden />
+                            <span>Request Face photo access</span>
+                          </button>
+                        )}
+
+                      {latestCheck && (
+                        <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span
+                              className={`inline-flex items-center gap-1 ${
+                                latestCheck.status === 'verified'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : latestCheck.status === 'mismatch'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {latestCheck.status === 'verified' && (
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                              )}
+                              <span>{FACE_STATUS_LABELS[latestCheck.status]}</span>
+                            </span>
+                          </div>
+                          {latestCheck.summary && (
+                            <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                              {latestCheck.summary}
+                            </p>
+                          )}
+                          {!isReadOnlyManager &&
+                            !isMatched &&
+                            latestCheck.snapshotUrl &&
+                            latestCheck.status !== 'pending' &&
+                            latestCheck.status !== 'verified' && (
+                              <div className="mt-2 flex gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="primary"
+                                  disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                                  onClick={() => void handleReviewFaceCheck(latestCheck.id, 'verified')}
+                                  className="flex-1"
+                                >
+                                  <ShieldCheck className="h-3 w-3" aria-hidden />
+                                  <span>Confirm</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                                  onClick={() => void handleReviewFaceCheck(latestCheck.id, 'mismatch')}
+                                  className="flex-1"
+                                >
+                                  <span>Mismatch</span>
+                                </Button>
+                              </div>
+                            )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </>
               );
@@ -7430,19 +7617,21 @@ export const ChatWorkspacePage: React.FC = () => {
             const isRequestGatedAccess = dataAccess?.mode === 'request_required';
             const hasContactAccess = dataAccess ? dataAccess.hasContactAccess : true;
             const hasNationalIdAccess = dataAccess ? dataAccess.hasNationalIdAccess : true;
-            const activeDataGrants = dataAccess?.activeGrants || [];
+            const hasFaceAccess = dataAccess ? dataAccess.hasFaceAccess : true;
+            const hasAllAccess = hasContactAccess && hasNationalIdAccess && hasFaceAccess;
+            const nextRecommendedScope: DataAccessScope = !hasNationalIdAccess
+              ? 'national_id'
+              : !hasFaceAccess
+                ? 'face'
+                : !hasContactAccess
+                  ? 'contact'
+                  : 'all';
             const hasAnyUnlockedPii = Boolean(
               selectedInquiry.citizenEmail ||
                 selectedInquiry.citizenPhone ||
                 selectedInquiry.citizenNationalId ||
                 selectedInquiry.citizenLocation,
             );
-            const scopeLabelMap: Record<DataAccessScope, string> = {
-              national_id: 'National ID',
-              face: 'Face Photos',
-              contact: 'Contact Details',
-              all: 'Full Record',
-            };
 
             const detailRows: Array<{
               key: 'email' | 'phone' | 'national_id' | 'location';
@@ -7545,39 +7734,6 @@ export const ChatWorkspacePage: React.FC = () => {
                 {!isSectionCollapsed('profile-identity') && (
                 <div className="mt-2.5 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
 
-                {isRequestGatedAccess && activeDataGrants.length > 0 && (
-                  <div className="mb-3 space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 p-2 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                    <div className="flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-300">
-                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                      <span>Active auto-approved access</span>
-                    </div>
-                    {activeDataGrants.map((grant) => (
-                      <div
-                        key={grant.id}
-                        className="flex items-center justify-between gap-2 text-[10px] text-emerald-900 dark:text-emerald-200"
-                      >
-                        <div className="min-w-0 truncate">
-                          <span className="font-semibold">{scopeLabelMap[grant.scope]}</span>
-                          <span className="text-emerald-700 dark:text-emerald-400">
-                            {' '}
-                            · Until {new Date(grant.expiresAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
-                          </span>
-                        </div>
-                        {!isReadOnlyManager && (
-                          <button
-                            type="button"
-                            disabled={revokingGrantId === grant.id || !isOnline}
-                            onClick={() => void handleRevokeDataAccessGrant(grant.id)}
-                            className="shrink-0 font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
-                          >
-                            {revokingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
                 <dl className="space-y-3 text-xs">
                   {detailRows
                     .filter((item) => item.value)
@@ -7626,40 +7782,106 @@ export const ChatWorkspacePage: React.FC = () => {
                     ))}
                 </dl>
 
-                {selectedInquiry.citizenNationalIdCardUrl ? (
+                {selectedInquiry.citizenNationalIdCardUrl ||
+                selectedInquiry.citizenNationalIdSelfieUrl ? (
                   <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
-                      <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                      <span>Encrypted ID card on file</span>
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                      <span>ID verification photos</span>
                     </div>
-                    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
-                      <MediaImage
-                        src={selectedInquiry.citizenNationalIdCardUrl}
-                        alt={`${selectedInquiry.citizenName} verified National ID front`}
-                        wrapperClassName="aspect-[16/10] w-full"
-                        className="h-full w-full object-contain"
-                      />
+                    <div
+                      className={`grid gap-2 ${
+                        selectedInquiry.citizenNationalIdCardUrl &&
+                        selectedInquiry.citizenNationalIdSelfieUrl
+                          ? 'grid-cols-2'
+                          : 'grid-cols-1'
+                      }`}
+                    >
+                      {selectedInquiry.citizenNationalIdCardUrl && (
+                        <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVerificationPreview({
+                                url: selectedInquiry.citizenNationalIdCardUrl!,
+                                title: 'National ID document',
+                                subtitle: selectedInquiry.citizenName,
+                              })
+                            }
+                            aria-label="View National ID card full size"
+                            className={`group block w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                          >
+                            <MediaImage
+                              src={selectedInquiry.citizenNationalIdCardUrl}
+                              alt={`${selectedInquiry.citizenName} verified National ID front`}
+                              loading="eager"
+                              lazy={false}
+                              wrapperClassName="aspect-[16/10] w-full"
+                              className="h-full w-full object-contain transition-transform duration-150 group-hover:scale-105"
+                            />
+                          </button>
+                          <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                            ID document
+                          </span>
+                        </div>
+                      )}
+                      {selectedInquiry.citizenNationalIdSelfieUrl && (
+                        <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVerificationPreview({
+                                url: selectedInquiry.citizenNationalIdSelfieUrl!,
+                                title: 'ID verification selfie',
+                                subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
+                              })
+                            }
+                            aria-label="View ID verification selfie full size"
+                            className={`group block w-full overflow-hidden rounded bg-neutral-950 ${FOCUS_RING}`}
+                          >
+                            <MediaImage
+                              src={selectedInquiry.citizenNationalIdSelfieUrl}
+                              alt={`${selectedInquiry.citizenName} ID verification selfie`}
+                              loading="eager"
+                              lazy={false}
+                              wrapperClassName="aspect-[16/10] w-full"
+                              className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                            />
+                          </button>
+                          <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                            ID selfie
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
                   isRequestGatedAccess &&
                   !hasNationalIdAccess &&
-                  selectedInquiry.citizenHasNationalIdCard && (
+                  (selectedInquiry.citizenHasNationalIdCard ||
+                    selectedInquiry.citizenHasNationalIdSelfie) && (
                     <div className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-950">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-800 dark:text-neutral-200">
-                        <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>Encrypted ID card on file</span>
+                        <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+                        <span>
+                          {selectedInquiry.citizenHasNationalIdCard &&
+                          selectedInquiry.citizenHasNationalIdSelfie
+                            ? 'ID card & selfie on file'
+                            : selectedInquiry.citizenHasNationalIdCard
+                              ? 'Encrypted ID card on file'
+                              : 'ID verification selfie on file'}
+                        </span>
                       </div>
                       <p className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400">
-                        Protected by role minimization. Submit an automated National ID access request to view the ID document.
+                        Protected until temporary access is approved. Submit an automated National ID access request to view verification photos.
                       </p>
                       {!isReadOnlyManager && (
                         <button
                           type="button"
                           onClick={() => openDataAccessDialog('national_id', 'verify_identity')}
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400"
+                          className={`mt-2 inline-flex items-center gap-1 rounded text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS_RING}`}
                         >
-                          <KeyRound className="h-3 w-3" />
+                          <KeyRound className="h-3 w-3" aria-hidden />
                           <span>Request National ID access</span>
                         </button>
                       )}
@@ -7667,17 +7889,22 @@ export const ChatWorkspacePage: React.FC = () => {
                   )
                 )}
 
-                {!isReadOnlyManager && isRequestGatedAccess && (
+                {!isReadOnlyManager && isRequestGatedAccess && !hasAllAccess && (
                   <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={!isOnline}
-                      onClick={() => openDataAccessDialog('national_id', 'verify_identity')}
+                      onClick={() =>
+                        openDataAccessDialog(
+                          nextRecommendedScope,
+                          nextRecommendedScope === 'contact' ? 'process_application' : 'verify_identity',
+                        )
+                      }
                       className="w-full"
                     >
-                      <KeyRound className="h-3.5 w-3.5" />
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden />
                       <span>Request citizen data access…</span>
                     </Button>
                   </div>
@@ -7982,11 +8209,27 @@ export const ChatWorkspacePage: React.FC = () => {
   const desktopSidePanel = (
     <aside
       aria-label={selectedInquiry ? 'Client profile' : 'Members'}
-      className={`hidden shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex ${
-        selectedInquiry ? 'w-72' : 'w-60'
+      className={`hidden shrink-0 flex-col overflow-hidden border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex ${
+        selectedInquiry ? 'w-80' : 'w-60'
       }`}
     >
-      {sidePanelBody}
+      {selectedInquiry && (
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 bg-neutral-50 px-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+          <span className="truncate font-display text-sm font-bold text-black dark:text-white">
+            Client profile
+          </span>
+          <span
+            className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+              selectedInquiry.status === 'resolved'
+                ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+            }`}
+          >
+            {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open'}
+          </span>
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">{sidePanelBody}</div>
     </aside>
   );
 
@@ -8241,35 +8484,6 @@ export const ChatWorkspacePage: React.FC = () => {
                           : ''
                       } ${FOCUS_RING}`}
                     >
-                      {activeChannel.isGeneral || isCustomRoom ? (
-                        <Hash
-                          aria-hidden
-                          className="h-4.5 w-4.5 shrink-0 text-neutral-500 dark:text-neutral-400"
-                        />
-                      ) : activeChannel.logoUrl ? (
-                        <MediaImage
-                          src={activeChannel.logoUrl}
-                          alt=""
-                          wrapperClassName="h-6 w-6 shrink-0 rounded"
-                          placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-4 w-4 opacity-50" />}
-                          fallback={
-                            <span
-                              className="shrink-0 text-neutral-500 dark:text-neutral-400"
-                              style={deptAccent ? {color: deptAccent} : undefined}
-                            >
-                              <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
-                            </span>
-                          }
-                          className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
-                        />
-                      ) : (
-                        <span
-                          className="shrink-0 text-neutral-500 dark:text-neutral-400"
-                          style={deptAccent ? {color: deptAccent} : undefined}
-                        >
-                          <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
-                        </span>
-                      )}
                       <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
                         {activeChannel.isGeneral ? 'general' : activeChannel.name}
                       </h1>
@@ -8333,9 +8547,12 @@ export const ChatWorkspacePage: React.FC = () => {
                 </button>
               )}
 
-              {canManageInquiries && selectedInquiry && !isReadOnlyManager && isOnline && (
-                <div className="hidden items-center gap-1 md:flex">
-                  {!selectedInquiry.assignedOfficerId && (
+              {canManageInquiries &&
+                selectedInquiry &&
+                !isReadOnlyManager &&
+                isOnline &&
+                !selectedInquiry.assignedOfficerId && (
+                  <div className="hidden items-center gap-1 md:flex">
                     <button
                       type="button"
                       disabled={triageBusy}
@@ -8347,41 +8564,8 @@ export const ChatWorkspacePage: React.FC = () => {
                       <UserCheck className="h-3.5 w-3.5" />
                       <span>Claim</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleUpdateInquiryStatus(
-                        selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
-                      )
-                    }
-                    style={
-                      selectedInquiry.status !== 'resolved' && deptAccent
-                        ? {backgroundColor: deptAccent, borderColor: deptAccent}
-                        : undefined
-                    }
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                      selectedInquiry.status === 'resolved'
-                        ? 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
-                        : deptAccent
-                          ? 'text-white hover:opacity-90'
-                          : 'border-red-600 bg-red-600 text-white hover:bg-red-700'
-                    }`}
-                  >
-                    {selectedInquiry.status === 'resolved' ? (
-                      <>
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Reopen</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Resolve</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
+                  </div>
+                )}
 
               {(() => {
                 // Reuse the resolved voice call action so desktop button, mobile dropdown, and /call stay in sync.
@@ -8637,27 +8821,6 @@ export const ChatWorkspacePage: React.FC = () => {
                                       Claim inquiry
                                     </DropdownMenuItem>
                                   )}
-                                  <DropdownMenuItem
-                                    icon={
-                                      selectedInquiry.status === 'resolved' ? (
-                                        <RotateCcw className="h-3.5 w-3.5" />
-                                      ) : (
-                                        <CheckCircle2 className="h-3.5 w-3.5" />
-                                      )
-                                    }
-                                    onClick={() => {
-                                      close();
-                                      void handleUpdateInquiryStatus(
-                                        selectedInquiry.status === 'resolved'
-                                          ? 'open'
-                                          : 'resolved',
-                                      );
-                                    }}
-                                  >
-                                    {selectedInquiry.status === 'resolved'
-                                      ? 'Reopen inquiry'
-                                      : 'Resolve inquiry'}
-                                  </DropdownMenuItem>
                                   {hasOpenThreadControls &&
                                     transferDestinations.length > 0 && (
                                       <DropdownMenuItem
@@ -8880,6 +9043,19 @@ export const ChatWorkspacePage: React.FC = () => {
                       : 'Set up and verify your Face ID in one quick capture to start messaging.';
                   }
 
+                  const bannerKey = `${activeChannel.id}:${latestCitizenFace?.id ?? 'none'}:${
+                    isVerified
+                      ? 'verified'
+                      : isPending
+                        ? 'pending'
+                        : isMismatch
+                          ? 'mismatch'
+                          : isReviewRequired
+                            ? 'review'
+                            : 'required'
+                  }`;
+                  if (dismissedFaceBannerKeys[bannerKey]) return null;
+
                   return (
                     <div
                       className={`relative z-10 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs backdrop-blur-xs ${
@@ -8907,24 +9083,43 @@ export const ChatWorkspacePage: React.FC = () => {
                           )}
                         </div>
                       </div>
-                      {showActionBtn && (
-                        <Button
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {showActionBtn && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!isOnline}
+                            onClick={handleOpenCitizenFaceCapture}
+                            className="h-7 shrink-0 px-2.5 text-[11px]"
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            <span>
+                              {!citizenHasFaceSetup
+                                ? 'Set up & verify face'
+                                : isPending || needsRequiredCheck
+                                  ? 'Verify face now'
+                                  : 'Retry face capture'}
+                            </span>
+                          </Button>
+                        )}
+                        <button
                           type="button"
-                          size="sm"
-                          disabled={!isOnline}
-                          onClick={handleOpenCitizenFaceCapture}
-                          className="h-7 shrink-0 px-2.5 text-[11px]"
+                          onClick={() =>
+                            setDismissedFaceBannerKeys((prev) => ({...prev, [bannerKey]: true}))
+                          }
+                          aria-label="Dismiss face verification banner"
+                          title="Dismiss"
+                          className={`rounded p-1 transition ${
+                            isPending || needsRequiredCheck || isMismatch
+                              ? 'text-amber-800/70 hover:bg-amber-200/60 hover:text-amber-950 dark:text-amber-200/70 dark:hover:bg-amber-900/60 dark:hover:text-white'
+                              : isVerified
+                                ? 'text-emerald-800/70 hover:bg-emerald-200/60 hover:text-emerald-950 dark:text-emerald-200/70 dark:hover:bg-emerald-900/60 dark:hover:text-white'
+                                : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white'
+                          } ${FOCUS_RING}`}
                         >
-                          <Camera className="h-3.5 w-3.5" />
-                          <span>
-                            {!citizenHasFaceSetup
-                              ? 'Set up & verify face'
-                              : isPending || needsRequiredCheck
-                                ? 'Verify face now'
-                                : 'Retry face capture'}
-                          </span>
-                        </Button>
-                      )}
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })()}
@@ -9106,14 +9301,6 @@ export const ChatWorkspacePage: React.FC = () => {
                     onClaimInquiry={(cid) =>
                       void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.', cid)
                     }
-                    onReleaseInquiry={(cid) =>
-                      void handleTriageInquiry(
-                        {assignedOfficerId: null},
-                        'Inquiry released back to the unassigned queue.',
-                        cid,
-                      )
-                    }
-                    onUpdateStatus={(cid, st) => void handleUpdateInquiryStatus(st, cid)}
                     onSetQuickFilter={(status, assign) => {
                       setClientStatusFilter(status);
                       setClientAssignFilter(assign);
@@ -10745,7 +10932,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             />
 
                             <AnimatePresence>
-                              {mentionTrigger && (
+                              {mentionTrigger && !isDepartmentRoom && (
                                 <motion.div
                                   initial={{opacity: 0, y: 6}}
                                   animate={{opacity: 1, y: 0}}
@@ -11074,7 +11261,7 @@ export const ChatWorkspacePage: React.FC = () => {
                               />
                             )}
 
-                            {!recording && (
+                            {!recording && !isDepartmentRoom && (
                               <IconButton
                                 label="Mention someone"
                                 className="hidden h-9 w-9 sm:flex"
@@ -11660,22 +11847,18 @@ export const ChatWorkspacePage: React.FC = () => {
         }
 
         if (!isReadOnlyManager) {
-          if (isMine || (!isLockedByOther && inq.canClaim !== false)) {
+          if (!isMine && !isLockedByOther && !inq.assignedOfficerId && inq.canClaim !== false) {
             items.push(
               {id: 'inq-sep-1', separator: true},
               {
                 id: 'inq-claim',
-                label: isMine
-                  ? 'Release to queue'
-                  : inq.assignedOfficerId
-                    ? 'Take over inquiry'
-                    : 'Claim for me',
-                icon: isMine ? <UserMinus /> : <UserCheck />,
+                label: 'Claim for me',
+                icon: <UserCheck />,
                 disabled: !isOnline,
                 onSelect: () =>
                   void handleTriageInquiry(
-                    isMine ? {assignedOfficerId: null} : {claimForSelf: true},
-                    isMine ? 'Inquiry released back to the unassigned queue.' : 'Inquiry assigned to you.',
+                    {claimForSelf: true},
+                    'Inquiry assigned to you.',
                     inq.citizenId,
                   ),
               },
@@ -11684,13 +11867,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
           if (!isLockedRow) {
             items.push(
-              {
-                id: 'inq-status',
-                label: isResolved ? 'Reopen inquiry' : 'Mark resolved',
-                icon: isResolved ? <RotateCcw /> : <CheckCircle2 />,
-                onSelect: () =>
-                  void handleUpdateInquiryStatus(isResolved ? 'open' : 'resolved', inq.citizenId),
-              },
               {id: 'inq-sep-priority', heading: 'Priority'},
               ...((['urgent', 'high', 'normal', 'low'] as InquiryPriority[]).map((priorityLevel) => ({
                 id: `inq-prio-${priorityLevel}`,
@@ -12362,6 +12538,46 @@ export const ChatWorkspacePage: React.FC = () => {
           </div>,
           document.body,
         )}
+
+      <Dialog
+        open={Boolean(verificationPreview)}
+        onOpenChange={(open) => {
+          if (!open) setVerificationPreview(null);
+        }}
+        maxWidthClassName="max-w-2xl"
+      >
+        <DialogHeader onClose={() => setVerificationPreview(null)}>
+          <DialogTitle className="text-base">
+            {verificationPreview?.title || 'Verification photo'}
+          </DialogTitle>
+          {verificationPreview?.subtitle && (
+            <DialogDescription>{verificationPreview.subtitle}</DialogDescription>
+          )}
+        </DialogHeader>
+        <DialogBody className="bg-neutral-950 p-3 sm:p-4">
+          {verificationPreview && (
+            <div className="overflow-hidden rounded-lg bg-black">
+              <MediaImage
+                src={verificationPreview.url}
+                alt={verificationPreview.title}
+                loading="eager"
+                lazy={false}
+                wrapperClassName="max-h-[68vh] w-full"
+                className="max-h-[68vh] w-full object-contain"
+              />
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter className="justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <span>Protected identity record · Logged for audit</span>
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => setVerificationPreview(null)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </Dialog>
 
       {activeChannel && !isDepartmentRoom && (
         <PollComposerDialog

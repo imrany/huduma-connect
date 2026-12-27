@@ -144,7 +144,6 @@ interface AdminChromeFrameProps extends AdminShellPageConfig {
 interface AdminShellMainRegionProps {
   store: AdminShellStore;
   showAdminChrome: boolean;
-  ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
   activeGroupHeading?: string;
   adminAttentionCount: number;
   onOpenMobileNav: () => void;
@@ -162,7 +161,6 @@ interface AdminShellMainRegionProps {
 
 const AdminMainArea: React.FC<{
   showAdminChrome: boolean;
-  ActiveIcon: React.ComponentType<{className?: string; 'aria-hidden'?: boolean}>;
   activeGroupHeading?: string;
   adminAttentionCount: number;
   onOpenMobileNav: () => void;
@@ -178,7 +176,6 @@ const AdminMainArea: React.FC<{
   children: React.ReactNode;
 }> = ({
   showAdminChrome,
-  ActiveIcon,
   activeGroupHeading,
   adminAttentionCount,
   onOpenMobileNav,
@@ -254,9 +251,6 @@ const AdminMainArea: React.FC<{
             </button>
 
             <div className="flex min-w-0 items-center gap-2">
-              <span className="flex shrink-0 items-center text-neutral-500 dark:text-neutral-400">
-                <ActiveIcon className="h-4.5 w-4.5" aria-hidden />
-              </span>
               <span className="truncate font-display text-[15px] font-bold text-black sm:hidden dark:text-white">
                 {title}
               </span>
@@ -799,7 +793,6 @@ const AdminChromeScaffold: React.FC<{
     return {group: null, item: undefined};
   }, [navGroups, isOverview, normalizedPathname]);
 
-  const ActiveIcon = isOverview ? LayoutDashboard : activeMatch.item?.icon || LayoutDashboard;
   const centreName = data?.branding?.centerName || 'Huduma Centre';
 
   const toggleSection = (id: string) => {
@@ -1148,7 +1141,6 @@ const AdminChromeScaffold: React.FC<{
             <AdminShellMainRegion
               store={store}
               showAdminChrome={showAdminChrome}
-              ActiveIcon={ActiveIcon}
               activeGroupHeading={activeMatch.group?.heading}
               adminAttentionCount={adminAttentionCount}
               onOpenMobileNav={() => setMobileNavOpen(true)}
@@ -1167,7 +1159,6 @@ const AdminChromeScaffold: React.FC<{
           ) : (
             <AdminMainArea
               showAdminChrome={showAdminChrome}
-              ActiveIcon={ActiveIcon}
               activeGroupHeading={activeMatch.group?.heading}
               adminAttentionCount={adminAttentionCount}
               onOpenMobileNav={() => setMobileNavOpen(true)}

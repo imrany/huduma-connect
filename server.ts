@@ -3157,9 +3157,19 @@ async function startServer() {
     }
 
     let allowed =
-      viewer.id === ownerId ||
-      viewer.role === 'admin' ||
-      (viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers'));
+      viewer.id === ownerId || viewer.role === 'admin';
+    if (!allowed && viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers')) {
+      const ownerRoleRow = (
+        await db
+          .select({role: users.role})
+          .from(users)
+          .where(eq(users.id, ownerId))
+          .limit(1)
+      )[0];
+      if (ownerRoleRow && ownerRoleRow.role !== 'admin' && ownerRoleRow.role !== 'manager') {
+        allowed = true;
+      }
+    }
 
     let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
@@ -3239,6 +3249,8 @@ async function startServer() {
       db
         .select({
           userId: nationalIdVerifications.userId,
+          idCardImageUrl: nationalIdVerifications.idCardImageUrl,
+          selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
         })
         .from(nationalIdVerifications)
         .where(
@@ -3247,7 +3259,7 @@ async function startServer() {
             eq(nationalIdVerifications.selfieSnapshotUrl, docUrl),
           ),
         )
-        .limit(1),
+        .limit(5),
       db
         .select({id: users.id})
         .from(users)
@@ -3261,10 +3273,26 @@ async function startServer() {
       return;
     }
 
+    const isIdCardImage =
+      matchedUserRows.length > 0 ||
+      matchedVerifRows.some((r) => r.idCardImageUrl === docUrl);
+    const isIdSelfieImage =
+      !isIdCardImage && matchedVerifRows.some((r) => r.selfieSnapshotUrl === docUrl);
+
     let allowed =
-      viewer.id === ownerId ||
-      viewer.role === 'admin' ||
-      (viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers'));
+      viewer.id === ownerId || viewer.role === 'admin';
+    if (!allowed && viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers')) {
+      const ownerRoleRow = (
+        await db
+          .select({role: users.role})
+          .from(users)
+          .where(eq(users.id, ownerId))
+          .limit(1)
+      )[0];
+      if (ownerRoleRow && ownerRoleRow.role !== 'admin' && ownerRoleRow.role !== 'manager') {
+        allowed = true;
+      }
+    }
 
     let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
@@ -3282,11 +3310,15 @@ async function startServer() {
           .limit(1)
       )[0];
       if (assignedTicket) {
-        const activeGrant = await findActiveDepartmentDataAccessGrant(
-          viewer.departmentId,
-          ownerId,
-          'national_id',
-        );
+        const activeGrant =
+          (await findActiveDepartmentDataAccessGrant(
+            viewer.departmentId,
+            ownerId,
+            'national_id',
+          )) ||
+          (isIdSelfieImage
+            ? await findActiveDepartmentDataAccessGrant(viewer.departmentId, ownerId, 'face')
+            : null);
         if (activeGrant) {
           allowed = true;
           matchedDeptGrantId = activeGrant.id;
@@ -3298,7 +3330,9 @@ async function startServer() {
       res.status(403).json({
         error:
           viewer.role === 'department'
-            ? 'Department access request required before viewing this encrypted National ID image.'
+            ? isIdSelfieImage
+              ? 'Department National ID or Face access request required before viewing this ID verification selfie.'
+              : 'Department access request required before viewing this encrypted National ID image.'
             : 'You do not have permission to view this encrypted National ID image.',
       });
       return;
@@ -3325,7 +3359,7 @@ async function startServer() {
         targetUserId: ownerId,
         category: 'identity_access',
         action: 'id_document_viewed',
-        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) inspected encrypted ID verification image for account #${ownerId}.`,
+        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) inspected encrypted ${isIdSelfieImage ? 'ID verification selfie' : 'ID verification image'} for account #${ownerId}.`,
       });
     }
   });
@@ -11049,52 +11083,110 @@ async function startServer() {
         return;
       }
 
-      const [citizenUsers, faceRows, verifiedAccountRows] = await Promise.all([
-        db
-          .select({
-            id: users.id,
-            name: users.name,
-            email: users.email,
-            phone: users.phone,
-            nationalId: users.nationalId,
-            nationalIdStatus: users.nationalIdStatus,
-            nationalIdKind: users.nationalIdKind,
-            nationalIdCardUrl: users.nationalIdCardUrl,
-            location: users.location,
-            avatarColor: users.avatarColor,
-            avatarUrl: users.avatarUrl,
-            faceReferenceUrl: users.faceReferenceUrl,
-            faceCapturedAt: users.faceCapturedAt,
-            isBlocked: users.isBlocked,
-          })
-          .from(users)
-          .where(inArray(users.id, citizenIds)),
-        db
-          .select()
-          .from(faceVerifications)
-          .where(
-            and(
-              eq(faceVerifications.channelId, dept.id),
-              inArray(faceVerifications.userId, citizenIds),
-            ),
-          )
-          .orderBy(desc(faceVerifications.id)),
-        db
-          .select({
-            userId: faceVerifications.userId,
-            verifiedAt: sql<string>`max(coalesce(${faceVerifications.completedAt}, ${faceVerifications.reviewedAt}, ${faceVerifications.createdAt}))`,
-          })
-          .from(faceVerifications)
-          .where(
-            and(
-              inArray(faceVerifications.userId, citizenIds),
-              eq(faceVerifications.status, 'verified'),
-            ),
-          )
-          .groupBy(faceVerifications.userId),
-      ]);
+      const [citizenUsers, faceRows, verifiedAccountRows, idVerifRows, faceAngleRows] =
+        await Promise.all([
+          db
+            .select({
+              id: users.id,
+              name: users.name,
+              email: users.email,
+              phone: users.phone,
+              nationalId: users.nationalId,
+              nationalIdStatus: users.nationalIdStatus,
+              nationalIdKind: users.nationalIdKind,
+              nationalIdCardUrl: users.nationalIdCardUrl,
+              location: users.location,
+              avatarColor: users.avatarColor,
+              avatarUrl: users.avatarUrl,
+              faceReferenceUrl: users.faceReferenceUrl,
+              faceCapturedAt: users.faceCapturedAt,
+              isBlocked: users.isBlocked,
+            })
+            .from(users)
+            .where(inArray(users.id, citizenIds)),
+          db
+            .select()
+            .from(faceVerifications)
+            .where(
+              and(
+                eq(faceVerifications.channelId, dept.id),
+                inArray(faceVerifications.userId, citizenIds),
+              ),
+            )
+            .orderBy(desc(faceVerifications.id)),
+          db
+            .select({
+              userId: faceVerifications.userId,
+              verifiedAt: sql<string>`max(coalesce(${faceVerifications.completedAt}, ${faceVerifications.reviewedAt}, ${faceVerifications.createdAt}))`,
+            })
+            .from(faceVerifications)
+            .where(
+              and(
+                inArray(faceVerifications.userId, citizenIds),
+                eq(faceVerifications.status, 'verified'),
+              ),
+            )
+            .groupBy(faceVerifications.userId),
+          db
+            .select({
+              userId: nationalIdVerifications.userId,
+              idCardImageUrl: nationalIdVerifications.idCardImageUrl,
+              selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
+              idKind: nationalIdVerifications.idKind,
+              status: nationalIdVerifications.status,
+              photoDeletedAt: nationalIdVerifications.photoDeletedAt,
+            })
+            .from(nationalIdVerifications)
+            .where(inArray(nationalIdVerifications.userId, citizenIds))
+            .orderBy(desc(nationalIdVerifications.id)),
+          db
+            .select({
+              userId: userFaceReferences.userId,
+              angleKey: userFaceReferences.angleKey,
+              imageUrl: userFaceReferences.imageUrl,
+            })
+            .from(userFaceReferences)
+            .where(inArray(userFaceReferences.userId, citizenIds))
+            .orderBy(asc(userFaceReferences.id)),
+        ]);
       const profileMap = new Map(citizenUsers.map((u) => [u.id, u]));
       const verifiedAccountMap = new Map(verifiedAccountRows.map((r) => [r.userId, r.verifiedAt]));
+
+      const latestIdVerifMap = new Map<
+        number,
+        {
+          idCardImageUrl: string | null;
+          selfieSnapshotUrl: string | null;
+          idKind: NationalIdKind | '';
+          status: string;
+        }
+      >();
+      for (const row of idVerifRows) {
+        const existing = latestIdVerifMap.get(row.userId);
+        const cardUrl = !row.photoDeletedAt ? row.idCardImageUrl || null : null;
+        const selfieUrl = !row.photoDeletedAt ? row.selfieSnapshotUrl || null : null;
+        if (!existing) {
+          latestIdVerifMap.set(row.userId, {
+            idCardImageUrl: cardUrl,
+            selfieSnapshotUrl: selfieUrl,
+            idKind: row.idKind || '',
+            status: row.status,
+          });
+        } else {
+          if (!existing.idCardImageUrl && cardUrl) existing.idCardImageUrl = cardUrl;
+          if (!existing.selfieSnapshotUrl && selfieUrl) existing.selfieSnapshotUrl = selfieUrl;
+        }
+      }
+
+      const faceAnglesMap = new Map<number, Array<{angleKey: string; imageUrl: string}>>();
+      for (const ref of faceAngleRows) {
+        if (!ref.imageUrl) continue;
+        const list = faceAnglesMap.get(ref.userId) || [];
+        if (!list.some((item) => item.imageUrl === ref.imageUrl)) {
+          list.push({angleKey: ref.angleKey, imageUrl: ref.imageUrl});
+        }
+        faceAnglesMap.set(ref.userId, list);
+      }
 
       const staffIds = Array.from(
         new Set(
@@ -11135,6 +11227,19 @@ async function startServer() {
         const profile = profileMap.get(item.citizenId);
         const ticket = ticketMap.get(item.citizenId);
         const latestFv = latestFaceMap.get(item.citizenId);
+        const latestIdVerif = latestIdVerifMap.get(item.citizenId);
+        const userFaceAngles = faceAnglesMap.get(item.citizenId) || [];
+        const resolvedIdCardUrl =
+          profile?.nationalIdCardUrl || latestIdVerif?.idCardImageUrl || null;
+        const resolvedIdSelfieUrl = latestIdVerif?.selfieSnapshotUrl || null;
+        const resolvedFaceReferenceUrl =
+          profile?.faceReferenceUrl || userFaceAngles[0]?.imageUrl || null;
+        const resolvedFaceAngles =
+          userFaceAngles.length > 0
+            ? userFaceAngles
+            : resolvedFaceReferenceUrl
+              ? [{angleKey: 'front', imageUrl: resolvedFaceReferenceUrl}]
+              : [];
         const grantEntry = activeAccessMap.get(item.citizenId);
         const assignedOfficerId = ticket?.assignedOfficerId ?? null;
         const accessState: InquiryAccessState =
@@ -11187,19 +11292,25 @@ async function startServer() {
               ? maskPiiValue(profile.nationalId, 'id')
               : '',
           citizenHasNationalId: !redactThreadDetails && Boolean(profile?.nationalId),
-          citizenHasNationalIdCard: !redactThreadDetails && Boolean(profile?.nationalIdCardUrl),
+          citizenHasNationalIdCard: !redactThreadDetails && Boolean(resolvedIdCardUrl),
+          citizenHasNationalIdSelfie: !redactThreadDetails && Boolean(resolvedIdSelfieUrl),
           citizenNationalIdStatus: redactThreadDetails
             ? ('unverified' as NationalIdStatus)
-            : ((profile?.nationalIdStatus || 'unverified') as NationalIdStatus),
+            : (((profile?.nationalIdStatus && profile.nationalIdStatus !== 'unverified'
+                ? profile.nationalIdStatus
+                : latestIdVerif?.status) || 'unverified') as NationalIdStatus),
           citizenNationalIdKind: redactThreadDetails
             ? ('' as NationalIdKind | '')
-            : ((profile?.nationalIdKind || '') as NationalIdKind | ''),
-          citizenNationalIdCardUrl: hasNationalIdAccess ? profile?.nationalIdCardUrl || null : null,
+            : ((profile?.nationalIdKind || latestIdVerif?.idKind || '') as NationalIdKind | ''),
+          citizenNationalIdCardUrl: hasNationalIdAccess ? resolvedIdCardUrl : null,
+          citizenNationalIdSelfieUrl:
+            hasNationalIdAccess || hasFaceAccess ? resolvedIdSelfieUrl : null,
           citizenLocation: hasContactAccess ? profile?.location || '' : '',
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
-          citizenHasFaceReference: !redactThreadDetails && Boolean(profile?.faceReferenceUrl),
-          citizenFaceReferenceUrl: hasFaceAccess ? profile?.faceReferenceUrl || null : null,
+          citizenHasFaceReference: !redactThreadDetails && Boolean(resolvedFaceReferenceUrl),
+          citizenFaceReferenceUrl: hasFaceAccess ? resolvedFaceReferenceUrl : null,
+          citizenFaceReferenceAngles: hasFaceAccess ? resolvedFaceAngles : [],
           citizenFaceCapturedAt: redactThreadDetails ? null : profile?.faceCapturedAt || null,
           citizenHasVerifiedFaceCheck:
             !redactThreadDetails && verifiedAccountMap.has(item.citizenId),
@@ -14913,7 +15024,7 @@ async function startServer() {
           : [];
       const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));
 
-      const [citizen, latestVerifiedAccountRow] = await Promise.all([
+      const [citizen, latestVerifiedAccountRow, faceAngleRows, latestIdVerifRows] = await Promise.all([
         db
           .select({faceReferenceUrl: users.faceReferenceUrl, faceCapturedAt: users.faceCapturedAt})
           .from(users)
@@ -14935,17 +15046,54 @@ async function startServer() {
           .orderBy(desc(faceVerifications.id))
           .limit(1)
           .then((r) => r[0]),
+        db
+          .select({
+            angleKey: userFaceReferences.angleKey,
+            imageUrl: userFaceReferences.imageUrl,
+          })
+          .from(userFaceReferences)
+          .where(eq(userFaceReferences.userId, citizenId))
+          .orderBy(asc(userFaceReferences.id)),
+        db
+          .select({
+            selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
+            photoDeletedAt: nationalIdVerifications.photoDeletedAt,
+          })
+          .from(nationalIdVerifications)
+          .where(eq(nationalIdVerifications.userId, citizenId))
+          .orderBy(desc(nationalIdVerifications.id))
+          .limit(5),
       ]);
 
-      const canSeeFacePhotos =
+      const resolvedFaceRefUrl =
+        citizen?.faceReferenceUrl || faceAngleRows[0]?.imageUrl || null;
+      const resolvedFaceAngles =
+        faceAngleRows.length > 0
+          ? faceAngleRows.filter((r) => Boolean(r.imageUrl))
+          : resolvedFaceRefUrl
+            ? [{angleKey: 'front', imageUrl: resolvedFaceRefUrl}]
+            : [];
+      const resolvedIdSelfieUrl =
+        latestIdVerifRows.find((r) => !r.photoDeletedAt && r.selfieSnapshotUrl)
+          ?.selfieSnapshotUrl || null;
+
+      const hasFaceGrant =
         isSelfCitizen ||
         hasFullCitizenDataAccess(user) ||
         Boolean(await findActiveDepartmentDataAccessGrant(dept.id, citizenId, 'face'));
+      const hasNationalIdGrant =
+        isSelfCitizen ||
+        hasFullCitizenDataAccess(user) ||
+        Boolean(await findActiveDepartmentDataAccessGrant(dept.id, citizenId, 'national_id'));
 
       res.json({
         departmentRequiresFaceVerification: Boolean(dept.requiresFaceVerification),
-        citizenHasFaceReference: Boolean(citizen?.faceReferenceUrl),
-        citizenFaceReferenceUrl: canSeeFacePhotos ? citizen?.faceReferenceUrl || null : null,
+        citizenHasFaceReference: Boolean(resolvedFaceRefUrl),
+        citizenFaceReferenceUrl: hasFaceGrant ? resolvedFaceRefUrl : null,
+        citizenFaceReferenceAngles: hasFaceGrant ? resolvedFaceAngles : [],
+        citizenHasNationalIdSelfie: Boolean(resolvedIdSelfieUrl),
+        citizenNationalIdSelfieUrl:
+          hasFaceGrant || hasNationalIdGrant ? resolvedIdSelfieUrl : null,
         citizenFaceCapturedAt: citizen?.faceCapturedAt || null,
         citizenHasVerifiedFaceCheck: Boolean(latestVerifiedAccountRow),
         citizenLatestVerifiedFaceAt: latestVerifiedAccountRow
@@ -14956,7 +15104,7 @@ async function startServer() {
         verifications: rows.map((r) => {
           const item = {
             ...r,
-            snapshotUrl: canSeeFacePhotos ? r.snapshotUrl : null,
+            snapshotUrl: hasFaceGrant ? r.snapshotUrl : null,
             requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
             reviewedByName: r.reviewedById ? staffMap.get(r.reviewedById) || null : null,
           };
@@ -18840,6 +18988,1027 @@ async function startServer() {
         console.error('Failed to update user account:', err);
         res.status(500).json({error: 'Failed to update user account'});
       }
+    },
+  );
+
+  // Helper to verify admin/manager hierarchy for user verification inspection & mutation routes
+  const resolveAdminVerificationTarget = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    mode: 'read' | 'mutate',
+  ): Promise<{actor: NonNullable<AuthenticatedRequest['user']>; target: typeof users.$inferSelect} | null> => {
+    const actor = req.user!;
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      res.status(400).json({error: 'Invalid user ID'});
+      return null;
+    }
+    const target = (await db.select().from(users).where(eq(users.id, targetId)).limit(1))[0];
+    if (!target) {
+      res.status(404).json({error: 'User not found'});
+      return null;
+    }
+    const primaryAdminId = await getPrimaryAdminId();
+    if (mode === 'mutate' && primaryAdminId !== null && target.id === primaryAdminId) {
+      res.status(403).json({
+        error: 'The primary centre administrator account cannot be modified here.',
+      });
+      return null;
+    }
+    if (mode === 'mutate' && target.id === actor.id) {
+      res.status(403).json({
+        error: 'Manage your own verifications and security settings in Account Settings.',
+      });
+      return null;
+    }
+    if (actor.role !== 'admin' && (target.role === 'admin' || target.role === 'manager')) {
+      res.status(403).json({
+        error: 'Only administrators can access or modify administrator or centre manager verifications.',
+      });
+      return null;
+    }
+    return {actor, target};
+  };
+
+  // Admin & authorized Manager: Fetch all verification records, photos, devices, sessions, data-access grants & audit history for a user
+  app.get(
+    '/api/admin/users/:id/verifications',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'read');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      try {
+        const [
+          nidRows,
+          faceRefRows,
+          faceCheckRows,
+          deviceRows,
+          sessionRows,
+          grantRows,
+          auditRows,
+        ] = await Promise.all([
+          db
+            .select({
+              id: nationalIdVerifications.id,
+              userId: nationalIdVerifications.userId,
+              nationalIdNumber: nationalIdVerifications.nationalIdNumber,
+              idKind: nationalIdVerifications.idKind,
+              idCardImageUrl: nationalIdVerifications.idCardImageUrl,
+              selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
+              status: nationalIdVerifications.status,
+              decisionMode: nationalIdVerifications.decisionMode,
+              matchConfidence: nationalIdVerifications.matchConfidence,
+              idFaceDetected: nationalIdVerifications.idFaceDetected,
+              livenessPassed: nationalIdVerifications.livenessPassed,
+              summary: nationalIdVerifications.summary,
+              consentAcceptedAt: nationalIdVerifications.consentAcceptedAt,
+              photoDeletedAt: nationalIdVerifications.photoDeletedAt,
+              photoDeletionReason: nationalIdVerifications.photoDeletionReason,
+              reviewedById: nationalIdVerifications.reviewedById,
+              reviewNote: nationalIdVerifications.reviewNote,
+              reviewedAt: nationalIdVerifications.reviewedAt,
+              expiresAt: nationalIdVerifications.expiresAt,
+              createdAt: nationalIdVerifications.createdAt,
+              completedAt: nationalIdVerifications.completedAt,
+            })
+            .from(nationalIdVerifications)
+            .where(eq(nationalIdVerifications.userId, targetId))
+            .orderBy(desc(nationalIdVerifications.id)),
+          db
+            .select({
+              id: userFaceReferences.id,
+              angleKey: userFaceReferences.angleKey,
+              imageUrl: userFaceReferences.imageUrl,
+              yawDeg: userFaceReferences.yawDeg,
+              pitchDeg: userFaceReferences.pitchDeg,
+              rollDeg: userFaceReferences.rollDeg,
+              meanLuma: userFaceReferences.meanLuma,
+              createdAt: userFaceReferences.createdAt,
+            })
+            .from(userFaceReferences)
+            .where(eq(userFaceReferences.userId, targetId))
+            .orderBy(asc(userFaceReferences.id)),
+          db
+            .select({
+              id: faceVerifications.id,
+              userId: faceVerifications.userId,
+              channelId: faceVerifications.channelId,
+              requestedById: faceVerifications.requestedById,
+              purpose: faceVerifications.purpose,
+              snapshotUrl: faceVerifications.snapshotUrl,
+              status: faceVerifications.status,
+              confidence: faceVerifications.confidence,
+              summary: faceVerifications.summary,
+              method: faceVerifications.method,
+              reviewedById: faceVerifications.reviewedById,
+              reviewedAt: faceVerifications.reviewedAt,
+              reviewNote: faceVerifications.reviewNote,
+              createdAt: faceVerifications.createdAt,
+              completedAt: faceVerifications.completedAt,
+            })
+            .from(faceVerifications)
+            .where(eq(faceVerifications.userId, targetId))
+            .orderBy(desc(faceVerifications.id)),
+          db
+            .select({
+              id: userDevices.id,
+              deviceName: userDevices.deviceName,
+              browser: userDevices.browser,
+              os: userDevices.os,
+              ipAddress: userDevices.ipAddress,
+              verifiedVia: userDevices.verifiedVia,
+              firstSeenAt: userDevices.firstSeenAt,
+              lastSeenAt: userDevices.lastSeenAt,
+              lastVerifiedAt: userDevices.lastVerifiedAt,
+              revokedAt: userDevices.revokedAt,
+            })
+            .from(userDevices)
+            .where(eq(userDevices.userId, targetId))
+            .orderBy(desc(userDevices.lastSeenAt)),
+          db
+            .select({
+              id: userSessions.id,
+              deviceName: userSessions.deviceName,
+              browser: userSessions.browser,
+              os: userSessions.os,
+              ipAddress: userSessions.ipAddress,
+              lastActiveAt: userSessions.lastActiveAt,
+              revokedReason: userSessions.revokedReason,
+              expiresAt: userSessions.expiresAt,
+              revokedAt: userSessions.revokedAt,
+              createdAt: userSessions.createdAt,
+            })
+            .from(userSessions)
+            .where(eq(userSessions.userId, targetId))
+            .orderBy(desc(userSessions.id))
+            .limit(30),
+          db
+            .select({
+              id: departmentDataAccessRequests.id,
+              channelId: departmentDataAccessRequests.channelId,
+              requestedById: departmentDataAccessRequests.requestedById,
+              scope: departmentDataAccessRequests.scope,
+              purpose: departmentDataAccessRequests.purpose,
+              reason: departmentDataAccessRequests.reason,
+              status: departmentDataAccessRequests.status,
+              decisionMode: departmentDataAccessRequests.decisionMode,
+              expiresAt: departmentDataAccessRequests.expiresAt,
+              revokedAt: departmentDataAccessRequests.revokedAt,
+              revokedById: departmentDataAccessRequests.revokedById,
+              accessCount: departmentDataAccessRequests.accessCount,
+              lastAccessedAt: departmentDataAccessRequests.lastAccessedAt,
+              createdAt: departmentDataAccessRequests.createdAt,
+            })
+            .from(departmentDataAccessRequests)
+            .where(eq(departmentDataAccessRequests.citizenId, targetId))
+            .orderBy(desc(departmentDataAccessRequests.id))
+            .limit(30),
+          db
+            .select({
+              id: complianceAuditLogs.id,
+              actorUserId: complianceAuditLogs.actorUserId,
+              category: complianceAuditLogs.category,
+              action: complianceAuditLogs.action,
+              summary: complianceAuditLogs.summary,
+              ipAddress: complianceAuditLogs.ipAddress,
+              createdAt: complianceAuditLogs.createdAt,
+            })
+            .from(complianceAuditLogs)
+            .where(eq(complianceAuditLogs.targetUserId, targetId))
+            .orderBy(desc(complianceAuditLogs.id))
+            .limit(30),
+        ]);
+
+        const staffIds = new Set<number>();
+        for (const r of nidRows) if (r.reviewedById) staffIds.add(r.reviewedById);
+        for (const r of faceCheckRows) {
+          if (r.requestedById) staffIds.add(r.requestedById);
+          if (r.reviewedById) staffIds.add(r.reviewedById);
+        }
+        for (const r of grantRows) {
+          if (r.requestedById) staffIds.add(r.requestedById);
+          if (r.revokedById) staffIds.add(r.revokedById);
+        }
+        for (const r of auditRows) if (r.actorUserId) staffIds.add(r.actorUserId);
+
+        const channelIds = new Set<number>();
+        for (const r of faceCheckRows) if (r.channelId) channelIds.add(r.channelId);
+        for (const r of grantRows) if (r.channelId) channelIds.add(r.channelId);
+
+        const [staffRows, channelRows] = await Promise.all([
+          staffIds.size > 0
+            ? db
+                .select({id: users.id, name: users.name, role: users.role})
+                .from(users)
+                .where(inArray(users.id, Array.from(staffIds)))
+            : Promise.resolve([]),
+          channelIds.size > 0
+            ? db
+                .select({id: departments.id, name: departments.name, shortCode: departments.shortCode})
+                .from(departments)
+                .where(inArray(departments.id, Array.from(channelIds)))
+            : Promise.resolve([]),
+        ]);
+
+        const staffNameMap = new Map<number, string>();
+        for (const s of staffRows) staffNameMap.set(s.id, s.name);
+        const channelNameMap = new Map<number, string>();
+        for (const c of channelRows) channelNameMap.set(c.id, c.name);
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: actor.id,
+          targetUserId: targetId,
+          category: 'identity_access',
+          action: 'admin_verifications_viewed',
+          summary: `Staff (${actor.role}) opened verification records and identity photos for account #${targetId}.`,
+        });
+
+        res.json({
+          summary: {
+            emailVerified: Boolean(target.emailVerified),
+            email2faEnabled: Boolean(target.email2faEnabled),
+            face2faEnabled: Boolean(target.face2faEnabled),
+            nationalId: target.nationalId || '',
+            nationalIdKind: target.nationalIdKind || '',
+            nationalIdStatus: target.nationalIdStatus || 'unverified',
+            nationalIdVerifiedAt: target.nationalIdVerifiedAt || null,
+            nationalIdVerifiedMethod: target.nationalIdVerifiedMethod || null,
+            nationalIdCardUrl: target.nationalIdCardUrl || null,
+            faceReferenceUrl: target.faceReferenceUrl || null,
+            faceCapturedAt: target.faceCapturedAt || null,
+            location: target.location || '',
+            locationSource: target.locationSource || 'self_declared',
+            termsAcceptedAt: target.termsAcceptedAt || null,
+            privacyAcceptedAt: target.privacyAcceptedAt || null,
+            biometricConsentAt: target.biometricConsentAt || null,
+            consentVersion: target.consentVersion || '',
+            avatarUrl: target.avatarUrl || null,
+          },
+          nationalIdVerifications: nidRows.map((r) => ({
+            ...r,
+            reviewedByName: r.reviewedById ? staffNameMap.get(r.reviewedById) || null : null,
+          })),
+          faceReferences: faceRefRows,
+          faceVerifications: faceCheckRows.map((r) => ({
+            ...r,
+            channelName: r.channelId ? channelNameMap.get(r.channelId) || null : null,
+            requestedByName: r.requestedById ? staffNameMap.get(r.requestedById) || null : null,
+            reviewedByName: r.reviewedById ? staffNameMap.get(r.reviewedById) || null : null,
+          })),
+          devices: deviceRows,
+          sessions: sessionRows,
+          dataAccessRequests: grantRows.map((r) => ({
+            ...r,
+            channelName: channelNameMap.get(r.channelId) || null,
+            requestedByName: staffNameMap.get(r.requestedById) || null,
+            revokedByName: r.revokedById ? staffNameMap.get(r.revokedById) || null : null,
+          })),
+          auditLogs: auditRows.map((r) => ({
+            ...r,
+            actorName: r.actorUserId ? staffNameMap.get(r.actorUserId) || null : null,
+          })),
+        });
+      } catch (err) {
+        console.error('Failed to load admin user verifications:', err);
+        res.status(500).json({error: 'Failed to load user verification records.'});
+      }
+    },
+  );
+
+  // Admin & authorized Manager: Alter or revoke user-level National ID verification status & retained ID photos
+  app.patch(
+    '/api/admin/users/:id/verifications/national-id',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      const {status, idKind, nationalIdNumber, reviewNote, revokePhotos} = (req.body || {}) as {
+        status?: NationalIdStatus;
+        idKind?: NationalIdKind | '';
+        nationalIdNumber?: string;
+        reviewNote?: string;
+        revokePhotos?: boolean;
+      };
+
+      const validStatuses: NationalIdStatus[] = ['verified', 'pending_review', 'rejected', 'unverified'];
+      if (status !== undefined && !validStatuses.includes(status)) {
+        res.status(400).json({error: 'Invalid National ID status.'});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updates: Partial<typeof users.$inferInsert> = {};
+      const changes: string[] = [];
+
+      let nextIdNumber = target.nationalId || '';
+      if (typeof nationalIdNumber === 'string') {
+        const cleanNum = nationalIdNumber.trim().slice(0, 40);
+        if (cleanNum) {
+          const check = validateKenyanNationalId(cleanNum);
+          if (!check.valid) {
+            res.status(400).json({error: check.error});
+            return;
+          }
+          if (check.normalized !== target.nationalId) {
+            const dup = await findDuplicateUser('', '', check.normalized, targetId);
+            if (dup) {
+              res.status(409).json({error: `An account with this ${dup} already exists.`});
+              return;
+            }
+            nextIdNumber = check.normalized;
+            updates.nationalId = check.normalized;
+            updates.nationalIdKind = check.kind ?? target.nationalIdKind ?? '';
+            changes.push('ID number updated');
+          }
+        } else {
+          nextIdNumber = '';
+          updates.nationalId = '';
+          updates.nationalIdKind = '';
+          changes.push('ID number cleared');
+        }
+      }
+
+      if (idKind === 'national_id' || idKind === 'maisha_namba' || idKind === '') {
+        updates.nationalIdKind = idKind;
+        if (idKind !== target.nationalIdKind) changes.push(`ID kind set to ${idKind || 'none'}`);
+      }
+
+      if (status !== undefined) {
+        if (status === 'verified' && !nextIdNumber) {
+          res.status(400).json({error: 'Enter a valid National ID or Maisha Namba before marking verified.'});
+          return;
+        }
+        updates.nationalIdStatus = status;
+        if (status === 'verified') {
+          updates.nationalIdVerifiedAt = now;
+          updates.nationalIdVerifiedMethod = 'admin_review';
+        } else {
+          updates.nationalIdVerifiedAt = null;
+          updates.nationalIdVerifiedMethod = null;
+        }
+        changes.push(`ID status set to ${status}`);
+      }
+
+      if (revokePhotos === true) {
+        await cleanupUserIdDocFiles(targetId);
+        updates.nationalIdCardUrl = null;
+        await db
+          .update(nationalIdVerifications)
+          .set({
+            idCardImageUrl: null,
+            selfieSnapshotUrl: null,
+            photoDeletedAt: now,
+            photoDeletionReason: 'cancelled',
+            ...(typeof reviewNote === 'string' && reviewNote.trim()
+              ? {reviewNote: reviewNote.trim().slice(0, 240)}
+              : {}),
+          })
+          .where(eq(nationalIdVerifications.userId, targetId));
+        changes.push('ID photos permanently deleted');
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await db.update(users).set(updates).where(eq(users.id, targetId));
+      }
+
+      invalidateAuthUserCache(targetId);
+      broadcastNationalIdVerificationUpdated(targetId);
+
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'identity_access',
+        action: revokePhotos ? 'national_id_photos_revoked' : 'national_id_status_altered',
+        summary: `Staff (${actor.role}) updated National ID verification for account #${targetId}: ${changes.join(', ') || 'no changes'}${cleanNote ? ` (${cleanNote})` : ''}.`,
+      });
+
+      res.json({ok: true});
+    },
+  );
+
+  // Admin & authorized Manager: Alter or revoke a specific National ID submission record
+  app.patch(
+    '/api/admin/users/:id/verifications/national-id/:verificationId',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      const verificationId = Number(req.params.verificationId);
+      if (!Number.isInteger(verificationId) || verificationId <= 0) {
+        res.status(400).json({error: 'Invalid verification ID.'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(nationalIdVerifications)
+          .where(
+            and(
+              eq(nationalIdVerifications.id, verificationId),
+              eq(nationalIdVerifications.userId, targetId),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'National ID verification record not found.'});
+        return;
+      }
+
+      const {status, reviewNote, deletePhotos, syncProfile} = (req.body || {}) as {
+        status?: NationalIdVerificationRecordStatus;
+        reviewNote?: string;
+        deletePhotos?: boolean;
+        syncProfile?: boolean;
+      };
+      const validStatuses: NationalIdVerificationRecordStatus[] = [
+        'pending_review',
+        'verified',
+        'rejected',
+        'cancelled',
+      ];
+      if (status !== undefined && !validStatuses.includes(status)) {
+        res.status(400).json({error: 'Invalid verification record status.'});
+        return;
+      }
+
+      if (status === 'verified') {
+        const dup = await findDuplicateUser('', '', existing.nationalIdNumber, targetId);
+        if (dup) {
+          res.status(409).json({
+            error: `Cannot verify: an account with this ${dup} already exists.`,
+          });
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const recordUpdates: Partial<typeof nationalIdVerifications.$inferInsert> = {};
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : undefined;
+      if (cleanNote !== undefined) recordUpdates.reviewNote = cleanNote;
+
+      if (status !== undefined) {
+        recordUpdates.status = status;
+        recordUpdates.reviewedById = actor.id;
+        recordUpdates.reviewedAt = now;
+        recordUpdates.completedAt = status === 'pending_review' ? null : now;
+        recordUpdates.decisionMode =
+          status === 'verified'
+            ? 'admin_approved'
+            : status === 'rejected'
+              ? 'admin_rejected'
+              : status === 'cancelled'
+                ? 'cancelled'
+                : 'auto_queued';
+      }
+
+      let removedUrls: string[] = [];
+      if (deletePhotos === true) {
+        removedUrls = [existing.idCardImageUrl, existing.selfieSnapshotUrl].filter(
+          (u): u is string => Boolean(u),
+        );
+        if (removedUrls.length > 0) {
+          await deleteIdDocFiles(removedUrls);
+        }
+        recordUpdates.idCardImageUrl = null;
+        recordUpdates.selfieSnapshotUrl = null;
+        recordUpdates.photoDeletedAt = now;
+        recordUpdates.photoDeletionReason = 'cancelled';
+      }
+
+      const updatedRecord = await runTransaction(async (tx) => {
+        const row =
+          Object.keys(recordUpdates).length > 0
+            ? (
+                await tx
+                  .update(nationalIdVerifications)
+                  .set(recordUpdates)
+                  .where(eq(nationalIdVerifications.id, verificationId))
+                  .returning()
+              )[0]
+            : existing;
+
+        const userUpdates: Partial<typeof users.$inferInsert> = {};
+        if (deletePhotos === true && removedUrls.includes(target.nationalIdCardUrl || '')) {
+          userUpdates.nationalIdCardUrl = null;
+        }
+        if (syncProfile !== false && status !== undefined) {
+          if (status === 'verified') {
+            userUpdates.nationalId = existing.nationalIdNumber;
+            userUpdates.nationalIdKind = existing.idKind;
+            userUpdates.nationalIdStatus = 'verified';
+            userUpdates.nationalIdVerifiedAt = now;
+            userUpdates.nationalIdVerifiedMethod = 'admin_review';
+            if (deletePhotos !== true && existing.idCardImageUrl) {
+              userUpdates.nationalIdCardUrl = existing.idCardImageUrl;
+            }
+          } else if (status === 'rejected') {
+            userUpdates.nationalIdStatus = 'rejected';
+            userUpdates.nationalIdVerifiedAt = null;
+            userUpdates.nationalIdVerifiedMethod = null;
+          } else if (status === 'cancelled') {
+            userUpdates.nationalIdStatus = 'unverified';
+            userUpdates.nationalIdVerifiedAt = null;
+            userUpdates.nationalIdVerifiedMethod = null;
+          } else if (status === 'pending_review') {
+            userUpdates.nationalIdStatus = 'pending_review';
+            userUpdates.nationalIdVerifiedAt = null;
+            userUpdates.nationalIdVerifiedMethod = null;
+          }
+        }
+        if (Object.keys(userUpdates).length > 0) {
+          await tx.update(users).set(userUpdates).where(eq(users.id, targetId));
+        }
+        return row;
+      });
+
+      invalidateAuthUserCache(targetId);
+      broadcastNationalIdVerificationUpdated(targetId);
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'identity_access',
+        action: 'national_id_record_altered',
+        summary: `Staff (${actor.role}) altered ID verification #${verificationId} for account #${targetId}${status ? ` -> ${status}` : ''}${deletePhotos ? ' (photos deleted)' : ''}.`,
+      });
+
+      res.json({ok: true, verification: updatedRecord});
+    },
+  );
+
+  // Admin & authorized Manager: Alter or revoke Face ID, 2FA flags, email verification, or profile avatar
+  app.patch(
+    '/api/admin/users/:id/verifications/face',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      const {action} = (req.body || {}) as {
+        action?:
+          | 'revoke_face_id'
+          | 'delete_all_face_photos'
+          | 'enable_face_2fa'
+          | 'disable_face_2fa'
+          | 'verify_email'
+          | 'unverify_email'
+          | 'enable_email_2fa'
+          | 'disable_email_2fa'
+          | 'remove_avatar';
+      };
+
+      const now = new Date().toISOString();
+      let summary = '';
+      switch (action) {
+        case 'revoke_face_id': {
+          if (target.faceReferenceUrl) await deleteFaceFile(target.faceReferenceUrl);
+          const refs = await db
+            .select({imageUrl: userFaceReferences.imageUrl})
+            .from(userFaceReferences)
+            .where(eq(userFaceReferences.userId, targetId));
+          for (const r of refs) {
+            if (r.imageUrl && r.imageUrl !== target.faceReferenceUrl) {
+              await deleteFaceFile(r.imageUrl);
+            }
+          }
+          await db.delete(userFaceReferences).where(eq(userFaceReferences.userId, targetId));
+          await db
+            .update(users)
+            .set({
+              faceReferenceUrl: null,
+              faceCapturedAt: null,
+              face2faEnabled: false,
+              biometricConsentAt: null,
+            })
+            .where(eq(users.id, targetId));
+          summary = 'revoked enrolled Face ID and disabled Face 2FA';
+          break;
+        }
+        case 'delete_all_face_photos': {
+          await cleanupUserFaceFiles(targetId, target.faceReferenceUrl);
+          await db.delete(userFaceReferences).where(eq(userFaceReferences.userId, targetId));
+          await db
+            .update(faceVerifications)
+            .set({snapshotUrl: null})
+            .where(eq(faceVerifications.userId, targetId));
+          await db
+            .update(users)
+            .set({
+              faceReferenceUrl: null,
+              faceCapturedAt: null,
+              face2faEnabled: false,
+              biometricConsentAt: null,
+            })
+            .where(eq(users.id, targetId));
+          summary = 'permanently deleted all enrolled face portraits and verification snapshots';
+          break;
+        }
+        case 'enable_face_2fa': {
+          if (!target.faceReferenceUrl) {
+            res.status(400).json({error: 'User must have an enrolled Face ID before enabling Face 2FA.'});
+            return;
+          }
+          await db.update(users).set({face2faEnabled: true}).where(eq(users.id, targetId));
+          summary = 'enabled Face 2FA';
+          break;
+        }
+        case 'disable_face_2fa': {
+          await db.update(users).set({face2faEnabled: false}).where(eq(users.id, targetId));
+          summary = 'disabled Face 2FA';
+          break;
+        }
+        case 'verify_email': {
+          await db.update(users).set({emailVerified: true}).where(eq(users.id, targetId));
+          summary = 'marked email as verified';
+          break;
+        }
+        case 'unverify_email': {
+          await db
+            .update(users)
+            .set({emailVerified: false, email2faEnabled: false})
+            .where(eq(users.id, targetId));
+          summary = 'revoked email verification and disabled Email 2FA';
+          break;
+        }
+        case 'enable_email_2fa': {
+          if (!target.emailVerified) {
+            res.status(400).json({error: 'Email address must be verified before enabling Email 2FA.'});
+            return;
+          }
+          await db.update(users).set({email2faEnabled: true}).where(eq(users.id, targetId));
+          summary = 'enabled Email 2FA';
+          break;
+        }
+        case 'disable_email_2fa': {
+          await db.update(users).set({email2faEnabled: false}).where(eq(users.id, targetId));
+          summary = 'disabled Email 2FA';
+          break;
+        }
+        case 'remove_avatar': {
+          if (target.avatarUrl) await deleteOldAvatarFile(target.avatarUrl);
+          await db.update(users).set({avatarUrl: null}).where(eq(users.id, targetId));
+          summary = 'removed profile avatar photo';
+          break;
+        }
+        default: {
+          res.status(400).json({error: 'Invalid verification action.'});
+          return;
+        }
+      }
+
+      invalidateAuthUserCache(targetId);
+      if (action.includes('face')) {
+        void emitUserFaceVerificationUpdated(targetId);
+      }
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'security',
+        action: `admin_${action}`,
+        summary: `Staff (${actor.role}) ${summary} for account #${targetId} at ${now}.`,
+      });
+
+      res.json({ok: true});
+    },
+  );
+
+  // Admin & authorized Manager: Delete a single enrolled face reference angle photo
+  app.delete(
+    '/api/admin/users/:id/verifications/face-references/:refId',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      const refId = Number(req.params.refId);
+      if (!Number.isInteger(refId) || refId <= 0) {
+        res.status(400).json({error: 'Invalid face reference ID.'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(userFaceReferences)
+          .where(and(eq(userFaceReferences.id, refId), eq(userFaceReferences.userId, targetId)))
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Enrolled face angle not found.'});
+        return;
+      }
+
+      await deleteFaceFile(existing.imageUrl);
+      await db.delete(userFaceReferences).where(eq(userFaceReferences.id, refId));
+
+      if (target.faceReferenceUrl === existing.imageUrl) {
+        const remaining = await db
+          .select({imageUrl: userFaceReferences.imageUrl, createdAt: userFaceReferences.createdAt})
+          .from(userFaceReferences)
+          .where(eq(userFaceReferences.userId, targetId))
+          .orderBy(asc(userFaceReferences.id))
+          .limit(1);
+        const replacement = remaining[0];
+        await db
+          .update(users)
+          .set(
+            replacement
+              ? {faceReferenceUrl: replacement.imageUrl, faceCapturedAt: replacement.createdAt}
+              : {faceReferenceUrl: null, faceCapturedAt: null, face2faEnabled: false},
+          )
+          .where(eq(users.id, targetId));
+      }
+
+      invalidateAuthUserCache(targetId);
+      void emitUserFaceVerificationUpdated(targetId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'identity_access',
+        action: 'face_reference_deleted',
+        summary: `Staff (${actor.role}) deleted enrolled face angle (${existing.angleKey}) #${refId} for account #${targetId}.`,
+      });
+
+      res.json({ok: true});
+    },
+  );
+
+  // Admin & authorized Manager: Alter, delete snapshot, or remove a specific face verification check
+  app.patch(
+    '/api/admin/users/:id/verifications/face-checks/:verificationId',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const targetId = target.id;
+      const verificationId = Number(req.params.verificationId);
+      if (!Number.isInteger(verificationId) || verificationId <= 0) {
+        res.status(400).json({error: 'Invalid face check ID.'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.id, verificationId),
+              eq(faceVerifications.userId, targetId),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Face verification check not found.'});
+        return;
+      }
+
+      const {status, reviewNote, deleteSnapshot, removeRecord} = (req.body || {}) as {
+        status?: FaceVerificationStatus;
+        reviewNote?: string;
+        deleteSnapshot?: boolean;
+        removeRecord?: boolean;
+      };
+      const validStatuses: FaceVerificationStatus[] = [
+        'pending',
+        'verified',
+        'mismatch',
+        'review_required',
+        'declined',
+      ];
+      if (status !== undefined && !validStatuses.includes(status)) {
+        res.status(400).json({error: 'Invalid face verification status.'});
+        return;
+      }
+
+      if (removeRecord === true) {
+        if (existing.snapshotUrl) await deleteFaceFile(existing.snapshotUrl);
+        await db.delete(faceVerifications).where(eq(faceVerifications.id, verificationId));
+        void emitUserFaceVerificationUpdated(targetId, verificationId);
+        void recordComplianceAudit({
+          req,
+          actorUserId: actor.id,
+          targetUserId: targetId,
+          category: 'identity_access',
+          action: 'face_check_deleted',
+          summary: `Staff (${actor.role}) removed face verification check #${verificationId} for account #${targetId}.`,
+        });
+        res.json({ok: true, deleted: true});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updates: Partial<typeof faceVerifications.$inferInsert> = {};
+      if (deleteSnapshot === true) {
+        if (existing.snapshotUrl) await deleteFaceFile(existing.snapshotUrl);
+        updates.snapshotUrl = null;
+      }
+      if (status !== undefined) {
+        updates.status = status;
+        updates.reviewedById = actor.id;
+        updates.reviewedAt = now;
+        updates.completedAt = status === 'pending' ? null : now;
+      }
+      if (typeof reviewNote === 'string') {
+        updates.reviewNote = reviewNote.trim().slice(0, 240);
+      }
+
+      const updated =
+        Object.keys(updates).length > 0
+          ? (
+              await db
+                .update(faceVerifications)
+                .set(updates)
+                .where(eq(faceVerifications.id, verificationId))
+                .returning()
+            )[0]
+          : existing;
+
+      void emitUserFaceVerificationUpdated(targetId, verificationId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'identity_access',
+        action: 'face_check_altered',
+        summary: `Staff (${actor.role}) altered face verification check #${verificationId} for account #${targetId}${status ? ` -> ${status}` : ''}${deleteSnapshot ? ' (snapshot deleted)' : ''}.`,
+      });
+
+      res.json({ok: true, verification: updated});
+    },
+  );
+
+  // Admin & authorized Manager: Revoke a trusted device for a user
+  app.post(
+    '/api/admin/users/:id/devices/:deviceId/revoke',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const deviceRowId = Number(req.params.deviceId);
+      if (!Number.isInteger(deviceRowId) || deviceRowId <= 0) {
+        res.status(400).json({error: 'Invalid device ID.'});
+        return;
+      }
+      const existing = (
+        await db
+          .select()
+          .from(userDevices)
+          .where(and(eq(userDevices.id, deviceRowId), eq(userDevices.userId, target.id)))
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Trusted device not found.'});
+        return;
+      }
+      const now = new Date().toISOString();
+      await db
+        .update(userDevices)
+        .set({revokedAt: now})
+        .where(eq(userDevices.id, deviceRowId));
+      await db
+        .update(userSessions)
+        .set({revokedAt: now, revokedReason: 'Trusted device revoked by administrator'})
+        .where(
+          and(
+            eq(userSessions.userId, target.id),
+            eq(userSessions.deviceId, existing.deviceId),
+            isNull(userSessions.revokedAt),
+          ),
+        );
+      disconnectUserSockets(target.id, 'Trusted device revoked by administrator');
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: target.id,
+        category: 'security',
+        action: 'admin_device_revoked',
+        summary: `Staff (${actor.role}) revoked trusted device "${existing.deviceName}" (#${deviceRowId}) for account #${target.id}.`,
+      });
+      res.json({ok: true});
+    },
+  );
+
+  // Admin & authorized Manager: Revoke a specific active session for a user
+  app.post(
+    '/api/admin/users/:id/sessions/:sessionId/revoke',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const sessionId = Number(req.params.sessionId);
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        res.status(400).json({error: 'Invalid session ID.'});
+        return;
+      }
+      const existing = (
+        await db
+          .select({id: userSessions.id, deviceName: userSessions.deviceName})
+          .from(userSessions)
+          .where(and(eq(userSessions.id, sessionId), eq(userSessions.userId, target.id)))
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Session not found.'});
+        return;
+      }
+      const now = new Date().toISOString();
+      await db
+        .update(userSessions)
+        .set({revokedAt: now, revokedReason: 'Signed out by administrator'})
+        .where(eq(userSessions.id, sessionId));
+      disconnectUserSockets(target.id, 'Session ended by administrator');
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: target.id,
+        category: 'security',
+        action: 'admin_session_revoked',
+        summary: `Staff (${actor.role}) ended session #${sessionId} (${existing.deviceName}) for account #${target.id}.`,
+      });
+      res.json({ok: true});
+    },
+  );
+
+  // Admin & authorized Manager: Immediately revoke a department temporary data-access grant for a user
+  app.post(
+    '/api/admin/users/:id/data-access/:grantId/revoke',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = await resolveAdminVerificationTarget(req, res, 'mutate');
+      if (!ctx) return;
+      const {actor, target} = ctx;
+      const grantId = Number(req.params.grantId);
+      if (!Number.isInteger(grantId) || grantId <= 0) {
+        res.status(400).json({error: 'Invalid access grant ID.'});
+        return;
+      }
+      const existing = (
+        await db
+          .select({
+            id: departmentDataAccessRequests.id,
+            channelId: departmentDataAccessRequests.channelId,
+            scope: departmentDataAccessRequests.scope,
+          })
+          .from(departmentDataAccessRequests)
+          .where(
+            and(
+              eq(departmentDataAccessRequests.id, grantId),
+              eq(departmentDataAccessRequests.citizenId, target.id),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Department data access grant not found.'});
+        return;
+      }
+      const now = new Date().toISOString();
+      await db
+        .update(departmentDataAccessRequests)
+        .set({status: 'revoked', revokedAt: now, revokedById: actor.id})
+        .where(eq(departmentDataAccessRequests.id, grantId));
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: target.id,
+        category: 'identity_access',
+        action: 'admin_data_access_revoked',
+        summary: `Staff (${actor.role}) revoked department data access grant #${grantId} (${existing.scope}) for account #${target.id}.`,
+      });
+      res.json({ok: true});
     },
   );
 
