@@ -10,6 +10,7 @@ huduma.db*
 db-runtime.json*
 runtime-env.json*
 backups/
+public/assets/aistudio/
 uploads/
 .env
  
