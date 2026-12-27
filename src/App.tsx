@@ -16,7 +16,6 @@ import {Toaster} from './components/Toaster.tsx';
 import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
 import {AdminShell} from './components/AdminLayout.tsx';
 import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
-import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
 import {PushNotificationReminder} from './components/PushNotificationReminder.tsx';
@@ -154,13 +153,6 @@ function AnimatedRootShell() {
     recordVisitedRoute(href);
     lastRecordedHrefRef.current = href;
   }
-  const {doodleBackdropScope} = useHuduma();
-  const isChatWorkspace =
-    (pathname.startsWith('/channels/') &&
-      !pathname.endsWith('/rules') &&
-      !pathname.endsWith('/members')) ||
-    pathname === '/dm' ||
-    pathname.startsWith('/dm/');
   const topRouteKey = pathname.endsWith('/rules')
     ? pathname
     : pathname.startsWith('/channels/')
@@ -173,12 +165,6 @@ function AnimatedRootShell() {
 
   return (
     <>
-      {doodleBackdropScope === 'all' && !isChatWorkspace && (
-        <ChatDoodleBackdrop
-          variant="app"
-          className="fixed inset-0 z-0 bg-neutral-50 dark:bg-neutral-950 print:hidden"
-        />
-      )}
       {hasMountedRef.current && (
         <motion.div
           key={`route-bar-${topRouteKey}`}

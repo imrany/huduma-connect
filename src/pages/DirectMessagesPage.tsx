@@ -3571,6 +3571,14 @@ export const DirectMessagesPage: React.FC = () => {
               </div>
             </div>
           </div>
+          {isPartnerManager && (
+            <IconButton
+              label="Partner portal"
+              onClick={() => void navigate({to: '/partner'})}
+            >
+              <Handshake className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            </IconButton>
+          )}
           <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
             <Settings className="h-4 w-4" />
           </IconButton>

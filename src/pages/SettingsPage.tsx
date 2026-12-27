@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Handshake,
   KeyRound,
   Link2,
   Loader2,
@@ -61,7 +62,6 @@ import {Input} from '../components/ui/input.tsx';
 import {PasswordInput} from '../components/ui/password-input.tsx';
 import {Switch} from '../components/ui/switch.tsx';
 import {
-  type DoodleBackdropScope,
   useHuduma,
   VIDEO_STREAM_CHUNK_MB_PRESETS,
 } from '../context/HudumaContext.tsx';
@@ -139,8 +139,8 @@ export const SettingsPage: React.FC = () => {
     setUserThemePreference,
     uiTheme,
     setUiTheme,
-    doodleBackdropScope,
-    setDoodleBackdropScope,
+    doodleBackdropEnabled,
+    setDoodleBackdropEnabled,
     videoStreamChunkMb,
     setVideoStreamChunkMb,
     maxMessageMediaMb,
@@ -278,6 +278,15 @@ export const SettingsPage: React.FC = () => {
     enabled: Boolean(user),
     queryFn: () => api.getMyDataExportRequests(),
   });
+
+  const partnerOverviewQuery = useQuery({
+    queryKey: ['partner-portal-me', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyPartnerOverview(),
+    staleTime: 60_000,
+  });
+  const isPartnerManager = Boolean(partnerOverviewQuery.data?.isPartnerManager);
+  const managedPartners = partnerOverviewQuery.data?.sponsors ?? [];
 
   const myFaceVerificationsQuery = useQuery({
     queryKey: ['my-face-verifications', user?.id],
@@ -1299,6 +1308,37 @@ export const SettingsPage: React.FC = () => {
               </p>
             )}
 
+            {isPartnerManager && managedPartners.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300">
+                    <Handshake className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold text-neutral-900 dark:text-white">
+                      Partner Manager Access Active
+                    </div>
+                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      You are an assigned manager for{' '}
+                      <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                        {managedPartners.map((s) => s.name).join(', ')}
+                      </span>
+                      . You can configure campaigns, manage branding, and track analytics in the portal.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void navigate({to: '/partner'})}
+                  className="shrink-0 self-start sm:self-auto gap-1.5 bg-emerald-600 text-white hover:bg-emerald-500"
+                >
+                  <Handshake className="h-3.5 w-3.5" />
+                  <span>Open Partner Portal</span>
+                </Button>
+              </div>
+            )}
+
             <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-5">
               <fieldset disabled={isReadOnly} className="grid gap-5 sm:grid-cols-2">
                 <Field label="Full name">
@@ -1829,7 +1869,7 @@ export const SettingsPage: React.FC = () => {
             id="appearance"
             icon={<Palette className="h-4 w-4" />}
             title="Appearance"
-            description="Choose your light or dark mode, surface theme palette, and optional scribble and doodle background."
+            description="Choose your light or dark mode, surface theme palette, and optional chat doodle background."
           >
             {themeForced ? (
               <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
@@ -1936,56 +1976,23 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                  <PenTool className="h-4 w-4" aria-hidden />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-black dark:text-white">
-                    Scribble &amp; doodle background
-                  </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                    {doodleBackdropScope === 'off'
-                      ? 'Off. Clean solid canvas across chatrooms and all pages.'
-                      : doodleBackdropScope === 'chat'
-                        ? 'Chat only. Faint doodles appear behind chatrooms and direct messages.'
-                        : 'Entire app. Faint doodles appear across chatrooms and all app pages.'}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Scribble and doodle background placement"
-                className="grid grid-cols-3 gap-2.5"
-              >
-                {(
-                  [
-                    {value: 'off', label: 'Off'},
-                    {value: 'chat', label: 'Chat only'},
-                    {value: 'all', label: 'Entire app'},
-                  ] as const satisfies ReadonlyArray<{value: DoodleBackdropScope; label: string}>
-                ).map((opt) => {
-                  const active = doodleBackdropScope === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setDoodleBackdropScope(opt.value)}
-                      className={`flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-semibold whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] ${
-                        active
-                          ? 'border-red-600 bg-red-600 text-white'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
+              <SettingRow
+                icon={<PenTool className="h-4 w-4" />}
+                title="Chat doodle background"
+                description={
+                  doodleBackdropEnabled
+                    ? 'Subtle vector doodles appear behind chatrooms and direct messages.'
+                    : 'Off. Clean solid canvas behind chatrooms and direct messages.'
+                }
+                control={
+                  <Switch
+                    checked={doodleBackdropEnabled}
+                    onChange={() => setDoodleBackdropEnabled(!doodleBackdropEnabled)}
+                    label="Chat doodle background"
+                  />
+                }
+              />
             </div>
 
             <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">

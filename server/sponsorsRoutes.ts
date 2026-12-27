@@ -56,6 +56,8 @@ import {
 } from './adsEngine.ts';
 import {addDaysToIsoDate, diffDaysIsoDate} from './kenyanCalendar.ts';
 import {createRateLimiter} from './rate-limit.ts';
+import {sendPushToUsers} from './notifications.ts';
+import {broadcastPartnerManagerUpdated} from './ws.ts';
 
 interface MulterUploadedFile {
   filename: string;
@@ -1889,6 +1891,25 @@ export function registerSponsorRoutes({
           summary: `${req.user!.name} assigned ${targetUser.name} (${targetUser.email}) to manage partner "${sponsor.name}".`,
         });
 
+        void sendPushToUsers(
+          [targetUserId],
+          {
+            title: 'Partner Manager Role Granted',
+            body: `You are now a manager for ${sponsor.name}. Tap to open the Partner Portal.`,
+            tag: `partner-manager-${sponsorId}`,
+            url: '/partner',
+            alwaysShow: true,
+          },
+          {alwaysShow: true},
+        ).catch(() => {});
+
+        broadcastPartnerManagerUpdated({
+          userId: targetUserId,
+          sponsorId,
+          sponsorName: sponsor.name,
+          action: 'assigned',
+        });
+
         res.status(201).json({
           manager: {
             id: created.id,
@@ -1962,6 +1983,13 @@ export function registerSponsorRoutes({
           category: 'governance',
           action: 'sponsor_manager_removed',
           summary: `${req.user!.name} removed ${targetUser?.name || `user #${targetUserId}`} from managing partner "${sponsor?.name || `#${sponsorId}`}".`,
+        });
+
+        broadcastPartnerManagerUpdated({
+          userId: targetUserId,
+          sponsorId,
+          sponsorName: sponsor?.name || 'Partner',
+          action: 'removed',
         });
 
         res.json({ok: true});

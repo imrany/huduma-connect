@@ -136,8 +136,11 @@ function readStoredUiTheme(): UiThemeId {
 function readStoredDoodleBackdropScope(): DoodleBackdropScope {
   try {
     const scopeRaw = window.localStorage.getItem(USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY);
-    if (scopeRaw === 'off' || scopeRaw === 'chat' || scopeRaw === 'all') {
-      return scopeRaw;
+    if (scopeRaw === 'chat' || scopeRaw === 'all') {
+      return 'chat';
+    }
+    if (scopeRaw === 'off') {
+      return 'off';
     }
     if (window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true') {
       return 'chat';
@@ -297,10 +300,14 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   }, []);
 
   const setDoodleBackdropScope = useCallback((scope: DoodleBackdropScope) => {
-    setDoodleBackdropScopeState(scope);
+    const normalized: DoodleBackdropScope = scope === 'all' ? 'chat' : scope;
+    setDoodleBackdropScopeState(normalized);
     try {
-      window.localStorage.setItem(USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY, scope);
-      window.localStorage.setItem(USER_DOODLE_BACKDROP_STORAGE_KEY, scope === 'off' ? 'false' : 'true');
+      window.localStorage.setItem(USER_DOODLE_BACKDROP_SCOPE_STORAGE_KEY, normalized);
+      window.localStorage.setItem(
+        USER_DOODLE_BACKDROP_STORAGE_KEY,
+        normalized === 'off' ? 'false' : 'true',
+      );
     } catch {
       // ignore storage errors
     }
@@ -632,6 +639,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             status?: 'open' | 'resolved' | string;
             targetVersion?: string | null;
             restarting?: boolean;
+            sponsorId?: number;
+            sponsorName?: string;
+            action?: 'assigned' | 'removed';
           };
 
           type CachedMessagesPayload = {
@@ -969,6 +979,22 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['my-data-export-requests']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
             void queryClient.invalidateQueries({queryKey: ['admin-attention']});
+          } else if (payload.type === 'partner-manager:updated') {
+            void queryClient.invalidateQueries({queryKey: ['partner-portal-me']});
+            void queryClient.invalidateQueries({queryKey: ['admin-user-sponsors']});
+            void queryClient.invalidateQueries({queryKey: ['admin-sponsors']});
+            if (payload.userId === wsUserId) {
+              if (payload.action === 'assigned') {
+                toastRef.current.success(
+                  `You have been granted manager access for "${payload.sponsorName || 'a partner'}". Partner portal is now unlocked in your menu.`,
+                  {duration: 8000},
+                );
+              } else if (payload.action === 'removed') {
+                toastRef.current.info(
+                  `Manager access for "${payload.sponsorName || 'a partner'}" has been revoked.`,
+                );
+              }
+            }
           } else if (payload.type === 'dept-data-access:updated') {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});

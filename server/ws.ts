@@ -1004,6 +1004,28 @@ export function broadcastDataExportUpdated(userId: number) {
   }
 }
 
+export function broadcastPartnerManagerUpdated(params: {
+  userId: number;
+  sponsorId: number;
+  sponsorName: string;
+  action: 'assigned' | 'removed';
+}) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'partner-manager:updated',
+    userId: params.userId,
+    sponsorId: params.sponsorId,
+    sponsorName: params.sponsorName,
+    action: params.action,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.user.id === params.userId || c.user.role === 'admin' || c.user.role === 'manager') {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export function broadcastDepartmentDataAccessUpdated(params: {
   channelId: number;
   citizenId: number;
