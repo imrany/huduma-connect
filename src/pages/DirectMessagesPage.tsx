@@ -3201,50 +3201,6 @@ export const DirectMessagesPage: React.FC = () => {
               className="h-full w-full border-0"
             />
           </RailButton>
-
-          {(departmentChannels.length > 0 || user.role === 'citizen') && (
-            <div className="my-1 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-          )}
-
-          {departmentChannels.map((ch) => (
-            <RailButton
-              key={ch.id}
-              label={ch.name}
-              accentColor={ch.accentColor || '#DC2626'}
-              badge={user.role !== 'citizen' ? ch.openInquiries : 0}
-              onClick={() => openChannel(ch.slug)}
-            >
-              {ch.logoUrl ? (
-                <MediaImage
-                  src={ch.logoUrl}
-                  alt=""
-                  wrapperClassName="h-full w-full"
-                  placeholderContent={
-                    <span className="text-[10px] font-bold" style={{color: ch.accentColor || undefined}}>
-                      {ch.shortCode}
-                    </span>
-                  }
-                  fallback={<span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>
-              )}
-            </RailButton>
-          ))}
-
-          {user.role === 'citizen' && (
-            <RailButton
-              label="Browse and add departments"
-              dashed
-              onClick={() => {
-                setMobileDrawerOpen(false);
-                void navigate({to: '/departments'});
-              }}
-            >
-              <Plus className="h-5 w-5" />
-            </RailButton>
-          )}
         </div>
       </nav>
 
