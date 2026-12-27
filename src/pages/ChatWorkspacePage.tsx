@@ -126,6 +126,7 @@ import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLig
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {getDeskOpenStatus} from '../lib/serviceHours.ts';
+import {formatRemainingCountdown, usePrivacyClock} from '../lib/privacyTiming.ts';
 import {useMediaLightboxChrome} from '../lib/useMediaLightboxChrome.ts';
 import {useMediaViewerGestures} from '../lib/useMediaViewerGestures.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
@@ -734,6 +735,17 @@ export const ChatWorkspacePage: React.FC = () => {
     citizenId?: number;
     openedAtLabel?: string;
   } | null>(null);
+  const [pendingOneTimePreview, setPendingOneTimePreview] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+    citizenId?: number;
+  } | null>(null);
+  const [previewPrivacyVeil, setPreviewPrivacyVeil] = useState(false);
+  const [citizenRevokingGrantId, setCitizenRevokingGrantId] = useState<number | null>(null);
+  const [citizenConfirmRevokeGrantId, setCitizenConfirmRevokeGrantId] = useState<number | null>(
+    null,
+  );
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [clientAssignFilter, setClientAssignFilter] = useState<
@@ -1413,6 +1425,80 @@ export const ChatWorkspacePage: React.FC = () => {
       !loadingInquiryFaceData &&
       !citizenHasVerifiedForDept &&
       !citizenHasManualSubmissionForDept,
+  );
+
+  const privacyNowMs = usePrivacyClock(Boolean(user && isDepartmentRoom));
+
+  const {data: citizenDeptAccessData} = useQuery({
+    queryKey: ['my-department-data-access', user?.id],
+    enabled: Boolean(user?.role === 'citizen' && isDepartmentRoom && activeChannel),
+    queryFn: () => api.getMyDepartmentDataAccess(),
+    staleTime: 15_000,
+  });
+
+  const citizenActiveDeptGrants = useMemo(() => {
+    if (!activeChannel || user?.role !== 'citizen') return [];
+    const grants = citizenDeptAccessData?.grants || [];
+    return grants.filter(
+      (g) =>
+        g.channelId === activeChannel.id &&
+        g.isActive &&
+        !g.revokedAt &&
+        new Date(g.expiresAt).getTime() > privacyNowMs,
+    );
+  }, [activeChannel, user?.role, citizenDeptAccessData?.grants, privacyNowMs]);
+
+  useEffect(() => {
+    if (!verificationPreview) {
+      setPreviewPrivacyVeil(false);
+      return;
+    }
+    setPreviewPrivacyVeil(false);
+    const handleBlur = () => setPreviewPrivacyVeil(true);
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        setPreviewPrivacyVeil(false);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        setPreviewPrivacyVeil(true);
+      } else if (document.hasFocus()) {
+        setPreviewPrivacyVeil(false);
+      }
+    };
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [verificationPreview]);
+
+  const handleCitizenRevokeDeptGrant = useCallback(
+    async (grantId: number) => {
+      if (!user || citizenRevokingGrantId !== null || !isOnline) return;
+      setCitizenRevokingGrantId(grantId);
+      setCitizenConfirmRevokeGrantId(null);
+      try {
+        await api.revokeMyDepartmentDataAccess(grantId);
+        await Promise.all([
+          queryClient.invalidateQueries({queryKey: ['my-department-data-access', user.id]}),
+          queryClient.invalidateQueries({queryKey: ['inquiries']}),
+          queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+        ]);
+        toast.success('Department data access revoked immediately.');
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : 'Could not revoke department access right now.',
+        );
+      } finally {
+        setCitizenRevokingGrantId(null);
+      }
+    },
+    [user, citizenRevokingGrantId, isOnline, queryClient, toast],
   );
 
   const deskOfficers = officersData?.officers || [];
@@ -6864,7 +6950,9 @@ export const ChatWorkspacePage: React.FC = () => {
 
       {(() => {
         const panelDataAccess = selectedInquiry.citizenDataAccess;
-        const panelGrants = panelDataAccess?.activeGrants || [];
+        const panelGrants = (panelDataAccess?.activeGrants || []).filter(
+          (g) => new Date(g.expiresAt).getTime() > privacyNowMs,
+        );
         if (panelDataAccess?.mode !== 'request_required' || panelGrants.length === 0) {
           return null;
         }
@@ -6880,38 +6968,40 @@ export const ChatWorkspacePage: React.FC = () => {
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>Active temporary access</span>
             </div>
-            {panelGrants.map((grant) => (
-              <div
-                key={grant.id}
-                className="flex items-center justify-between gap-2 text-[10px] text-emerald-900 dark:text-emerald-200"
-              >
-                <div className="min-w-0 truncate">
-                  <span className="font-semibold">{scopeNames[grant.scope]}</span>
-                  <span className="text-emerald-700 dark:text-emerald-400">
-                    {' '}
-                    ·{' '}
-                    {grant.scope === 'face'
-                      ? '1 view (auto-revokes)'
-                      : `${grant.scope === 'all' ? 'Face: 1 view · ' : ''}Until ${new Date(
-                          grant.expiresAt,
-                        ).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}`}
-                  </span>
+            {panelGrants.map((grant) => {
+              const countdown = formatRemainingCountdown(grant.expiresAt, privacyNowMs);
+              return (
+                <div
+                  key={grant.id}
+                  className="flex items-center justify-between gap-2 text-[10px] text-emerald-900 dark:text-emerald-200"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="font-semibold">{scopeNames[grant.scope]}</span>
+                    <span className="tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {' '}
+                      ·{' '}
+                      {grant.scope === 'face'
+                        ? `1 view${countdown ? ` (${countdown.compactLabel})` : ''}`
+                        : `${grant.scope === 'all' ? 'Face: 1 view · ' : ''}${
+                            countdown
+                              ? `${countdown.compactLabel} (${countdown.clockLabel})`
+                              : ''
+                          }`}
+                    </span>
+                  </div>
+                  {!isReadOnlyManager && (
+                    <button
+                      type="button"
+                      disabled={revokingGrantId === grant.id || !isOnline}
+                      onClick={() => void handleRevokeDataAccessGrant(grant.id)}
+                      className="shrink-0 font-semibold text-red-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-50 dark:text-red-400"
+                    >
+                      {revokingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
+                    </button>
+                  )}
                 </div>
-                {!isReadOnlyManager && (
-                  <button
-                    type="button"
-                    disabled={revokingGrantId === grant.id || !isOnline}
-                    onClick={() => void handleRevokeDataAccessGrant(grant.id)}
-                    className="shrink-0 font-semibold text-red-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-50 dark:text-red-400"
-                  >
-                    {revokingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
       })()}
@@ -7115,19 +7205,20 @@ export const ChatWorkspacePage: React.FC = () => {
               const isRequestGatedFaceAccess = dataAccess?.mode === 'request_required';
               const canAccessFacePhotos = dataAccess ? dataAccess.hasFaceAccess : true;
               const faceRequestCooldownAt = dataAccess?.nextRequestAllowedAt || null;
-              const isFaceRequestInCooldown = Boolean(
-                faceRequestCooldownAt && new Date(faceRequestCooldownAt).getTime() > Date.now(),
+              const faceCooldownCountdown = formatRemainingCountdown(
+                faceRequestCooldownAt,
+                privacyNowMs,
               );
-              const faceCooldownTimeLabel = faceRequestCooldownAt
-                ? new Date(faceRequestCooldownAt).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                : null;
+              const isFaceRequestInCooldown = Boolean(
+                faceCooldownCountdown && !faceCooldownCountdown.isExpired,
+              );
+              const faceCooldownTimeLabel = faceCooldownCountdown?.clockLabel || null;
               const hasExplicitFaceGrant = Boolean(
                 dataAccess?.mode === 'admin_full' ||
                   dataAccess?.activeGrants?.some(
-                    (g) => g.scope === 'face' || g.scope === 'all',
+                    (g) =>
+                      (g.scope === 'face' || g.scope === 'all') &&
+                      new Date(g.expiresAt).getTime() > privacyNowMs,
                   ),
               );
               const enrolledUrl =
@@ -7188,11 +7279,20 @@ export const ChatWorkspacePage: React.FC = () => {
                 subtitle?: string,
                 oneTimeUse = isRequestGatedFaceAccess,
               ) => {
+                if (oneTimeUse) {
+                  setPendingOneTimePreview({
+                    url,
+                    title,
+                    subtitle,
+                    citizenId: selectedInquiry.citizenId,
+                  });
+                  return;
+                }
                 setVerificationPreview({
                   url,
                   title,
                   subtitle,
-                  oneTimeUse,
+                  oneTimeUse: false,
                   citizenId: selectedInquiry.citizenId,
                   openedAtLabel: new Date().toLocaleString([], {
                     month: 'short',
@@ -7571,9 +7671,9 @@ export const ChatWorkspacePage: React.FC = () => {
                             className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
                           >
                             <KeyRound className="h-3 w-3" aria-hidden />
-                            <span>
-                              {isFaceRequestInCooldown && faceCooldownTimeLabel
-                                ? `Face request cooldown until ${faceCooldownTimeLabel}`
+                            <span className="tabular-nums">
+                              {isFaceRequestInCooldown && faceCooldownCountdown
+                                ? `Cooldown · ${faceCooldownCountdown.compactLabel} (${faceCooldownTimeLabel})`
                                 : 'Request Face photo access'}
                             </span>
                           </button>
@@ -7696,15 +7796,14 @@ export const ChatWorkspacePage: React.FC = () => {
             const hasFaceAccess = dataAccess ? dataAccess.hasFaceAccess : true;
             const hasAllAccess = hasContactAccess && hasNationalIdAccess && hasFaceAccess;
             const requestCooldownAt = dataAccess?.nextRequestAllowedAt || null;
-            const isRequestCooldownActive = Boolean(
-              requestCooldownAt && new Date(requestCooldownAt).getTime() > Date.now(),
+            const requestCooldownCountdown = formatRemainingCountdown(
+              requestCooldownAt,
+              privacyNowMs,
             );
-            const requestCooldownTimeLabel = requestCooldownAt
-              ? new Date(requestCooldownAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : null;
+            const isRequestCooldownActive = Boolean(
+              requestCooldownCountdown && !requestCooldownCountdown.isExpired,
+            );
+            const requestCooldownTimeLabel = requestCooldownCountdown?.clockLabel || null;
             const nextRecommendedScope: DataAccessScope = !hasNationalIdAccess
               ? 'national_id'
               : !hasFaceAccess
@@ -7937,18 +8036,11 @@ export const ChatWorkspacePage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                setVerificationPreview({
+                                setPendingOneTimePreview({
                                   url: selectedInquiry.citizenNationalIdSelfieUrl!,
                                   title: 'ID verification selfie',
                                   subtitle: `${selectedInquiry.citizenName} · Captured during ID setup`,
-                                  oneTimeUse: true,
                                   citizenId: selectedInquiry.citizenId,
-                                  openedAtLabel: new Date().toLocaleString([], {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  }),
                                 })
                               }
                               aria-label="View ID verification selfie once"
@@ -8023,9 +8115,9 @@ export const ChatWorkspacePage: React.FC = () => {
                           className={`mt-2 inline-flex items-center gap-1 rounded text-[11px] font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-neutral-400 disabled:no-underline dark:text-red-400 dark:disabled:text-neutral-500 ${FOCUS_RING}`}
                         >
                           <KeyRound className="h-3 w-3" aria-hidden />
-                          <span>
-                            {isRequestCooldownActive && requestCooldownTimeLabel
-                              ? `Cooldown until ${requestCooldownTimeLabel}`
+                          <span className="tabular-nums">
+                            {isRequestCooldownActive && requestCooldownCountdown
+                              ? `Cooldown · ${requestCooldownCountdown.compactLabel} (${requestCooldownTimeLabel})`
                               : 'Request National ID access'}
                           </span>
                         </button>
@@ -8036,10 +8128,10 @@ export const ChatWorkspacePage: React.FC = () => {
 
                 {!isReadOnlyManager && isRequestGatedAccess && !hasAllAccess && (
                   <div className="mt-3 space-y-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                    {isRequestCooldownActive && requestCooldownTimeLabel && (
-                      <div className="rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[10px] font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
-                        4-hour cooldown between data access requests · Next request available at{' '}
-                        {requestCooldownTimeLabel}.
+                    {isRequestCooldownActive && requestCooldownCountdown && (
+                      <div className="rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[10px] font-medium tabular-nums text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
+                        4-hour cooldown between data access requests · {requestCooldownCountdown.compactLabel} (until{' '}
+                        {requestCooldownTimeLabel}).
                       </div>
                     )}
                     <Button
@@ -8056,9 +8148,9 @@ export const ChatWorkspacePage: React.FC = () => {
                       className="w-full"
                     >
                       <KeyRound className="h-3.5 w-3.5" aria-hidden />
-                      <span>
-                        {isRequestCooldownActive && requestCooldownTimeLabel
-                          ? `Cooldown until ${requestCooldownTimeLabel}`
+                      <span className="tabular-nums">
+                        {isRequestCooldownActive && requestCooldownCountdown
+                          ? `Cooldown · ${requestCooldownCountdown.compactLabel}`
                           : 'Request citizen data access…'}
                       </span>
                     </Button>
@@ -9274,6 +9366,95 @@ export const ChatWorkspacePage: React.FC = () => {
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {/* Citizen active temporary data-access banner inside department chat */}
+              {isDepartmentRoom &&
+                user.role === 'citizen' &&
+                activeChannel &&
+                citizenActiveDeptGrants.length > 0 &&
+                (() => {
+                  const scopeNames: Record<string, string> = {
+                    national_id: 'National ID & document',
+                    face: 'Face photo (1-time view)',
+                    contact: 'Contact details',
+                    all: 'Full record (1-time face)',
+                  };
+                  return (
+                    <div className="relative z-10 border-b border-emerald-200 bg-emerald-50/95 px-4 py-2 text-xs text-emerald-950 backdrop-blur-xs dark:border-emerald-900/50 dark:bg-emerald-950/55 dark:text-emerald-100">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <ShieldCheck
+                            className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400"
+                            aria-hidden
+                          />
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-semibold">
+                              Temporary access active for {activeChannel.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">
+                              {citizenActiveDeptGrants.map((grant) => {
+                                const cd = formatRemainingCountdown(grant.expiresAt, privacyNowMs);
+                                return (
+                                  <span
+                                    key={grant.id}
+                                    className="inline-flex flex-wrap items-center gap-1.5"
+                                  >
+                                    <span className="font-medium">
+                                      {scopeNames[grant.scope] || grant.scope}
+                                    </span>
+                                    {cd && (
+                                      <span className="tabular-nums opacity-85">
+                                        · {cd.compactLabel}
+                                      </span>
+                                    )}
+                                    {citizenConfirmRevokeGrantId === grant.id ? (
+                                      <span className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={citizenRevokingGrantId === grant.id || !isOnline}
+                                          onClick={() => void handleCitizenRevokeDeptGrant(grant.id)}
+                                          className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                                        >
+                                          {citizenRevokingGrantId === grant.id
+                                            ? 'Revoking…'
+                                            : 'Confirm revoke'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setCitizenConfirmRevokeGrantId(null)}
+                                          className="text-[10px] font-semibold text-neutral-600 hover:underline dark:text-neutral-300"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={citizenRevokingGrantId !== null || !isOnline}
+                                        onClick={() => setCitizenConfirmRevokeGrantId(grant.id)}
+                                        className="font-semibold text-red-700 hover:underline disabled:opacity-50 dark:text-red-400"
+                                      >
+                                        Revoke access
+                                      </button>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                        <Link
+                          to="/settings"
+                          hash="privacy"
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 transition hover:bg-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/60 ${FOCUS_RING}`}
+                        >
+                          <Lock className="h-3 w-3" aria-hidden />
+                          <span>Privacy log</span>
+                        </Link>
                       </div>
                     </div>
                   );
@@ -12695,7 +12876,75 @@ export const ChatWorkspacePage: React.FC = () => {
         )}
 
       <Dialog
+        open={Boolean(pendingOneTimePreview)}
+        onOpenChange={(open) => {
+          if (!open) setPendingOneTimePreview(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        <DialogHeader onClose={() => setPendingOneTimePreview(null)}>
+          <DialogTitle className="text-base">
+            Open single-use {pendingOneTimePreview?.title?.toLowerCase() || 'photo'}?
+          </DialogTitle>
+          {pendingOneTimePreview?.subtitle && (
+            <DialogDescription>{pendingOneTimePreview.subtitle}</DialogDescription>
+          )}
+        </DialogHeader>
+        <DialogBody className="space-y-3 text-xs text-neutral-600 dark:text-neutral-300">
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/90 p-3 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
+            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
+            <div className="space-y-1">
+              <p className="font-semibold">This uses your 1 allowed face view</p>
+              <p className="text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-200/90">
+                As soon as the portrait opens, temporary face access is automatically revoked and a
+                4-hour cooldown applies before another request can be submitted for this citizen.
+              </p>
+            </div>
+          </div>
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            Once opened, only the explicit Close button closes the viewer so an accidental click outside does not waste your view.
+          </p>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPendingOneTimePreview(null)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              if (!pendingOneTimePreview) return;
+              const next = pendingOneTimePreview;
+              setPendingOneTimePreview(null);
+              setVerificationPreview({
+                url: next.url,
+                title: next.title,
+                subtitle: next.subtitle,
+                oneTimeUse: true,
+                citizenId: next.citizenId,
+                openedAtLabel: new Date().toLocaleString([], {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+              });
+            }}
+          >
+            <Eye className="h-3.5 w-3.5" aria-hidden />
+            <span>Open 1-time view</span>
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
         open={Boolean(verificationPreview)}
+        dismissible={!verificationPreview?.oneTimeUse}
         onOpenChange={(open) => {
           if (!open) {
             const wasOneTime = Boolean(verificationPreview?.oneTimeUse);
@@ -12754,9 +13003,11 @@ export const ChatWorkspacePage: React.FC = () => {
                   }
                 }}
                 wrapperClassName="pointer-events-none max-h-[68vh] w-full select-none"
-                className="pointer-events-none max-h-[68vh] w-full select-none object-contain"
+                className={`pointer-events-none max-h-[68vh] w-full select-none object-contain transition duration-150 ${
+                  previewPrivacyVeil ? 'scale-105 opacity-25 blur-2xl' : ''
+                }`}
               />
-              {user && (
+              {user && !previewPrivacyVeil && (
                 <div
                   aria-hidden
                   className="pointer-events-none absolute inset-0 flex select-none flex-col justify-between p-3"
@@ -12782,6 +13033,21 @@ export const ChatWorkspacePage: React.FC = () => {
                     </span>
                   </div>
                 </div>
+              )}
+              {previewPrivacyVeil && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewPrivacyVeil(false)}
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/65 px-4 text-center text-white backdrop-blur-md"
+                >
+                  <EyeOff className="h-6 w-6 text-amber-400" aria-hidden />
+                  <span className="text-xs font-semibold">
+                    Window unfocused · Portrait veiled for privacy
+                  </span>
+                  <span className="text-[11px] text-neutral-300">
+                    Click here or refocus window to continue viewing
+                  </span>
+                </button>
               )}
             </div>
           )}

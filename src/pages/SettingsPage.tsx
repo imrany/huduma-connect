@@ -96,6 +96,7 @@ import {clearAllOfflineCache} from '../lib/offlineDb.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {countGrantedRights, formatManagerRightsSummary} from '../lib/permissions.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
+import {formatRemainingCountdown, usePrivacyClock} from '../lib/privacyTiming.ts';
 import {
   getWebPushSupportState,
   isPushSubscribed,
@@ -255,6 +256,12 @@ export const SettingsPage: React.FC = () => {
   const [requestingDataExport, setRequestingDataExport] = useState(false);
   const [cancelingDataExport, setCancelingDataExport] = useState(false);
   const [revokingDeptGrantId, setRevokingDeptGrantId] = useState<number | null>(null);
+  const [confirmRevokeDeptGrantId, setConfirmRevokeDeptGrantId] = useState<number | null>(null);
+  const [deptAccessFilter, setDeptAccessFilter] = useState<
+    'all' | 'active' | 'revoked' | 'denied' | 'expired'
+  >('all');
+  const [showAllDeptAccess, setShowAllDeptAccess] = useState(false);
+  const privacyNowMs = usePrivacyClock(Boolean(user));
 
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap-status'],
@@ -824,6 +831,7 @@ export const SettingsPage: React.FC = () => {
   const handleRevokeMyDeptDataAccess = async (grantId: number) => {
     if (!user || revokingDeptGrantId !== null || !isOnline) return;
     setRevokingDeptGrantId(grantId);
+    setConfirmRevokeDeptGrantId(null);
     try {
       await api.revokeMyDepartmentDataAccess(grantId);
       await Promise.all([
@@ -3202,21 +3210,54 @@ export const SettingsPage: React.FC = () => {
 
             {(() => {
               const deptGrants = myDeptDataAccessQuery.data?.grants ?? [];
-              const activeCount = deptGrants.filter((g) => g.isActive).length;
+              const resolveGrantStatus = (
+                g: (typeof deptGrants)[number],
+              ): 'active' | 'revoked' | 'denied' | 'expired' => {
+                if (g.revokedAt) return 'revoked';
+                if (g.status === 'denied') return 'denied';
+                if (g.isActive && new Date(g.expiresAt).getTime() > privacyNowMs) return 'active';
+                return 'expired';
+              };
+              const counts = deptGrants.reduce(
+                (acc, g) => {
+                  acc[resolveGrantStatus(g)] += 1;
+                  return acc;
+                },
+                {active: 0, revoked: 0, denied: 0, expired: 0},
+              );
+              const filteredGrants =
+                deptAccessFilter === 'all'
+                  ? deptGrants
+                  : deptGrants.filter((g) => resolveGrantStatus(g) === deptAccessFilter);
+              const visibleGrants = showAllDeptAccess
+                ? filteredGrants
+                : filteredGrants.slice(0, 12);
+              const hasMoreGrants = filteredGrants.length > 12;
               const scopeNames: Record<string, string> = {
                 national_id: 'National ID & document',
                 face: 'Face portrait (1-time view)',
                 contact: 'Contact details',
                 all: 'Full record (1-time face)',
               };
+              const filterOptions: Array<{
+                id: 'all' | 'active' | 'revoked' | 'denied' | 'expired';
+                label: string;
+                count: number;
+              }> = [
+                {id: 'all', label: 'All', count: deptGrants.length},
+                {id: 'active', label: 'Active', count: counts.active},
+                {id: 'revoked', label: 'Revoked', count: counts.revoked},
+                {id: 'expired', label: 'Expired', count: counts.expired},
+                {id: 'denied', label: 'Denied', count: counts.denied},
+              ];
               return (
                 <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-semibold text-neutral-900 dark:text-white">
                       Department access activity
-                      {activeCount > 0 && (
+                      {counts.active > 0 && (
                         <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          {activeCount} active
+                          {counts.active} active
                         </span>
                       )}
                     </div>
@@ -3224,6 +3265,45 @@ export const SettingsPage: React.FC = () => {
                       Auto-revokes after 30 mins · Face photo is 1-time view
                     </span>
                   </div>
+                  {deptGrants.length > 0 && (
+                    <div
+                      role="tablist"
+                      aria-label="Filter department access records"
+                      className="mt-2.5 flex flex-wrap gap-1.5"
+                    >
+                      {filterOptions
+                        .filter((opt) => opt.id === 'all' || opt.count > 0)
+                        .map((opt) => {
+                          const selected = deptAccessFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={selected}
+                              onClick={() => {
+                                setDeptAccessFilter(opt.id);
+                                setShowAllDeptAccess(false);
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+                                selected
+                                  ? 'border-red-600 bg-red-600 text-white'
+                                  : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 hover:text-black dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:border-neutral-600'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              <span
+                                className={`tabular-nums ${
+                                  selected ? 'text-white/90' : 'text-neutral-400 dark:text-neutral-500'
+                                }`}
+                              >
+                                ({opt.count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                   {myDeptDataAccessQuery.isLoading ? (
                     <p className="mt-2 text-neutral-500 dark:text-neutral-400">
                       Loading access records…
@@ -3232,79 +3312,131 @@ export const SettingsPage: React.FC = () => {
                     <p className="mt-2 text-neutral-500 dark:text-neutral-400">
                       No service department has requested access to your protected details.
                     </p>
+                  ) : visibleGrants.length === 0 ? (
+                    <p className="mt-3 text-neutral-500 dark:text-neutral-400">
+                      No {deptAccessFilter} access records found.
+                    </p>
                   ) : (
-                    <ul className="mt-3 divide-y divide-neutral-200/70 dark:divide-neutral-800">
-                      {deptGrants.slice(0, 12).map((grant) => {
-                        const statusLabel = grant.isActive
-                          ? 'Active'
-                          : grant.revokedAt
-                            ? 'Revoked'
-                            : grant.status === 'denied'
-                              ? 'Denied'
-                              : 'Expired';
-                        return (
-                          <li
-                            key={grant.id}
-                            className="flex flex-wrap items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                    <>
+                      <ul className="mt-3 divide-y divide-neutral-200/70 dark:divide-neutral-800">
+                        {visibleGrants.map((grant) => {
+                          const status = resolveGrantStatus(grant);
+                          const statusLabel =
+                            status === 'active'
+                              ? 'Active'
+                              : status === 'revoked'
+                                ? 'Revoked'
+                                : status === 'denied'
+                                  ? 'Denied'
+                                  : 'Expired';
+                          const countdown =
+                            status === 'active'
+                              ? formatRemainingCountdown(grant.expiresAt, privacyNowMs)
+                              : null;
+                          const isConfirming = confirmRevokeDeptGrantId === grant.id;
+                          return (
+                            <li
+                              key={grant.id}
+                              className="flex flex-wrap items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
+                                  <span>{grant.channelName || 'Department'}</span>
+                                  <span className="text-neutral-400">·</span>
+                                  <span className="text-red-600 dark:text-red-400">
+                                    {scopeNames[grant.scope] || grant.scope}
+                                  </span>
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      status === 'active'
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : status === 'denied'
+                                          ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                          : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                                    }`}
+                                  >
+                                    {statusLabel}
+                                  </span>
+                                </div>
+                                <p className="text-neutral-600 dark:text-neutral-400">
+                                  {grant.requestedByName ? `${grant.requestedByName}: ` : ''}
+                                  {grant.reason}
+                                </p>
+                                <div className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                                  Requested {new Date(grant.createdAt).toLocaleString()} · Views:{' '}
+                                  {grant.accessCount}
+                                  {status === 'active' && countdown
+                                    ? ` · ${countdown.compactLabel} (until ${countdown.clockLabel})`
+                                    : grant.revokedAt
+                                      ? ` · Revoked ${new Date(grant.revokedAt).toLocaleTimeString([], {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })}`
+                                      : ''}
+                                </div>
+                              </div>
+                              {status === 'active' && (
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {isConfirming ? (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="primary"
+                                        disabled={revokingDeptGrantId === grant.id || !isOnline}
+                                        onClick={() => void handleRevokeMyDeptDataAccess(grant.id)}
+                                        className="bg-red-600 text-white hover:bg-red-700"
+                                      >
+                                        <Lock className="h-3 w-3" aria-hidden />
+                                        <span>
+                                          {revokingDeptGrantId === grant.id
+                                            ? 'Revoking…'
+                                            : 'Confirm revoke'}
+                                        </span>
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={revokingDeptGrantId === grant.id}
+                                        onClick={() => setConfirmRevokeDeptGrantId(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="outline"
+                                      disabled={revokingDeptGrantId !== null || !isOnline}
+                                      onClick={() => setConfirmRevokeDeptGrantId(grant.id)}
+                                      className="shrink-0 border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                                    >
+                                      <Lock className="h-3 w-3" aria-hidden />
+                                      <span>Revoke access</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {hasMoreGrants && (
+                        <div className="mt-3 border-t border-neutral-200/70 pt-2.5 dark:border-neutral-800">
+                          <button
+                            type="button"
+                            onClick={() => setShowAllDeptAccess((v) => !v)}
+                            className="text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400"
                           >
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-neutral-900 dark:text-neutral-100">
-                                <span>{grant.channelName || 'Department'}</span>
-                                <span className="text-neutral-400">·</span>
-                                <span className="text-red-600 dark:text-red-400">
-                                  {scopeNames[grant.scope] || grant.scope}
-                                </span>
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                    grant.isActive
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                      : grant.status === 'denied'
-                                        ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                                        : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                                  }`}
-                                >
-                                  {statusLabel}
-                                </span>
-                              </div>
-                              <p className="text-neutral-600 dark:text-neutral-400">
-                                {grant.requestedByName ? `${grant.requestedByName}: ` : ''}
-                                {grant.reason}
-                              </p>
-                              <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                                Requested {new Date(grant.createdAt).toLocaleString()} · Views:{' '}
-                                {grant.accessCount}
-                                {grant.isActive
-                                  ? ` · Expires ${new Date(grant.expiresAt).toLocaleTimeString([], {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}`
-                                  : grant.revokedAt
-                                    ? ` · Revoked ${new Date(grant.revokedAt).toLocaleTimeString([], {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })}`
-                                    : ''}
-                              </div>
-                            </div>
-                            {grant.isActive && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="outline"
-                                disabled={revokingDeptGrantId === grant.id || !isOnline}
-                                onClick={() => void handleRevokeMyDeptDataAccess(grant.id)}
-                                className="shrink-0 border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                              >
-                                <Lock className="h-3 w-3" aria-hidden />
-                                <span>
-                                  {revokingDeptGrantId === grant.id ? 'Revoking…' : 'Revoke access'}
-                                </span>
-                              </Button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                            {showAllDeptAccess
+                              ? 'Show latest 12 entries'
+                              : `Show all ${filteredGrants.length} access records`}
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );

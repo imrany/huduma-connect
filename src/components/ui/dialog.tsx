@@ -11,6 +11,7 @@ interface DialogProps {
   children: React.ReactNode;
   maxWidthClassName?: string;
   fullScreen?: boolean;
+  dismissible?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -21,6 +22,7 @@ export const Dialog: React.FC<DialogProps> = ({
   children,
   maxWidthClassName = 'max-w-lg',
   fullScreen = false,
+  dismissible = true,
   className,
   style,
 }) => {
@@ -31,7 +33,7 @@ export const Dialog: React.FC<DialogProps> = ({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && dismissible) {
         onOpenChange(false);
       }
     };
@@ -40,7 +42,7 @@ export const Dialog: React.FC<DialogProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, dismissible]);
 
   return (
     <AnimatePresence>
@@ -50,7 +52,9 @@ export const Dialog: React.FC<DialogProps> = ({
           animate={{opacity: 1}}
           exit={{opacity: 0}}
           transition={{duration: 0.14}}
-          onClick={() => onOpenChange(false)}
+          onClick={() => {
+            if (dismissible) onOpenChange(false);
+          }}
           className={cn(
             'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs',
             fullScreen ? 'p-0' : 'p-3 sm:p-4',

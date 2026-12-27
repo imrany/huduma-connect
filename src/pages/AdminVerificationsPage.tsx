@@ -7,6 +7,7 @@ import {
   EyeOff,
   FileCheck2,
   Phone,
+  Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -32,8 +33,10 @@ import {
 } from '../lib/adminHelpers.ts';
 import {api, maskValue} from '../lib/api.ts';
 import {formatKenyanNationalIdKind} from '../lib/nationalId.ts';
+import {formatRemainingCountdown, usePrivacyClock} from '../lib/privacyTiming.ts';
 
 type QueueFilter = 'all' | 'national_id' | 'phone' | 'exports' | 'desk_access';
+type DeptAccessStatusFilter = 'all' | 'active' | 'revoked' | 'denied' | 'expired';
 
 const DATA_ACCESS_SCOPE_LABELS: Record<string, string> = {
   national_id: 'National ID',
@@ -57,9 +60,13 @@ export const AdminVerificationsPage: React.FC = () => {
   const {isBusy, runAction} = useAdminActions();
 
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
+  const [deptAccessStatusFilter, setDeptAccessStatusFilter] =
+    useState<DeptAccessStatusFilter>('all');
+  const [deptAccessSearch, setDeptAccessSearch] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [nidReviewNotes, setNidReviewNotes] = useState<Record<number, string>>({});
   const [exportReviewNotes, setExportReviewNotes] = useState<Record<number, string>>({});
+  const privacyNowMs = usePrivacyClock(ready && (queueFilter === 'all' || queueFilter === 'desk_access'));
 
   const toggleReveal = (key: string) =>
     setRevealedIds((prev) => ({...prev, [key]: !prev[key]}));
@@ -92,8 +99,11 @@ export const AdminVerificationsPage: React.FC = () => {
 
   const deptAccessGrants = data?.departmentDataAccessRequests || [];
   const activeDeptGrants = useMemo(
-    () => deptAccessGrants.filter((g) => g.isActive),
-    [deptAccessGrants],
+    () =>
+      deptAccessGrants.filter(
+        (g) => g.isActive && !g.revokedAt && new Date(g.expiresAt).getTime() > privacyNowMs,
+      ),
+    [deptAccessGrants, privacyNowMs],
   );
 
   if (!ready) return null;
@@ -730,101 +740,227 @@ export const AdminVerificationsPage: React.FC = () => {
       )}
 
       {/* Purpose-bound Department Data Access Log */}
-      {showDeskAccessSection && (
-        <AdminSection
-          title={`Department citizen data access log (${activeDeptGrants.length} active)`}
-          description="Purpose-bound verification data grants requested by service desks (automatically revoked after 30 minutes, with a 4-hour timeout between requests). Revoke any grant immediately if needed."
-        >
-          {deptAccessGrants.length === 0 ? (
-            <AdminEmptyState>No department citizen data access requests recorded.</AdminEmptyState>
-          ) : (
-            <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
-              {deptAccessGrants.map((grant) => {
-                const key = `grant-${grant.id}`;
-                const busy = isBusy(key) || !isOnline;
-                const statusLabel = grant.revokedAt
-                  ? 'Revoked'
-                  : grant.status === 'denied'
-                    ? 'Denied'
-                    : grant.isActive
-                      ? 'Active'
-                      : 'Expired';
+      {showDeskAccessSection &&
+        (() => {
+          const resolveGrantStatus = (
+            g: (typeof deptAccessGrants)[number],
+          ): Exclude<DeptAccessStatusFilter, 'all'> => {
+            if (g.revokedAt) return 'revoked';
+            if (g.status === 'denied') return 'denied';
+            if (g.isActive && new Date(g.expiresAt).getTime() > privacyNowMs) return 'active';
+            return 'expired';
+          };
 
-                return (
-                  <li
-                    key={grant.id}
-                    className="flex flex-wrap items-start justify-between gap-4 px-3 py-3.5 text-xs"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-neutral-950 dark:text-white">
-                          {grant.channelName || `Desk #${grant.channelId}`}
-                        </span>
-                        <span className="text-neutral-400">requested</span>
-                        <span className="font-semibold text-red-600 dark:text-red-400">
-                          {DATA_ACCESS_SCOPE_LABELS[grant.scope] || grant.scope}
-                        </span>
-                        <span className="text-neutral-400">for</span>
-                        <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                          {grant.citizenName || `Citizen #${grant.citizenId}`}
-                        </span>
-                      </div>
-                      <p className="text-neutral-600 dark:text-neutral-400">
-                        {DATA_ACCESS_PURPOSE_LABELS[grant.purpose] || grant.purpose}: {grant.reason}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
-                        <span>Officer: {grant.requestedByName || `User #${grant.requestedById}`}</span>
-                        <span className="tabular-nums">
-                          Views: {grant.accessCount} · Expires {formatAdminDateTime(grant.expiresAt)}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 font-semibold ${
-                            statusLabel === 'Active'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : statusLabel === 'Denied' || statusLabel === 'Revoked'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-neutral-500'
-                          }`}
-                        >
-                          {statusLabel === 'Active' ? (
-                            <ShieldCheck className="h-3 w-3" aria-hidden />
-                          ) : statusLabel === 'Denied' ? (
-                            <AlertTriangle className="h-3 w-3" aria-hidden />
-                          ) : (
-                            <FileCheck2 className="h-3 w-3" aria-hidden />
-                          )}
-                          <span>{statusLabel}</span>
-                        </span>
-                      </div>
-                    </div>
+          const searchNeedle = deptAccessSearch.trim().toLowerCase();
+          const searchMatchedGrants = !searchNeedle
+            ? deptAccessGrants
+            : deptAccessGrants.filter((g) =>
+                [
+                  g.channelName || `Desk #${g.channelId}`,
+                  g.citizenName || `Citizen #${g.citizenId}`,
+                  g.requestedByName || `User #${g.requestedById}`,
+                  DATA_ACCESS_SCOPE_LABELS[g.scope] || g.scope,
+                  DATA_ACCESS_PURPOSE_LABELS[g.purpose] || g.purpose,
+                  g.reason,
+                ].some((field) => field?.toLowerCase().includes(searchNeedle)),
+              );
 
-                    {canManageUsers && grant.isActive && (
-                      <AdminConfirmButton
-                        label="Revoke access"
-                        confirmLabel="Confirm revoke"
-                        icon={<Ban className="h-3.5 w-3.5" />}
-                        disabled={busy}
-                        onConfirm={() =>
-                          runAction(
-                            key,
-                            async () => {
-                              await api.revokeAdminDepartmentDataAccess(grant.id);
-                              await refreshAll();
-                              return 'Revoked temporary department data access.';
-                            },
-                            'Failed to revoke department data access',
-                            'warning',
-                          )
-                        }
-                      />
-                    )}
-                  </li>
+          const statusCounts = searchMatchedGrants.reduce(
+            (acc, g) => {
+              acc[resolveGrantStatus(g)] += 1;
+              return acc;
+            },
+            {active: 0, revoked: 0, denied: 0, expired: 0},
+          );
+
+          const visibleDeptGrants =
+            deptAccessStatusFilter === 'all'
+              ? searchMatchedGrants
+              : searchMatchedGrants.filter(
+                  (g) => resolveGrantStatus(g) === deptAccessStatusFilter,
                 );
-              })}
-            </ul>
-          )}
-        </AdminSection>
-      )}
+
+          const statusOptions: Array<{
+            id: DeptAccessStatusFilter;
+            label: string;
+            count: number;
+          }> = [
+            {id: 'all', label: 'All', count: searchMatchedGrants.length},
+            {id: 'active', label: 'Active', count: statusCounts.active},
+            {id: 'revoked', label: 'Revoked', count: statusCounts.revoked},
+            {id: 'expired', label: 'Expired', count: statusCounts.expired},
+            {id: 'denied', label: 'Denied', count: statusCounts.denied},
+          ];
+
+          return (
+            <AdminSection
+              title={`Department citizen data access log (${activeDeptGrants.length} active)`}
+              description="Purpose-bound verification data grants requested by service desks (automatically revoked after 30 minutes, with a 4-hour timeout between requests). Revoke any grant immediately if needed."
+            >
+              {deptAccessGrants.length === 0 ? (
+                <AdminEmptyState>No department citizen data access requests recorded.</AdminEmptyState>
+              ) : (
+                <>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      role="tablist"
+                      aria-label="Filter desk data access records"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {statusOptions
+                        .filter((opt) => opt.id === 'all' || opt.count > 0)
+                        .map((opt) => {
+                          const selected = deptAccessStatusFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={selected}
+                              onClick={() => setDeptAccessStatusFilter(opt.id)}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                selected
+                                  ? 'border-red-600 bg-red-600 text-white'
+                                  : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              <span
+                                className={`font-mono text-[10px] tabular-nums ${
+                                  selected ? 'text-white/90' : 'text-neutral-500 dark:text-neutral-400'
+                                }`}
+                              >
+                                ({opt.count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search
+                        aria-hidden
+                        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400"
+                      />
+                      <Input
+                        type="search"
+                        value={deptAccessSearch}
+                        onChange={(e) => setDeptAccessSearch(e.target.value)}
+                        placeholder="Filter desk, citizen, officer…"
+                        aria-label="Search desk data access log"
+                        className="h-8 pl-8 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {visibleDeptGrants.length === 0 ? (
+                    <AdminEmptyState>
+                      No department data access records match your filter.
+                    </AdminEmptyState>
+                  ) : (
+                    <ul
+                      className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}
+                    >
+                      {visibleDeptGrants.map((grant) => {
+                        const key = `grant-${grant.id}`;
+                        const busy = isBusy(key) || !isOnline;
+                        const status = resolveGrantStatus(grant);
+                        const statusLabel =
+                          status === 'active'
+                            ? 'Active'
+                            : status === 'revoked'
+                              ? 'Revoked'
+                              : status === 'denied'
+                                ? 'Denied'
+                                : 'Expired';
+                        const countdown =
+                          status === 'active'
+                            ? formatRemainingCountdown(grant.expiresAt, privacyNowMs)
+                            : null;
+
+                        return (
+                          <li
+                            key={grant.id}
+                            className="flex flex-wrap items-start justify-between gap-4 px-3 py-3.5 text-xs"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-neutral-950 dark:text-white">
+                                  {grant.channelName || `Desk #${grant.channelId}`}
+                                </span>
+                                <span className="text-neutral-400">requested</span>
+                                <span className="font-semibold text-red-600 dark:text-red-400">
+                                  {DATA_ACCESS_SCOPE_LABELS[grant.scope] || grant.scope}
+                                </span>
+                                <span className="text-neutral-400">for</span>
+                                <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                                  {grant.citizenName || `Citizen #${grant.citizenId}`}
+                                </span>
+                              </div>
+                              <p className="text-neutral-600 dark:text-neutral-400">
+                                {DATA_ACCESS_PURPOSE_LABELS[grant.purpose] || grant.purpose}:{' '}
+                                {grant.reason}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                <span>
+                                  Officer: {grant.requestedByName || `User #${grant.requestedById}`}
+                                </span>
+                                <span className="tabular-nums">
+                                  Views: {grant.accessCount} ·{' '}
+                                  {countdown
+                                    ? `${countdown.compactLabel} (expires ${formatAdminDateTime(grant.expiresAt)})`
+                                    : `Expires ${formatAdminDateTime(grant.expiresAt)}`}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 font-semibold ${
+                                    status === 'active'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : status === 'denied' || status === 'revoked'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-neutral-500'
+                                  }`}
+                                >
+                                  {status === 'active' ? (
+                                    <ShieldCheck className="h-3 w-3" aria-hidden />
+                                  ) : status === 'denied' ? (
+                                    <AlertTriangle className="h-3 w-3" aria-hidden />
+                                  ) : (
+                                    <FileCheck2 className="h-3 w-3" aria-hidden />
+                                  )}
+                                  <span>{statusLabel}</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            {canManageUsers && status === 'active' && (
+                              <AdminConfirmButton
+                                label="Revoke access"
+                                confirmLabel="Confirm revoke"
+                                icon={<Ban className="h-3.5 w-3.5" />}
+                                disabled={busy}
+                                onConfirm={() =>
+                                  runAction(
+                                    key,
+                                    async () => {
+                                      await api.revokeAdminDepartmentDataAccess(grant.id);
+                                      await refreshAll();
+                                      return 'Revoked temporary department data access.';
+                                    },
+                                    'Failed to revoke department data access',
+                                    'warning',
+                                  )
+                                }
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+            </AdminSection>
+          );
+        })()}
     </AdminLayout>
   );
 };
