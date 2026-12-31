@@ -244,9 +244,9 @@ export const AdminSponsorsPage: React.FC = () => {
 
   return (
     <AdminLayout
-      title="Sponsors & ads"
-      description="Manage Huduma funding partners, public logo carousel profiles, and time-aware chatroom ad campaigns."
-      breadcrumbs={[{label: 'Operations'}, {label: 'Sponsors & ads'}]}
+      title="Sponsors & partners"
+      description="Manage Huduma funding partners, public logo carousel profiles, and directory, event, and waiting-area sponsorships."
+      breadcrumbs={[{label: 'Operations'}, {label: 'Sponsors & partners'}]}
       onRefresh={() => void refetch()}
       isRefreshing={isFetching}
       updatedAt={dataUpdatedAt}
@@ -415,7 +415,7 @@ export const AdminSponsorsPage: React.FC = () => {
                 <div className="space-y-3">
                   <p>
                     No sponsors added yet. Feature local businesses and civic partners on the centre
-                    page and run time-aware chatroom ads.
+                    directory, checklists, and outreach events.
                   </p>
                   <Link
                     to="/admin/sponsors/new"
@@ -640,8 +640,8 @@ export const AdminSponsorsPage: React.FC = () => {
                 <div className="space-y-3">
                   <p>
                     {sponsors.length === 0
-                      ? 'Add a partner first, then launch time-aware ads across Huduma chatrooms.'
-                      : 'No ad campaigns yet. Create your first campaign to run sponsored banners and inline cards.'}
+                      ? 'Add a partner first, then launch directory, event, and waiting-area sponsorships.'
+                      : 'No sponsorship campaigns yet. Create your first campaign to feature partner offers alongside directory pages and events.'}
                   </p>
                   {sponsors.length > 0 ? (
                     <Link
@@ -766,7 +766,7 @@ export const AdminSponsorsPage: React.FC = () => {
                           </div>
                           <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                             {c.targetChannelSlugs.length === 0
-                              ? 'All chatrooms'
+                              ? 'All service desks'
                               : c.targetChannelSlugs.map((slug) => `#${slug}`).join(', ')}
                           </div>
                           {(c.targetAudiences.length > 0 || c.targetCounties.length > 0) && (
@@ -835,8 +835,8 @@ export const AdminSponsorsPage: React.FC = () => {
       {/* TAB 3: SIMULATOR */}
       {tab === 'simulator' && (
         <AdminSection
-          title="Context-aware ads simulator"
-          description="Test which sponsor ad wins for any date, Kenyan public holiday, Nairobi time, audience segment, county, device, chatroom, or live centre event."
+          title="Context-aware sponsorship simulator"
+          description="Test which sponsor placement wins for any date, Kenyan public holiday, Nairobi time, audience segment, county, device, service desk, or live centre event."
           actions={
             <Button
               type="button"
@@ -1129,8 +1129,8 @@ export const AdminSponsorsPage: React.FC = () => {
                     </div>
                   ) : (
                     <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                      No eligible ad matches this exact date, time, audience, event, placement, and
-                      chatroom.
+                      No eligible placement matches this exact date, time, audience, event, and
+                      service desk.
                     </p>
                   )}
                 </div>

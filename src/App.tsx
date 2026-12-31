@@ -21,6 +21,7 @@ import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
 import {PushNotificationReminder} from './components/PushNotificationReminder.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
+import {LanguageProvider} from './context/LanguageContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
@@ -672,9 +673,9 @@ const posterRoute = createRoute({
   path: '/poster',
   validateSearch: (
     search: Record<string, unknown>,
-  ): {type?: 'centre' | 'department'; dept?: string} => {
-    const out: {type?: 'centre' | 'department'; dept?: string} = {};
-    if (search.type === 'centre' || search.type === 'department') {
+  ): {type?: 'centre' | 'department' | 'pack'; dept?: string} => {
+    const out: {type?: 'centre' | 'department' | 'pack'; dept?: string} = {};
+    if (search.type === 'centre' || search.type === 'department' || search.type === 'pack') {
       out.type = search.type;
     }
     if (typeof search.dept === 'string' && search.dept.trim()) {
@@ -819,14 +820,16 @@ export default function App() {
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <MotionConfig reducedMotion="user">
-          <ToastProvider>
-            <HudumaProvider>
-              <RouterProvider router={router} />
-              <FaceCaptureModal />
-              <OfflineNoticeDialog />
-              <Toaster />
-            </HudumaProvider>
-          </ToastProvider>
+          <LanguageProvider>
+            <ToastProvider>
+              <HudumaProvider>
+                <RouterProvider router={router} />
+                <FaceCaptureModal />
+                <OfflineNoticeDialog />
+                <Toaster />
+              </HudumaProvider>
+            </ToastProvider>
+          </LanguageProvider>
         </MotionConfig>
       </QueryClientProvider>
     </AppErrorBoundary>

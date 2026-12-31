@@ -82,7 +82,7 @@ export const PartnerLogoCarousel: React.FC<{
                 Supported by partners &amp; sponsors
               </h2>
               <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                Add local sponsors to display their logo carousel here and run time-aware chatroom ads.
+                Add local sponsors to display their logo carousel here and support directory placements, events, and waiting-area campaigns.
               </p>
             </div>
           </div>

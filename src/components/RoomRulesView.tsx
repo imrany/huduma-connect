@@ -89,7 +89,7 @@ export const RoomRulesContent: React.FC<{
   const isCustomRoom = channel.roomType === 'custom';
   const isDept = !channel.isGeneral && !isCustomRoom;
   const accent = isDept && channel.accentColor ? channel.accentColor : '#DC2626';
-  const centreName = branding?.centerName || 'Huduma Hub';
+  const centreName = branding?.centerName || 'Huduma Guide';
   const rulesList = parseRoomRules(channel.rules);
   const servicesList = isDept ? parseServicesList(channel.servicesOffered) : [];
   const deskLocation = [

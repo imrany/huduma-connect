@@ -4,18 +4,24 @@ import {
   ArrowLeft,
   Building2,
   Download,
+  LayoutGrid,
   Pencil,
   Printer,
   ShieldCheck,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
+import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Select} from '../components/ui/input.tsx';
 import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {
+  HUDUMA_CONTACT_CHANNELS,
+  matchCharterDepartment,
+} from '../data/hudumaServiceCharter.ts';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
@@ -25,6 +31,8 @@ import {
   getPosterDefaults,
   type PosterTargetMode,
 } from '../lib/posterHelpers.ts';
+
+type StudioMode = PosterTargetMode | 'pack';
 
 export const PosterStudioPage: React.FC = () => {
   const navigate = useNavigate();
@@ -50,7 +58,8 @@ export const PosterStudioPage: React.FC = () => {
   const isCentreLeadership = user?.role === 'admin' || user?.role === 'manager';
   const isDeptOfficer = user?.role === 'department';
 
-  const [posterMode, setPosterMode] = useState<PosterTargetMode>('centre');
+  const [studioMode, setStudioMode] = useState<StudioMode>('centre');
+  const posterMode: PosterTargetMode = studioMode === 'department' ? 'department' : 'centre';
   const [selectedDeptSlug, setSelectedDeptSlug] = useState<string>('');
   const [downloadingPng, setDownloadingPng] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -85,22 +94,27 @@ export const PosterStudioPage: React.FC = () => {
   useEffect(() => {
     if (!user) return;
     if (isDeptOfficer) {
-      setPosterMode('department');
+      setStudioMode('department');
       const own = departments.find((d) => d.id === user.departmentId) || departments[0];
       if (own) setSelectedDeptSlug(own.slug);
       return;
     }
 
     if (isCentreLeadership) {
-      if (searchParams?.type === 'department' || searchParams?.dept) {
-        setPosterMode('department');
+      if (searchParams?.type === 'pack') {
+        setStudioMode('pack');
+        if (departments.length > 0 && !selectedDeptSlug) {
+          setSelectedDeptSlug(departments[0].slug);
+        }
+      } else if (searchParams?.type === 'department' || searchParams?.dept) {
+        setStudioMode('department');
         if (searchParams.dept && departments.some((d) => d.slug === searchParams.dept)) {
           setSelectedDeptSlug(searchParams.dept);
         } else if (departments.length > 0 && !selectedDeptSlug) {
           setSelectedDeptSlug(departments[0].slug);
         }
       } else {
-        setPosterMode('centre');
+        setStudioMode('centre');
         if (departments.length > 0 && !selectedDeptSlug) {
           setSelectedDeptSlug(departments[0].slug);
         }
@@ -208,39 +222,42 @@ export const PosterStudioPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {(posterMode === 'centre'
-                ? hasAdminRight(user, 'canManageSettings')
-                : isDeptOfficer ||
-                  hasAdminRight(user, 'canManageSettings') ||
-                  hasAdminRight(user, 'canManageDepartments')) && (
+              {studioMode !== 'pack' &&
+                (posterMode === 'centre'
+                  ? hasAdminRight(user, 'canManageSettings')
+                  : isDeptOfficer ||
+                    hasAdminRight(user, 'canManageSettings') ||
+                    hasAdminRight(user, 'canManageDepartments')) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={openEditorPage}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit Poster</span>
+                  </Button>
+                )}
+              {studioMode !== 'pack' && (
                 <Button
-                  type="button"
                   variant="outline"
                   size="sm"
-                  onClick={openEditorPage}
+                  onClick={() => void handleDownloadPng()}
+                  disabled={downloadingPng || (studioMode === 'department' && !activeDept)}
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit Poster</span>
+                  <Download className="h-3.5 w-3.5" style={{color: activeAccent}} />
+                  <span>{downloadingPng ? 'Rendering...' : 'Download PNG'}</span>
                 </Button>
               )}
               <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void handleDownloadPng()}
-                disabled={downloadingPng || (posterMode === 'department' && !activeDept)}
-              >
-                <Download className="h-3.5 w-3.5" style={{color: activeAccent}} />
-                <span>{downloadingPng ? 'Rendering...' : 'Download PNG'}</span>
-              </Button>
-              <Button
                 size="sm"
                 onClick={handlePrint}
-                disabled={posterMode === 'department' && !activeDept}
+                disabled={studioMode === 'department' && !activeDept}
                 style={{backgroundColor: activeAccent, borderColor: activeAccent}}
                 className="text-white hover:opacity-90"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>Print A4 Poster</span>
+                <span>{studioMode === 'pack' ? 'Print All Counters' : 'Print A4 Poster'}</span>
               </Button>
             </div>
           </div>
@@ -262,9 +279,9 @@ export const PosterStudioPage: React.FC = () => {
                 <div className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-950">
                   <button
                     type="button"
-                    onClick={() => setPosterMode('centre')}
+                    onClick={() => setStudioMode('centre')}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      posterMode === 'centre'
+                      studioMode === 'centre'
                         ? 'bg-red-600 text-white'
                         : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
                     }`}
@@ -274,22 +291,34 @@ export const PosterStudioPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPosterMode('department')}
+                    onClick={() => setStudioMode('department')}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      posterMode === 'department'
+                      studioMode === 'department'
                         ? 'text-white'
                         : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
                     }`}
                     style={
-                      posterMode === 'department' ? {backgroundColor: activeAccent} : undefined
+                      studioMode === 'department' ? {backgroundColor: activeAccent} : undefined
                     }
                   >
                     <Building2 className="h-3.5 w-3.5" />
                     <span>Counter</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setStudioMode('pack')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      studioMode === 'pack'
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
+                        : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    <span>All Pack</span>
+                  </button>
                 </div>
 
-                {posterMode === 'department' && departments.length > 0 && (
+                {studioMode === 'department' && departments.length > 0 && (
                   <Select
                     value={activeDept?.slug || ''}
                     onChange={(e) => setSelectedDeptSlug(e.target.value)}
@@ -327,7 +356,101 @@ export const PosterStudioPage: React.FC = () => {
                 <Skeleton className="h-3 w-40" />
               </div>
             </div>
-          ) : posterMode === 'department' && !activeDept ? (
+          ) : studioMode === 'pack' ? (
+            <div className="space-y-4 print:space-y-3">
+              <div className="print:mb-2">
+                <h2 className="font-display text-lg font-bold text-black dark:text-white print:text-black">
+                  {branding?.centerLocation || 'Huduma Centre'} — All-Counters QR Pack
+                </h2>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400 print:text-neutral-700">
+                  Scan to view required documents, Service Charter turnaround timelines, and
+                  cashless eCitizen fees. Helpline: {HUDUMA_CONTACT_CHANNELS.helpline}.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2 print:gap-3">
+                {/* Main Entrance card */}
+                <article className="flex items-center justify-between gap-4 rounded-xl border border-neutral-300 bg-white p-4 text-black break-inside-avoid print:border-neutral-400">
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-red-600">
+                      Main Entrance
+                    </div>
+                    <h3 className="font-display text-base font-bold leading-snug text-black">
+                      Full Service Directory
+                    </h3>
+                    <p className="text-xs leading-relaxed text-neutral-600">
+                      Search every counter, check required documents before queueing, and confirm
+                      official fees.
+                    </p>
+                    <p className="pt-1 text-[11px] font-medium text-neutral-500">
+                      Helpline {HUDUMA_CONTACT_CHANNELS.helpline} · Cashless via eCitizen
+                    </p>
+                  </div>
+                  <div className="shrink-0 rounded-lg border border-neutral-200 bg-white p-1.5">
+                    <QrCodeSvg
+                      value={`${window.location.origin}/centre`}
+                      size={112}
+                      fgColor="#000000"
+                      bgColor="#FFFFFF"
+                      className="h-24 w-24"
+                      ariaLabel="Main entrance Service Directory QR code"
+                    />
+                  </div>
+                </article>
+
+                {departments.map((dept) => {
+                  const matched = matchCharterDepartment({
+                    name: dept.name,
+                    shortCode: dept.shortCode,
+                    slug: dept.slug,
+                    description: dept.description,
+                  });
+                  const serviceCount = matched?.services.length ?? 0;
+                  const counterLabel = dept.counterNumber
+                    ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                    : dept.shortCode;
+                  return (
+                    <article
+                      key={dept.id}
+                      className="flex items-center justify-between gap-4 rounded-xl border border-neutral-300 bg-white p-4 text-black break-inside-avoid print:border-neutral-400"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-neutral-600">
+                          {counterLabel} · {dept.shortCode}
+                        </div>
+                        <h3 className="font-display text-base font-bold leading-snug text-black">
+                          {dept.name}
+                        </h3>
+                        <p className="text-xs leading-relaxed text-neutral-600">
+                          {serviceCount > 0
+                            ? `${serviceCount} chartered ${serviceCount === 1 ? 'service' : 'services'} with checklists & official fees.`
+                            : 'Scan for counter services, requirements, and guidance.'}
+                        </p>
+                        <p className="pt-1 text-[11px] font-medium text-neutral-500">
+                          Helpline {HUDUMA_CONTACT_CHANNELS.helpline} · Cashless via eCitizen
+                        </p>
+                      </div>
+                      <div className="shrink-0 rounded-lg border border-neutral-200 bg-white p-1.5">
+                        <QrCodeSvg
+                          value={`${window.location.origin}/departments/${dept.slug}`}
+                          size={112}
+                          fgColor="#000000"
+                          bgColor="#FFFFFF"
+                          className="h-24 w-24"
+                          ariaLabel={`${dept.name} counter QR code`}
+                        />
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {departments.length === 0 && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 print:hidden">
+                  Add approved department counters in Admin &rarr; Service desks to include them in
+                  this printable pack.
+                </p>
+              )}
+            </div>
+          ) : studioMode === 'department' && !activeDept ? (
             <Card className="mx-auto max-w-[680px] p-12 text-center">
               <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
               <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">

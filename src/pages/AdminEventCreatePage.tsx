@@ -307,7 +307,7 @@ export const AdminEventCreatePage: React.FC = () => {
                 />
               </AdminField>
 
-              <AdminField label="Linked service room (optional)">
+              <AdminField label="Linked service desk (optional)">
                 <Select
                   value={eventForm.linkedChannelId}
                   onChange={(e) =>
@@ -318,7 +318,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   <option value="">None</option>
                   {linkableChannels.map((ch) => (
                     <option key={ch.id} value={String(ch.id)}>
-                      {ch.isGeneral ? '#general' : `${ch.name} (${ch.shortCode})`}
+                      {ch.isGeneral ? 'Centre Directory' : `${ch.name} (${ch.shortCode})`}
                     </option>
                   ))}
                 </Select>
@@ -431,23 +431,6 @@ export const AdminEventCreatePage: React.FC = () => {
                 />
                 <span>Published on Huduma Centre page</span>
               </label>
-              {eventForm.isPublished &&
-                customChatrooms.some((r) => r.isGeneral && !r.isBlocked) && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-800 dark:text-neutral-200">
-                    <input
-                      type="checkbox"
-                      checked={eventForm.announceInGeneral}
-                      onChange={(e) =>
-                        setEventForm((p) => ({
-                          ...p,
-                          announceInGeneral: e.target.checked,
-                        }))
-                      }
-                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
-                    />
-                    <span>Also announce in #general lobby</span>
-                  </label>
-                )}
             </div>
           </div>
 

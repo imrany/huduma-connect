@@ -75,10 +75,10 @@ export const HUDUMA_CHARTER_STANDARDS: readonly CharterStandard[] = [
   {
     id: 'digital-inquiry',
     category: 'Email, chat & social media',
-    requirement: 'Submit an inquiry via email, WhatsApp, X, Facebook, or Huduma Hub',
+    requirement: 'Submit an inquiry via email, WhatsApp, X, Facebook, or Huduma Guide',
     timeline: 'Within 1 working day',
     fee: 'Free',
-    channel: 'Digital · Huduma Hub',
+    channel: 'Digital · Huduma Guide',
   },
   {
     id: 'letters',

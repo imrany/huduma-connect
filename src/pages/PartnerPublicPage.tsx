@@ -99,7 +99,7 @@ export const PartnerPublicPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: partner ? `${partner.name} — Huduma Partner` : 'Partner — Huduma Hub',
+      title: partner ? `${partner.name} — Huduma Partner` : 'Partner — Huduma Guide',
       description:
         partner?.tagline ||
         partner?.description?.slice(0, 155) ||
@@ -347,8 +347,8 @@ export const PartnerPublicPage: React.FC = () => {
                   aria-hidden
                 />
                 <p>
-                  This sponsor helps fund {centerName} under Huduma so citizens can access live
-                  reception chatrooms, service desk updates, and event reminders at no cost.
+                  This sponsor helps fund {centerName} under Huduma so citizens can access the
+                  service directory, requirements checklists, and event reminders at no cost.
                 </p>
               </div>
             </Card>

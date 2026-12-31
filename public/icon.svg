@@ -1,19 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
-  <path
-    d="M24 12H96C104.837 12 112 19.1634 112 28V82C112 90.8366 104.837 98 96 98H42L20 112V98C13.3726 98 8 92.6274 8 86V28C8 19.1634 15.1634 12 24 12Z"
+  <rect
+    x="10"
+    y="10"
+    width="100"
+    height="100"
+    rx="24"
     fill="#FFFFFF"
     stroke="#171717"
     stroke-width="5"
-    stroke-linejoin="round"
   />
-  <path d="M24 17.5H72" stroke="#15803D" stroke-width="3.5" stroke-linecap="round" />
-  <path
-    d="M78 17.5H96C101.799 17.5 106.5 22.201 106.5 28V42"
-    stroke="#DC2626"
-    stroke-width="3.5"
-    stroke-linecap="round"
-  />
-  <g transform="translate(20, 19) scale(0.67)">
+  <path d="M27 21.5H49" stroke="#171717" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M54 21.5H71" stroke="#DC2626" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M76 21.5H93" stroke="#15803D" stroke-width="4.5" stroke-linecap="round" />
+  <g transform="translate(22, 27) scale(0.64)">
     <circle cx="64" cy="11.5" r="7.5" fill="#262626" />
     <path d="M44 21.5C55 24 66 26.5 74.5 27.5C63.5 35 61 58 76.5 92.5C64 89 51 83.5 41 75.5C33.5 60 35 37.5 44 21.5Z" fill="#262626" />
     <circle cx="81.5" cy="30.5" r="6.2" fill="#15803D" />

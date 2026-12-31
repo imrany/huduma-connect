@@ -27,7 +27,7 @@ export interface RouteBrandingHint {
 }
 
 const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
-const DEFAULT_SITE_NAME = 'Huduma Hub';
+const DEFAULT_SITE_NAME = 'Huduma Guide';
 const DEFAULT_DESCRIPTION =
   'Huduma Centre service directory with required documents checklists, statutory fees, Service Charter turnaround timelines, and optional live desk support.';
 
@@ -166,14 +166,14 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/centre' || pathname === '/') {
     return {
-      title: `${centreName} — Service & Requirements Directory | Huduma Hub`,
+      title: `${centreName} — Service & Requirements Directory | Huduma Guide`,
       description:
         branding?.centerDescription?.trim() ||
         `Browse department service desks, required documents checklists, statutory fees, and Service Charter timelines at ${centreName}${locationSuffix}.`,
       path: pathname === '/' ? '/centre' : pathname,
       image: heroOrLogo,
       imageAlt: `${centreName} — Service & Requirements Directory`,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'GovernmentOffice',
@@ -193,17 +193,17 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/info') {
     return {
-      title: 'About Huduma Hub — Service & Requirements Directory',
+      title: 'About Huduma Guide — Service & Requirements Directory',
       description:
-        'See how Huduma Hub helps Kenyan citizens check required documents, turnaround times, statutory fees, counter locations, and outreach events before visiting a Huduma Centre.',
+        'See how Huduma Guide helps Kenyan citizens check required documents, turnaround times, statutory fees, counter locations, and outreach events before visiting a Huduma Centre.',
       path: '/info',
       image: DEFAULT_OG_IMAGE_PATH,
-      imageAlt: 'Huduma Hub — Service & Requirements Directory',
-      siteName: 'Huduma Hub',
+      imageAlt: 'Huduma Guide — Service & Requirements Directory',
+      siteName: 'Huduma Guide',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'WebApplication',
-        name: 'Huduma Hub',
+        name: 'Huduma Guide',
         applicationCategory: 'GovernmentService',
         operatingSystem: 'All',
         description: DEFAULT_DESCRIPTION,
@@ -214,417 +214,417 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/privacy') {
     return {
-      title: `Privacy Policy — Huduma Hub (${centreName})`,
-      description: `How Huduma Hub at ${centreName} collects, encrypts, and protects citizen data under the Kenya Data Protection Act, 2019.`,
+      title: `Privacy Policy — Huduma Guide (${centreName})`,
+      description: `How Huduma Guide at ${centreName} collects, encrypts, and protects citizen data under the Kenya Data Protection Act, 2019.`,
       path: '/privacy',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/terms') {
     return {
-      title: `Terms & Conditions — Huduma Hub (${centreName})`,
-      description: `Rules and service terms for citizens and government officers using Huduma Hub at ${centreName} under Kenyan law.`,
+      title: `Terms & Conditions — Huduma Guide (${centreName})`,
+      description: `Rules and service terms for citizens and government officers using Huduma Guide at ${centreName} under Kenyan law.`,
       path: '/terms',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/login') {
     return {
-      title: `Sign In — ${centreName} | Huduma Hub`,
-      description: `Sign in to your Huduma Hub citizen or department officer account at ${centreName} using your password, quick passcode, or face check.`,
+      title: `Sign In — ${centreName} | Huduma Guide`,
+      description: `Sign in to your Huduma Guide citizen or department officer account at ${centreName} using your password, quick passcode, or face check.`,
       path: '/login',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/register') {
     return {
-      title: `Create Account — ${centreName} | Huduma Hub`,
-      description: `Register as a citizen or request an official agency desk at ${centreName} on Huduma Hub.`,
+      title: `Create Account — ${centreName} | Huduma Guide`,
+      description: `Register as a citizen or request an official agency desk at ${centreName} on Huduma Guide.`,
       path: '/register',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/departments/')) {
     const slug = pathname.slice('/departments/'.length).split('/')[0] || 'department';
     return {
-      title: `${slug.toUpperCase()} Desk — ${centreName} | Huduma Hub`,
+      title: `${slug.toUpperCase()} Desk — ${centreName} | Huduma Guide`,
       description: `View required documents, turnaround timelines, statutory fees, counter location, and service hours for ${slug} at ${centreName}.`,
       path: pathname,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/departments') {
     return {
-      title: `Service Desks Directory — ${centreName} | Huduma Hub`,
+      title: `Service Desks Directory — ${centreName} | Huduma Guide`,
       description: `Browse active Huduma Centre department counters and Service Charter requirements at ${centreName}.`,
       path: '/departments',
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/events') {
     return {
-      title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
-      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Hub.`,
+      title: `Centre Events & Service Clinics — ${centreName} | Huduma Guide`,
+      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Guide.`,
       path: '/events',
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (/^\/events\/[^/]+$/.test(pathname)) {
     return {
-      title: `Centre Event — ${centreName} | Huduma Hub`,
-      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
+      title: `Centre Event — ${centreName} | Huduma Guide`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Guide.`,
       path: pathname,
       ogType: 'website',
       noindex: false,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/channels/') && pathname.endsWith('/rules')) {
     const slug = pathname.slice('/channels/'.length, -'/rules'.length);
     return {
-      title: `Edit Chatroom (#${slug || 'general'}) — ${centreName} | Huduma Hub`,
+      title: `Edit Chatroom (#${slug || 'general'}) — ${centreName} | Huduma Guide`,
       description: `Manage room visibility, description, and service rules for #${slug || 'general'}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/dm' || pathname.startsWith('/dm/')) {
     return {
-      title: `Direct Messages — ${centreName} | Huduma Hub`,
+      title: `Direct Messages — ${centreName} | Huduma Guide`,
       description: `Private 1-on-1 direct messaging workspace at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/channels/')) {
     const slug = pathname.slice('/channels/'.length).split('/')[0] || 'general';
     return {
-      title: `#${slug} — ${centreName} | Huduma Hub`,
+      title: `#${slug} — ${centreName} | Huduma Guide`,
       description: `Live citizen support and service desk workspace at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/chatrooms/') && pathname.endsWith('/members')) {
     return {
-      title: `Chatroom Members — ${centreName} | Huduma Hub`,
+      title: `Chatroom Members — ${centreName} | Huduma Guide`,
       description: `Manage members and access permissions for this centre chatroom at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/messages') {
     return {
-      title: `Messages & Moderation — ${centreName} Admin | Huduma Hub`,
+      title: `Messages & Moderation — ${centreName} Admin | Huduma Guide`,
       description: `Review and moderate live citizen inquiries and lobby communications at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/departments/new') {
     return {
-      title: `Add Service Desk — ${centreName} Admin | Huduma Hub`,
+      title: `Add Service Desk — ${centreName} Admin | Huduma Guide`,
       description: `Create a new Huduma Centre service desk and assign a lead department officer at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/departments') {
     return {
-      title: `Service Desks — ${centreName} Admin | Huduma Hub`,
+      title: `Service Desks — ${centreName} Admin | Huduma Guide`,
       description: `Approve, manage, and monitor Huduma Centre department service desks at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/chatrooms/new') {
     return {
-      title: `Create Chatroom — ${centreName} Admin | Huduma Hub`,
+      title: `Create Chatroom — ${centreName} Admin | Huduma Guide`,
       description: `Create a public or private centre chatroom at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/chatrooms') {
     return {
-      title: `Manage Chatrooms — ${centreName} Admin | Huduma Hub`,
+      title: `Manage Chatrooms — ${centreName} Admin | Huduma Guide`,
       description: `Administer public and private centre chatrooms at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/events/new') {
     return {
-      title: `Create Event — ${centreName} Admin | Huduma Hub`,
+      title: `Create Event — ${centreName} Admin | Huduma Guide`,
       description: `Create and publish a new Huduma Centre event or outreach clinic at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (/^\/admin\/events\/[^/]+\/rsvps$/.test(pathname)) {
     return {
-      title: `Event RSVPs & Invites — ${centreName} Admin | Huduma Hub`,
+      title: `Event RSVPs & Invites — ${centreName} Admin | Huduma Guide`,
       description: `Manage event attendees, direct invitations, and RSVPs at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/events') {
     return {
-      title: `Manage Events — ${centreName} Admin | Huduma Hub`,
+      title: `Manage Events — ${centreName} Admin | Huduma Guide`,
       description: `Publish and schedule Huduma Centre events and outreach clinics at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/broadcasts/new') {
     return {
-      title: `New Announcement — ${centreName} Admin | Huduma Hub`,
+      title: `New Announcement — ${centreName} Admin | Huduma Guide`,
       description: `Send a centre-wide announcement to push subscribers and email recipients at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/broadcasts') {
     return {
-      title: `Broadcasts & Email Log — ${centreName} Admin | Huduma Hub`,
+      title: `Broadcasts & Email Log — ${centreName} Admin | Huduma Guide`,
       description: `Send official centre-wide broadcasts and inspect email delivery logs at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/posters') {
     return {
-      title: `QR Posters — ${centreName} Admin | Huduma Hub`,
+      title: `QR Posters — ${centreName} Admin | Huduma Guide`,
       description: `Preview and print QR check-in posters for ${centreName} entrance and department desks.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/users/new') {
     return {
-      title: `Create Account — ${centreName} Admin | Huduma Hub`,
+      title: `Create Account — ${centreName} Admin | Huduma Guide`,
       description: `Provision a new citizen, department officer, or manager account at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/users') {
     return {
-      title: `Users Directory — ${centreName} Admin | Huduma Hub`,
+      title: `Users Directory — ${centreName} Admin | Huduma Guide`,
       description: `Search, manage roles, and administer user accounts at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/admin/users/')) {
     return {
-      title: `Edit User Account — ${centreName} Admin | Huduma Hub`,
+      title: `Edit User Account — ${centreName} Admin | Huduma Guide`,
       description: `Review user account verification, permissions, and status at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/verifications') {
     return {
-      title: `Verifications & Compliance Queues — ${centreName} Admin | Huduma Hub`,
+      title: `Verifications & Compliance Queues — ${centreName} Admin | Huduma Guide`,
       description: `Review National ID verifications, phone changes, data exports, and desk access grants at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/audit-log') {
     return {
-      title: `Compliance Audit Trail — ${centreName} Admin | Huduma Hub`,
+      title: `Compliance Audit Trail — ${centreName} Admin | Huduma Guide`,
       description: `Inspect tamper-evident security, consent, and data access logs at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/settings/delivery') {
     return {
-      title: `Email & Alerts Settings — ${centreName} Admin | Huduma Hub`,
+      title: `Email & Alerts Settings — ${centreName} Admin | Huduma Guide`,
       description: `Configure SMTP email transport and browser push alerts for ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/settings/privacy') {
     return {
-      title: `Biometrics & DPA Settings — ${centreName} Admin | Huduma Hub`,
+      title: `Biometrics & DPA Settings — ${centreName} Admin | Huduma Guide`,
       description: `Configure face verification policy and Kenya DPA compliance details for ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/settings') {
     return {
-      title: `Centre & Appearance Settings — ${centreName} Admin | Huduma Hub`,
+      title: `Centre & Appearance Settings — ${centreName} Admin | Huduma Guide`,
       description: `Configure centre profile, emblem, theme policy, and sign-up rules for ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/admin/settings/database') {
     return {
-      title: `Database & Backups — ${centreName} Admin | Huduma Hub`,
+      title: `Database & Backups — ${centreName} Admin | Huduma Guide`,
       description: `Manage database backups, automated 24-hour snapshots, and storage health for ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/admin/sponsors')) {
     return {
-      title: `Partners & Campaigns — ${centreName} Admin | Huduma Hub`,
+      title: `Partners & Campaigns — ${centreName} Admin | Huduma Guide`,
       description: `Manage Huduma Centre local partners, scheduled campaigns, and analytics at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/partners' || pathname.startsWith('/partners/')) {
     return {
-      title: `Centre Partner — ${centreName} | Huduma Hub`,
+      title: `Centre Partner — ${centreName} | Huduma Guide`,
       description: `View local Huduma Centre partner information, hours, and active community offers at ${centreName}.`,
       path: pathname,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/partner') {
     return {
-      title: `Partner Portal — ${centreName} | Huduma Hub`,
+      title: `Partner Portal — ${centreName} | Huduma Guide`,
       description: `View partner campaign performance and engagement metrics at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/admin')) {
     return {
-      title: `Admin Console — ${centreName} | Huduma Hub`,
+      title: `Admin Console — ${centreName} | Huduma Guide`,
       description: `Centre administration console for departments, users, events, and configuration at ${centreName}.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/settings/national-id') {
     return {
-      title: `National ID Verification — Settings | Huduma Hub`,
+      title: `National ID Verification — Settings | Huduma Guide`,
       description: `Verify your Kenyan National ID, Alien ID, or Refugee ID for trusted citizen service access.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/settings/delete-account') {
     return {
-      title: `Delete Account — Settings | Huduma Hub`,
-      description: `Permanently delete your Huduma Hub account and personal records.`,
+      title: `Delete Account — Settings | Huduma Guide`,
+      description: `Permanently delete your Huduma Guide account and personal records.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/settings') {
     return {
-      title: `Account Settings — Huduma Hub`,
-      description: `Manage your Huduma Hub profile, privacy grants, security passcode, face verification, and push notifications.`,
+      title: `Account Settings — Huduma Guide`,
+      description: `Manage your Huduma Guide profile, privacy grants, security passcode, face verification, and push notifications.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname === '/department-settings') {
     return {
-      title: `Department Desk Settings — ${centreName} | Huduma Hub`,
+      title: `Department Desk Settings — ${centreName} | Huduma Guide`,
       description: `Update your department counter hours, services offered, visibility, and rules.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   if (pathname.startsWith('/poster')) {
     return {
-      title: `QR Poster Studio — ${centreName} | Huduma Hub`,
+      title: `QR Poster Studio — ${centreName} | Huduma Guide`,
       description: `Design and print A4 QR code check-in posters for ${centreName} reception and department counters.`,
       path: pathname,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     };
   }
 
   return {
-    title: `${centreName} — Huduma Hub`,
+    title: `${centreName} — Huduma Guide`,
     description: DEFAULT_DESCRIPTION,
     path: pathname,
-    siteName: 'Huduma Hub',
+    siteName: 'Huduma Guide',
   };
 }
 
@@ -689,8 +689,8 @@ export function buildEventDetailSeoMeta(params: {
     const rawFallbackImg =
       branding?.heroImageUrl || branding?.logoUrl || DEFAULT_OG_IMAGE_PATH;
     return {
-      title: `Centre Event — ${centreName} | Huduma Hub`,
-      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
+      title: `Centre Event — ${centreName} | Huduma Guide`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Guide.`,
       path: `/events/${eventId}`,
       canonicalUrl: resolveSeoUrl(`/events/${eventId}`, '/events'),
       ogType: 'website',
@@ -731,11 +731,11 @@ export function buildEventDetailSeoMeta(params: {
       description =
         withReq.length >= 120
           ? truncateSeoAtWord(withReq, 160)
-          : truncateSeoAtWord(`${withReq} View details and RSVP on Huduma Hub.`, 160);
+          : truncateSeoAtWord(`${withReq} View details and RSVP on Huduma Guide.`, 160);
     }
   } else {
     description = truncateSeoAtWord(
-      `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Hub.`,
+      `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Guide.`,
       160,
     );
   }

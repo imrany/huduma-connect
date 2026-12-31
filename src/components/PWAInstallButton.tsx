@@ -27,7 +27,7 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
         whileHover={{y: -1}}
         whileTap={{scale: 0.97}}
         onClick={() => void install()}
-        title="Install Huduma Hub App"
+        title="Install Huduma Guide App"
         className={
           compact
             ? 'flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/35 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10'
@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
         <Dialog open={showIOSGuide} onOpenChange={setShowIOSGuide} maxWidthClassName="max-w-sm">
           <DialogHeader onClose={() => setShowIOSGuide(false)}>
             <DialogTitle className="text-base">Install on iPhone / iPad</DialogTitle>
-            <DialogDescription>Add Huduma Hub to your home screen from Safari.</DialogDescription>
+            <DialogDescription>Add Huduma Guide to your home screen from Safari.</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <ol className="space-y-2 text-sm text-neutral-700 dark:text-neutral-300">

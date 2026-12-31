@@ -46,7 +46,7 @@ async function getEmailSettings() {
     process.env.SMTP_PASS ||
     ''
   ).trim();
-  const from = (cfg.smtp_from || process.env.SMTP_FROM || (user ? `Huduma Hub <${user}>` : '')).trim();
+  const from = (cfg.smtp_from || process.env.SMTP_FROM || (user ? `Huduma Guide <${user}>` : '')).trim();
   const secure = cfg.smtp_secure !== undefined ? cfg.smtp_secure === 'true' : port === 465;
   const hasEnvSmtp = Boolean(
     process.env.SMTP_HOST?.trim() &&
@@ -370,7 +370,7 @@ export function buildHudumaEmailShell(params: {
             </td>
           </tr>
 
-          <!-- Header: Huduma Hub Wordmark + Active Centre -->
+          <!-- Header: Huduma Guide Wordmark + Active Centre -->
           <tr>
             <td style="padding:20px 26px 16px 26px;border-bottom:1px solid #f0f0ef;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
@@ -440,7 +440,7 @@ export function buildHudumaEmailShell(params: {
                   : ''
               }
               <p style="margin:0;font-size:11px;line-height:1.5;color:#737373;">
-                Automated security message from Huduma Hub. Huduma Centre staff will never ask you to read this code aloud.
+                Automated security message from Huduma Guide. Huduma Centre staff will never ask you to read this code aloud.
               </p>
             </td>
           </tr>
@@ -506,7 +506,7 @@ export function buildOtpVerificationEmailHtml(params: {
 
   return buildHudumaEmailShell({
     branding: params.branding,
-    preheader: `Your Huduma Hub verification code is ${params.code} (valid for ${params.expiresInMinutes} minutes).`,
+    preheader: `Your Huduma Guide verification code is ${params.code} (valid for ${params.expiresInMinutes} minutes).`,
     badgeLabel: params.badgeLabel,
     badgeTone: params.badgeTone ?? 'red',
     title: params.title,
@@ -536,7 +536,7 @@ async function getMailTransporter(): Promise<{transporter: Transporter; from: st
 
   return {
     transporter: cachedTransporter,
-    from: s.from || `Huduma Hub <${s.user}>`,
+    from: s.from || `Huduma Guide <${s.user}>`,
   };
 }
 
@@ -565,7 +565,7 @@ export async function sendSmtpTestEmail(params: {
   }
 
   const recipient = params.to.trim();
-  const from = s.from || `Huduma Hub <${s.user}>`;
+  const from = s.from || `Huduma Guide <${s.user}>`;
   const subject = params.subject || `[${params.appName}] SMTP Configuration Test`;
   const text =
     params.text ||

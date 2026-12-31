@@ -105,7 +105,7 @@ const BLOCKED_METADATA_HOSTS = new Set([
 ]);
 
 /**
- * Exact foreign-key topological order across all 38 Huduma Hub tables.
+ * Exact foreign-key topological order across all 38 Huduma Guide tables.
  * `app_config` is copied first so `system_encryption_key` and `system_signing_secret`
  * stay consistent with encrypted text columns and active user sessions.
  */

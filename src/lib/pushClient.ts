@@ -74,7 +74,7 @@ export function getWebPushSupportState(): {
       inIframe,
       reason:
         isIos && !isStandalone
-          ? 'On iPhone and iPad, install Huduma Hub to your Home Screen to enable Web Push notifications.'
+          ? 'On iPhone and iPad, install Huduma Guide to your Home Screen to enable Web Push notifications.'
           : 'Web Push notifications are not supported in this browser.',
     };
   }

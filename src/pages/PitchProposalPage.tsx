@@ -132,11 +132,11 @@ export const PitchProposalPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Huduma Hub Pitch Proposal — ${draft.centreName}`,
+      title: `Huduma Guide Pitch Proposal — ${draft.centreName}`,
       description:
         '11-point Bottom-Up (BETA) Huduma Centre pitch proposal covering current situation, solution, mechanisms, baseline comparison, KPIs, mandate, Service Charter, Cost/ROI, and Think Like Customer.',
       path: '/proposal',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     },
     '/proposal',
   );
@@ -192,7 +192,7 @@ export const PitchProposalPage: React.FC = () => {
       {
         num: '00',
         kicker: 'BETA Pillars · Bottom-Up · Services',
-        title: `Huduma Hub Proposal for ${draft.centreName}`,
+        title: `Huduma Guide Proposal for ${draft.centreName}`,
         body: (
           <div className="space-y-6">
             <p className="max-w-2xl text-lg leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -392,7 +392,7 @@ export const PitchProposalPage: React.FC = () => {
                 <tr className="border-b border-neutral-200 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
                   <th className="py-3 pr-4">Metric</th>
                   <th className="py-3 pr-4">Current baseline</th>
-                  <th className="py-3">Target with Huduma Hub</th>
+                  <th className="py-3">Target with Huduma Guide</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
@@ -457,7 +457,7 @@ export const PitchProposalPage: React.FC = () => {
                   <th className="py-3 pr-4">Capability</th>
                   <th className="py-3 pr-4">Walk-in desk</th>
                   <th className="py-3 pr-4">WhatsApp groups</th>
-                  <th className="py-3">Huduma Hub</th>
+                  <th className="py-3">Huduma Guide</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200 text-xs sm:text-sm dark:divide-neutral-800">
@@ -590,7 +590,7 @@ export const PitchProposalPage: React.FC = () => {
               documents to carry for my ID, passport, or birth certificate.&rdquo;
             </blockquote>
             <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Every detail of Huduma Hub puts the Kenyan citizen first: scan-and-ask QR entry,
+              Every detail of Huduma Guide puts the Kenyan citizen first: scan-and-ask QR entry,
               private 1-on-1 desk threads, full requirements checklists with fees upfront, voice
               notes and direct calls, offline queuing for weak bundles, and one-tap event RSVPs.
             </p>
@@ -709,7 +709,7 @@ export const PitchProposalPage: React.FC = () => {
               className="font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
               style={{textWrap: 'balance'}}
             >
-              Huduma Hub: Digital Citizen Service &amp; Charter Companion
+              Huduma Guide: Digital Citizen Service &amp; Charter Companion
             </h1>
             <p className="text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
               Prepared for <span className="font-semibold text-black dark:text-white">{draft.centreName}</span>
@@ -935,10 +935,10 @@ export const PitchProposalPage: React.FC = () => {
                   <span>How &amp; Solutions</span>
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-                  How Huduma Hub Solves It
+                  How Huduma Guide Solves It
                 </h2>
                 <p className="max-w-2xl text-[15px] leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Huduma Hub delivers a fast, offline-ready <strong>Service &amp; Requirements Directory</strong>{' '}
+                  Huduma Guide delivers a fast, offline-ready <strong>Service &amp; Requirements Directory</strong>{' '}
                   tailored to Huduma Centres: searchable agency counters, interactive{' '}
                   <strong>Huduma Kenya Service Charter checklists</strong> with statutory fees and
                   timelines, printable entrance and counter QR posters, live official agency guides,
@@ -998,7 +998,7 @@ export const PitchProposalPage: React.FC = () => {
                   <span>Baseline &amp; Compare</span>
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-                  Current Baseline vs. Target with Huduma Hub
+                  Current Baseline vs. Target with Huduma Guide
                 </h2>
                 <p className="print:hidden text-xs text-neutral-500 dark:text-neutral-400">
                   Enter your centre’s actual baseline figures below — changes update the outcome
@@ -1160,7 +1160,7 @@ export const PitchProposalPage: React.FC = () => {
                         <th className="py-3 pr-4">Capability</th>
                         <th className="py-3 pr-4">Physical desk only</th>
                         <th className="py-3 pr-4">WhatsApp groups</th>
-                        <th className="py-3">Huduma Hub</th>
+                        <th className="py-3">Huduma Guide</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
@@ -1339,7 +1339,7 @@ export const PitchProposalPage: React.FC = () => {
                 <p className="max-w-2xl text-[15px] leading-relaxed text-neutral-700 dark:text-neutral-300">
                   From a first-time 18-year-old checking Birth Certificate requirements for a National
                   ID, to a parent checking Police Clearance steps or an elderly citizen sending a
-                  voice note instead of typing — Huduma Hub respects every citizen’s time, fare,
+                  voice note instead of typing — Huduma Guide respects every citizen’s time, fare,
                   and dignity.
                 </p>
               </section>

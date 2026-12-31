@@ -25,7 +25,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
     <footer className="border-t border-neutral-200 bg-white/85 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-xs text-neutral-600 dark:text-neutral-400">
-          <span className="font-semibold text-black dark:text-white">Powered by Huduma Hub</span>
+          <span className="font-semibold text-black dark:text-white">Powered by Huduma Guide</span>
           {centreIsConfigured && centerName && centerName !== 'Huduma Centre' && (
             <>
               <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden="true">
@@ -37,7 +37,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
           <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden="true">
             ·
           </span>
-          <span>&copy; {year} Huduma Hub. All rights reserved.</span>
+          <span>&copy; {year} Huduma Guide. All rights reserved.</span>
         </div>
 
         <nav

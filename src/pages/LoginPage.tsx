@@ -106,7 +106,7 @@ export const LoginPage: React.FC = () => {
   const isFirstRunSetupEarly = Boolean(bootstrap && !bootstrap.hasAdmin);
   const backNav = useGoBack(
     isFirstRunSetupEarly ? '/info' : '/centre',
-    isFirstRunSetupEarly ? 'About Huduma Hub' : bootstrap?.branding?.centerName || 'home',
+    isFirstRunSetupEarly ? 'About Huduma Guide' : bootstrap?.branding?.centerName || 'home',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
@@ -118,15 +118,15 @@ export const LoginPage: React.FC = () => {
   useDocumentSeo(
     {
       title: isFirstRunSetupEarly
-        ? 'Initial Centre Setup — Huduma Hub'
-        : `Sign In — ${loginCentreName} | Huduma Hub`,
+        ? 'Initial Centre Setup — Huduma Guide'
+        : `Sign In — ${loginCentreName} | Huduma Guide`,
       description: isFirstRunSetupEarly
-        ? 'Create the first administrator account and configure your Huduma Centre workspace on Huduma Hub.'
-        : `Sign in to your citizen or department officer account at ${loginCentreName} on Huduma Hub.`,
+        ? 'Create the first administrator account and configure your Huduma Centre workspace on Huduma Guide.'
+        : `Sign in to your citizen or department officer account at ${loginCentreName} on Huduma Guide.`,
       path: '/login',
       image: bootstrap?.branding?.heroImageUrl || '/og-image.png',
-      imageAlt: `Sign In — ${loginCentreName} | Huduma Hub`,
-      siteName: 'Huduma Hub',
+      imageAlt: `Sign In — ${loginCentreName} | Huduma Guide`,
+      siteName: 'Huduma Guide',
     },
     '/login',
   );
@@ -1708,7 +1708,7 @@ export const LoginPage: React.FC = () => {
   const handleDownloadRecoveryCodes = () => {
     if (!pendingRecoveryGate) return;
     const text = [
-      `${branding?.appName || 'Huduma Hub'} — Account Recovery Codes`,
+      `${branding?.appName || 'Huduma Guide'} — Account Recovery Codes`,
       `Account: ${pendingRecoveryGate.user.email} (${pendingRecoveryGate.user.role})`,
       `Recovery Email: ${pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}`,
       `Generated: ${new Date().toISOString()}`,
@@ -2389,7 +2389,7 @@ export const LoginPage: React.FC = () => {
                       </h2>
                       <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                         Upload the official emblem for your Huduma Centre. It appears on the public
-                        centre page, #general lobby, Admin Console, and printable QR posters.
+                        service directory, Admin Console, and printable QR posters.
                       </p>
                     </div>
 

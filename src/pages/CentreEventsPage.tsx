@@ -38,7 +38,7 @@ export const CentreEventsPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
   });
 
-  const centreName = bootstrap?.branding?.centerName || 'Huduma Hub';
+  const centreName = bootstrap?.branding?.centerName || 'Huduma Guide';
 
   const backNav = useGoBack('/centre', centreName, {
     isAuthenticated: Boolean(user),
@@ -131,13 +131,13 @@ export const CentreEventsPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
+      title: `Centre Events & Service Clinics — ${centreName} | Huduma Guide`,
       description: `Upcoming mobile desks, outreach clinics, and citizen announcements at ${centreName}.`,
       path: '/events',
       image: bootstrap?.branding?.heroImageUrl || '/og-image.png',
       imageAlt: `${centreName} Events`,
       noindex: true,
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     },
     '/events',
   );

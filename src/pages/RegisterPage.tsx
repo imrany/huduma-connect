@@ -179,16 +179,16 @@ export const RegisterPage: React.FC = () => {
     {
       title:
         mode === 'department'
-          ? `Register Department Desk — ${registerCentreName} | Huduma Hub`
-          : `Citizen Registration — ${registerCentreName} | Huduma Hub`,
+          ? `Register Department Desk — ${registerCentreName} | Huduma Guide`
+          : `Citizen Registration — ${registerCentreName} | Huduma Guide`,
       description:
         mode === 'department'
-          ? `Register an official government department service desk at ${registerCentreName} on Huduma Hub.`
+          ? `Register an official government department service desk at ${registerCentreName} on Huduma Guide.`
           : `Create your citizen account to message reception and department desks privately at ${registerCentreName}.`,
       path: '/register',
       image: bootstrap?.branding?.heroImageUrl || '/og-image.png',
-      imageAlt: `${registerCentreName} — Huduma Hub Registration`,
-      siteName: 'Huduma Hub',
+      imageAlt: `${registerCentreName} — Huduma Guide Registration`,
+      siteName: 'Huduma Guide',
     },
     '/register',
   );
@@ -1341,7 +1341,7 @@ export const RegisterPage: React.FC = () => {
         return;
       }
       if (deptCode.trim().toUpperCase() === 'GEN') {
-        setError('Short code GEN is reserved for the #general lobby.');
+        setError('Short code GEN is reserved for the Centre Directory.');
         return;
       }
       if (!deptLogoFile) {
@@ -1723,7 +1723,7 @@ export const RegisterPage: React.FC = () => {
     }
     if (deptCode.trim().toUpperCase() === 'GEN') {
       goToDeptStep(1);
-      fail('Short code GEN is reserved for the #general lobby.');
+      fail('Short code GEN is reserved for the Centre Directory.');
       return;
     }
     if (!deptLogoFile) {
@@ -1757,7 +1757,7 @@ export const RegisterPage: React.FC = () => {
           (existingAuthMethod === 'passcode' ? !existingPasscode.trim() : !existingPassword))
       ) {
         fail(
-          'Authenticate your existing Huduma Hub account or enter your credentials to link it.',
+          'Authenticate your existing Huduma Guide account or enter your credentials to link it.',
           'Officer account required',
         );
         return;
@@ -2045,7 +2045,7 @@ export const RegisterPage: React.FC = () => {
   const handleDownloadRecoveryCodes = () => {
     if (!pendingRecoveryGate) return;
     const text = [
-      `${branding?.appName || 'Huduma Hub'} — Account Recovery Codes`,
+      `${branding?.appName || 'Huduma Guide'} — Account Recovery Codes`,
       `Account: ${pendingRecoveryGate.user.email} (${pendingRecoveryGate.user.role})`,
       `Recovery Email: ${pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}`,
       `Generated: ${new Date().toISOString()}`,
@@ -2477,10 +2477,10 @@ export const RegisterPage: React.FC = () => {
                 >
                   <span>
                     {submitting
-                      ? 'Opening chats…'
+                      ? 'Opening directory…'
                       : selectedOnboardingDeptIds.length > 0
-                        ? `Continue to chats (${selectedOnboardingDeptIds.length})`
-                        : 'Continue to #general'}
+                        ? `Continue to directory (${selectedOnboardingDeptIds.length})`
+                        : 'Continue to Service Directory'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
@@ -3125,7 +3125,7 @@ export const RegisterPage: React.FC = () => {
                                     ({user.role === 'admin' ? 'Administrator' : 'Desk officer'}). Verify an eligible citizen or manager account below to pull its details.
                                   </>
                                 ) : (
-                                  'Authenticate your Huduma Hub account to auto-fill contact and officer details for this desk.'
+                                  'Authenticate your Huduma Guide account to auto-fill contact and officer details for this desk.'
                                 )}
                               </span>
                               <div className="flex items-center gap-1.5">
@@ -3249,7 +3249,7 @@ export const RegisterPage: React.FC = () => {
                             >
                               Use existing account
                             </button>{' '}
-                            if you already have a Huduma Hub account.
+                            if you already have a Huduma Guide account.
                           </p>
                         )}
                       </div>
@@ -3661,7 +3661,7 @@ export const RegisterPage: React.FC = () => {
                         <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                              Authenticate an existing Huduma Hub account to pull its officer details and assign it to {deptName || 'this desk'}.
+                              Authenticate an existing Huduma Guide account to pull its officer details and assign it to {deptName || 'this desk'}.
                             </p>
                             <div className="flex items-center gap-1.5">
                               <button

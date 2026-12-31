@@ -492,9 +492,9 @@ export const AdminDepartmentsPage: React.FC = () => {
             >
               <DialogTitle>Remove {deptToDelete.name}?</DialogTitle>
               <DialogDescription>
-                This permanently removes the service desk and its chatroom history, and
-                automatically demotes any managing officer accounts assigned to it to citizen
-                accounts. This cannot be undone.
+                This permanently removes the service desk listing and automatically demotes any
+                managing officer accounts assigned to it to standard accounts. This cannot be
+                undone.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

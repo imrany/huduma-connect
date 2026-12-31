@@ -178,7 +178,7 @@ export const EnvironmentConfigImporter: React.FC<EnvironmentConfigImporterProps>
             <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                No recognized Huduma Hub environment variables found yet. Check that lines use{' '}
+                No recognized Huduma Guide environment variables found yet. Check that lines use{' '}
                 <code className="font-mono">KEY=value</code> format.
               </span>
             </div>

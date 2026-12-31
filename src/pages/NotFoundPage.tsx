@@ -57,7 +57,7 @@ export const CustomNotFoundPage: React.FC = () => {
 
         <footer className="mt-10 flex items-center justify-center gap-2 border-t border-neutral-200 pt-6 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
           <HudumaLogoMark className="h-4 w-4 shrink-0" />
-          <span>Huduma Hub · Kenya Public Service Delivery Platform</span>
+          <span>Huduma Guide · Kenya Public Service Delivery Platform</span>
         </footer>
       </main>
     </div>

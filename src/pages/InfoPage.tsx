@@ -190,17 +190,17 @@ export const InfoPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `About Huduma Hub — ${centreDisplayName} Service & Requirements Directory`,
+      title: `About Huduma Guide — ${centreDisplayName} Service & Requirements Directory`,
       description:
-        'See how Huduma Hub helps Kenyan citizens check required documents, turnaround times, statutory fees, counter locations, and outreach events before visiting a Huduma Centre.',
+        'See how Huduma Guide helps Kenyan citizens check required documents, turnaround times, statutory fees, counter locations, and outreach events before visiting a Huduma Centre.',
       path: '/info',
       image: branding?.heroImageUrl || '/og-image.png',
-      imageAlt: 'Huduma Hub — Service & Requirements Directory',
-      siteName: 'Huduma Hub',
+      imageAlt: 'Huduma Guide — Service & Requirements Directory',
+      siteName: 'Huduma Guide',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'WebApplication',
-        name: 'Huduma Hub',
+        name: 'Huduma Guide',
         applicationCategory: 'GovernmentService',
         operatingSystem: 'All',
         description:
@@ -237,7 +237,7 @@ export const InfoPage: React.FC = () => {
             className="lg:col-span-7"
           >
             <motion.div variants={heroItem} className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-              Huduma Hub · Service &amp; Requirements Directory
+              Huduma Guide · Service &amp; Requirements Directory
             </motion.div>
 
             <motion.h1
@@ -252,7 +252,7 @@ export const InfoPage: React.FC = () => {
               variants={heroItem}
               className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300"
             >
-              Huduma Hub turns the Huduma Kenya Service Delivery Charter into a fast, searchable
+              Huduma Guide turns the Huduma Kenya Service Delivery Charter into a fast, searchable
               directory covering <span className="font-mono font-semibold tabular-nums">{HUDUMA_CHARTER_DEPARTMENTS.length}</span>{' '}
               partner agencies and <span className="font-mono font-semibold tabular-nums">{totalServices}</span>{' '}
               services—listing exact required documents, turnaround times, statutory fees, and
@@ -587,7 +587,7 @@ export const InfoPage: React.FC = () => {
               <span>Official Escalation Channels</span>
             </div>
             <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Huduma Hub does not replace official complaints or enquiry hotlines. Reach Huduma
+              Huduma Guide does not replace official complaints or enquiry hotlines. Reach Huduma
               Kenya directly through these verified channels:
             </p>
             <div className="space-y-2.5 text-sm">

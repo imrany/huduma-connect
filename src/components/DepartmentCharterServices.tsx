@@ -1,11 +1,13 @@
 import {Link} from '@tanstack/react-router';
 import {Check, ChevronDown, ChevronRight, Printer, Search, X} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {useLanguage} from '../context/LanguageContext.tsx';
 import {
   HUDUMA_CHARTER_STANDARDS,
   HUDUMA_CONTACT_CHANNELS,
   type ResolvedServiceRequirement,
 } from '../data/hudumaServiceCharter.ts';
+import {DepartmentChecklistFeedback} from './DepartmentChecklistFeedback.tsx';
 
 const CHECKLIST_STORAGE_PREFIX = 'huduma-charter-checks:';
 
@@ -56,6 +58,7 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
   heading = 'Services & Requirements',
   subheading = 'Every service offered at this counter with its required documents, Service Charter timeline, and statutory fee. Tick items to prepare before visiting.',
 }) => {
+  const {t} = useLanguage();
   const storageKey = `${CHECKLIST_STORAGE_PREFIX}${scopeKey}`;
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() =>
     readCheckedMap(storageKey),
@@ -128,6 +131,25 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
     setExpandedKeys(next);
   };
 
+  const readinessSummary = useMemo(() => {
+    let totalReqs = 0;
+    let totalChecked = 0;
+    let copyMentions = 0;
+    let hasPaidService = false;
+    entries.forEach((entry, idx) => {
+      const key = `${idx}-${entry.serviceName}`;
+      if (entry.paymentChannel !== 'Free' && !/^free\b/i.test(entry.fee.trim())) {
+        hasPaidService = true;
+      }
+      entry.requirements.forEach((req, rIdx) => {
+        totalReqs += 1;
+        if (checkedMap[`${key}::${rIdx}`]) totalChecked += 1;
+        if (/copy|copies|photocopy|nakala/i.test(req)) copyMentions += 1;
+      });
+    });
+    return {totalReqs, totalChecked, copyMentions, hasPaidService};
+  }, [entries, checkedMap]);
+
   if (entries.length === 0) return null;
 
   return (
@@ -146,7 +168,8 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
           </div>
           <div className="flex items-center gap-4 text-xs">
             <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
-              {entries.length} {entries.length === 1 ? 'service' : 'services'}
+              {entries.length}{' '}
+              {entries.length === 1 ? t('service', 'huduma') : t('services', 'huduma')}
             </span>
             {filtered.length > 1 && (
               <button
@@ -154,7 +177,9 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
                 onClick={toggleAllVisible}
                 className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white whitespace-nowrap shrink-0"
               >
-                {allVisibleExpanded ? 'Collapse all' : 'Expand all'}
+                {allVisibleExpanded
+                  ? t('Collapse all', 'Funga zote')
+                  : t('Expand all', 'Fungua zote')}
               </button>
             )}
             {showCharterLink && (
@@ -163,10 +188,51 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
                 className="font-semibold hover:underline whitespace-nowrap shrink-0"
                 style={{color: accentColor}}
               >
-                Full charter
+                {t('Full charter', 'Mkataba wote')}
               </Link>
             )}
           </div>
+        </div>
+      )}
+
+      {!compact && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-neutral-700 dark:text-neutral-300">
+            <span className="font-semibold text-black dark:text-white">
+              {t('Before you leave home:', 'Kabla ya kuondoka nyumbani:')}
+            </span>
+            <span className="font-mono font-semibold tabular-nums" style={{color: accentColor}}>
+              {readinessSummary.totalChecked}/{readinessSummary.totalReqs}{' '}
+              {t('items ticked', 'vimewekwa tiki')}
+            </span>
+            {readinessSummary.copyMentions > 0 && (
+              <>
+                <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">·</span>
+                <span className="tabular-nums">
+                  {t(
+                    `${readinessSummary.copyMentions} photocopy item(s)`,
+                    `Nakala ${readinessSummary.copyMentions} zinahitajika`,
+                  )}
+                </span>
+              </>
+            )}
+            {readinessSummary.hasPaidService && (
+              <>
+                <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">·</span>
+                <span>
+                  {t('Cashless via eCitizen only', 'Malipo kwa eCitizen pekee (bila taslimu)')}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="print:hidden inline-flex items-center gap-1.5 font-semibold text-neutral-800 hover:text-black hover:underline dark:text-neutral-200 dark:hover:text-white whitespace-nowrap shrink-0"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden />
+            <span>{t('Print checklist', 'Chapisha orodha')}</span>
+          </button>
         </div>
       )}
 
@@ -370,19 +436,23 @@ export const DepartmentCharterServices: React.FC<DepartmentCharterServicesProps>
       )}
 
       {!compact && (
-        <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-          Huduma Centres operate cashless statutory payments through eCitizen. Statutory fees and
-          turnaround times follow the Huduma Kenya Service Delivery Charter; if any unauthorized fee
-          is requested, report via Helpline{' '}
-          <span className="font-mono font-medium text-neutral-800 tabular-nums dark:text-neutral-200">
-            {HUDUMA_CONTACT_CHANNELS.helpline}
-          </span>{' '}
-          or WhatsApp{' '}
-          <span className="font-mono font-medium text-neutral-800 tabular-nums dark:text-neutral-200">
-            {HUDUMA_CONTACT_CHANNELS.whatsapp}
-          </span>
-          .
-        </p>
+        <>
+          <DepartmentChecklistFeedback scopeKey={scopeKey} accentColor={accentColor} />
+          <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+            {t(
+              'Huduma Centres operate cashless statutory payments through eCitizen. Statutory fees and turnaround times follow the Huduma Kenya Service Delivery Charter; if any unauthorized fee is requested, report via Helpline ',
+              'Vituo vya Huduma vinapokea malipo rasmi kupitia eCitizen pekee. Ada na muda wa huduma unafuata Mkataba wa Huduma wa Huduma Kenya; ikiwa ada isiyo rasmi itaombwa, piga simu ',
+            )}
+            <span className="font-mono font-medium text-neutral-800 tabular-nums dark:text-neutral-200">
+              {HUDUMA_CONTACT_CHANNELS.helpline}
+            </span>{' '}
+            {t('or WhatsApp ', 'au WhatsApp ')}
+            <span className="font-mono font-medium text-neutral-800 tabular-nums dark:text-neutral-200">
+              {HUDUMA_CONTACT_CHANNELS.whatsapp}
+            </span>
+            .
+          </p>
+        </>
       )}
     </div>
   );

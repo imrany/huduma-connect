@@ -270,7 +270,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
 
                 <AdminField label="From email address">
                   <Input
-                    placeholder="Huduma Hub <noreply@hudumacentre.go.ke>"
+                    placeholder="Huduma Guide <noreply@hudumacentre.go.ke>"
                     value={smtpFrom}
                     onChange={(e) => setSmtpFrom(e.target.value)}
                     className={ADMIN_FIELD}

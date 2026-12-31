@@ -23,6 +23,7 @@ import {
 import {animate, AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
+import {CentreAdvisoryBanner} from '../components/CentreAdvisoryBanner.tsx';
 import {DepartmentCharterServices} from '../components/DepartmentCharterServices.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -34,6 +35,7 @@ import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useLanguage} from '../context/LanguageContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   HUDUMA_CHARTER_DEPARTMENTS,
@@ -135,6 +137,7 @@ const HERO_GLASS =
 export const CentrePublicPage: React.FC = () => {
   const navigate = useNavigate();
   const {user} = useHuduma();
+  const {t} = useLanguage();
   const toast = useToast();
   const prefersReducedMotion = useReducedMotion();
   const queryClient = useQueryClient();
@@ -269,7 +272,7 @@ export const CentrePublicPage: React.FC = () => {
     : null;
 
   const centreSeoTitle = isFirstRunSetup
-    ? 'Setup Huduma Centre — Huduma Hub'
+    ? 'Setup Huduma Centre — Huduma Guide'
     : `${centerName} — Huduma Service & Requirements Directory`;
   const centreSeoDesc =
     branding?.centerDescription?.trim() ||
@@ -282,8 +285,8 @@ export const CentrePublicPage: React.FC = () => {
       description: centreSeoDesc,
       path: '/centre',
       image: centreSeoImage,
-      imageAlt: `${centerName} — Huduma Hub Citizen Service Directory`,
-      siteName: 'Huduma Hub',
+      imageAlt: `${centerName} — Huduma Guide Citizen Service Directory`,
+      siteName: 'Huduma Guide',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'GovernmentOffice',
@@ -747,7 +750,10 @@ export const CentrePublicPage: React.FC = () => {
               htmlFor="directory-search"
               className="text-xs font-semibold text-neutral-800 dark:text-neutral-200"
             >
-              Search any service, agency, or document requirement
+              {t(
+                'Search any service, agency, or document requirement',
+                'Tafuta huduma yoyote, wakala, au mahitaji ya nyaraka',
+              )}
             </label>
 
             {bootstrap?.hasAdmin && (
@@ -759,27 +765,27 @@ export const CentrePublicPage: React.FC = () => {
                   href="#desks"
                   className="transition hover:text-black hover:underline dark:hover:text-white"
                 >
-                  Service desks
+                  {t('Service desks', 'Madawati')}
                 </a>
                 <a
                   href="#services"
                   className="transition hover:text-black hover:underline dark:hover:text-white"
                 >
-                  Requirements guide
+                  {t('Services', 'Huduma')}
                 </a>
                 {allEvents.length > 0 && (
                   <a
                     href="#events"
                     className="transition hover:text-black hover:underline dark:hover:text-white"
                   >
-                    Events
+                    {t('Events', 'Matukio')}
                   </a>
                 )}
                 <a
                   href="#official-contacts"
                   className="transition hover:text-black hover:underline dark:hover:text-white"
                 >
-                  Official contacts
+                  {t('Official channels', 'Mawasiliano')}
                 </a>
               </nav>
             )}
@@ -796,7 +802,10 @@ export const CentrePublicPage: React.FC = () => {
               type="search"
               value={directoryQuery}
               onChange={(e) => setDirectoryQuery(e.target.value)}
-              placeholder="e.g. National ID, Passport, KRA PIN, Good Conduct, Birth Certificate..."
+              placeholder={t(
+                'e.g. National ID, Passport, KRA PIN, Good Conduct, Birth Certificate...',
+                'mf. Kitambulisho cha Taifa, Pasipoti, KRA PIN, Cheti cha Maadili, Cheti cha Kuzaliwa...',
+              )}
               className="h-11 pl-10 pr-10 text-sm [&::-webkit-search-cancel-button]:hidden"
             />
             {directoryQuery && (
@@ -812,7 +821,7 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
-            <span className="text-neutral-500 dark:text-neutral-400">Popular:</span>
+            <span className="text-neutral-500 dark:text-neutral-400">{t('Popular:', 'Maarufu:')}</span>
             {QUICK_SERVICE_QUERIES.map((label) => (
               <button
                 key={label}
@@ -905,6 +914,8 @@ export const CentrePublicPage: React.FC = () => {
           )}
         </motion.section>
 
+        <CentreAdvisoryBanner className="mt-6" />
+
         <PartnerLogoCarousel
           centerName={centerName}
           canManage={hasAdminRight(user, 'canManageSettings')}
@@ -921,17 +932,19 @@ export const CentrePublicPage: React.FC = () => {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-                Counter Directory
+                {t('Counter Directory', 'Orodha ya Kaunta')}
               </div>
               <h2
                 className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
                 style={{textWrap: 'balance'}}
               >
-                Service desks &amp; counters
+                {t('Service desks & counters', 'Madawati na kaunta za huduma')}
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Open any counter below to view its offered services, required documents, turnaround
-                timelines, and statutory fees.
+                {t(
+                  'Open any counter below to view its offered services, required documents, turnaround timelines, and statutory fees.',
+                  'Fungua kaunta yoyote hapa chini kuona huduma zinazotolewa, nyaraka zinazohitajika, muda wa huduma, na ada rasmi.',
+                )}
               </p>
             </div>
 

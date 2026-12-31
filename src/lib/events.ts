@@ -109,7 +109,7 @@ export function downloadEventIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Huduma Hub//Centre Events//EN',
+    'PRODID:-//Huduma Guide//Centre Events//EN',
     'BEGIN:VEVENT',
     `UID:huduma-event-${event.id}@huduma.hub`,
     dtStart,

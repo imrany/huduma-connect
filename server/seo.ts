@@ -31,7 +31,7 @@ export interface ServerSeoPayload {
 }
 
 const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
-const DEFAULT_SITE_NAME = 'Huduma Hub';
+const DEFAULT_SITE_NAME = 'Huduma Guide';
 const DEFAULT_DESCRIPTION =
   'Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.';
 
@@ -122,10 +122,10 @@ function buildEventDescription(
     if (base.length >= 120) return truncateText(base, 160);
     const withReq = req ? `${base} Bring: ${req}.` : base;
     if (withReq.length >= 120) return truncateText(withReq, 160);
-    return truncateText(`${withReq} View details and RSVP on Huduma Hub.`, 160);
+    return truncateText(`${withReq} View details and RSVP on Huduma Guide.`, 160);
   }
 
-  const base = `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Hub.`;
+  const base = `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Guide.`;
   return truncateText(base, 160);
 }
 
@@ -181,18 +181,18 @@ export function buildDynamicManifest(branding: ServerBranding) {
   const centreName = branding.centerName?.trim() || 'Huduma Centre';
   const hasCustomCentre = centreName && centreName !== 'Huduma Centre';
   const name = hasCustomCentre
-    ? `${centreName} — Huduma Hub`
-    : 'Huduma Hub — Citizen Service & Department Hub';
+    ? `${centreName} — Huduma Guide`
+    : 'Huduma Guide — Service & Requirements Directory';
   const description = truncateText(
     branding.centerDescription?.trim() ||
-      `Real-time citizen service rooms and private ${centreName} department channels with offline-first PWA support.`,
+      `${centreName} service directory with required document checklists, Service Charter turnaround timelines, official fees, and offline-first PWA support.`,
     220,
   );
 
   return {
     id: '/',
     name,
-    short_name: 'Huduma Hub',
+    short_name: 'Huduma Guide',
     description,
     start_url: '/',
     scope: '/',
@@ -200,7 +200,7 @@ export function buildDynamicManifest(branding: ServerBranding) {
     orientation: 'any',
     theme_color: '#FFFFFF',
     background_color: '#FFFFFF',
-    categories: ['government', 'communication', 'utilities'],
+    categories: ['government', 'utilities', 'productivity'],
     share_target: {
       action: '/share-target',
       method: 'POST',
@@ -296,7 +296,7 @@ export async function resolveServerSeo(
       if (dept && !dept.isGeneral && dept.roomType !== 'custom' && dept.isApproved) {
         const isBlocked = Boolean(dept.isBlocked);
         const isPublic = Boolean(dept.isPublic);
-        const title = `${dept.name}${dept.shortCode ? ` (${dept.shortCode})` : ''} — ${centreName} | Huduma Hub`;
+        const title = `${dept.name}${dept.shortCode ? ` (${dept.shortCode})` : ''} — ${centreName} | Huduma Guide`;
         const description = isBlocked
           ? `Department desk status and information at ${centreName}.`
           : truncateText(
@@ -461,8 +461,8 @@ export async function resolveServerSeo(
       }
     }
     return {
-      title: `Centre Event — ${centreName} | Huduma Hub`,
-      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
+      title: `Centre Event — ${centreName} | Huduma Guide`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Guide.`,
       canonicalUrl: toAbsoluteUrl(pathname, '/events', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
@@ -496,8 +496,8 @@ export async function resolveServerSeo(
       }
     }
     return {
-      title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
-      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Hub.`,
+      title: `Centre Events & Service Clinics — ${centreName} | Huduma Guide`,
+      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Guide.`,
       canonicalUrl: toAbsoluteUrl('/events', '/events', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
@@ -512,14 +512,14 @@ export async function resolveServerSeo(
   if (pathname === '/info') {
     const canonicalUrl = toAbsoluteUrl('/info', '/info', origin);
     const description =
-      'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, privacy-gated desk triage, live guides, and 1-to-1 DMs.';
+      'See how Huduma Guide helps Kenyan citizens check required documents, turnaround timelines, official fees, counter locations, and outreach events before visiting a Huduma Centre.';
     return {
-      title: `About Huduma Hub — ${centreName} Citizen Service & Department Hub`,
+      title: `About Huduma Guide — ${centreName} Service & Requirements Directory`,
       description,
       canonicalUrl,
       ogType: 'website',
       imageUrl: toAbsoluteUrl(branding.heroImageUrl || DEFAULT_OG_IMAGE_PATH, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
+      imageAlt: 'Huduma Guide — Service & Requirements Directory',
       ...(!branding.heroImageUrl ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -537,12 +537,12 @@ export async function resolveServerSeo(
 
   if (pathname === '/privacy') {
     return {
-      title: `Privacy Policy — ${centreName} | Huduma Hub`,
-      description: `How Huduma Hub at ${centreName} collects, protects, and handles citizen personal data under the Kenya Data Protection Act, 2019.`,
+      title: `Privacy Policy — ${centreName} | Huduma Guide`,
+      description: `How Huduma Guide at ${centreName} collects, protects, and handles citizen personal data under the Kenya Data Protection Act, 2019.`,
       canonicalUrl: toAbsoluteUrl('/privacy', '/privacy', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `Privacy Policy — ${centreName} | Huduma Hub`,
+      imageAlt: `Privacy Policy — ${centreName} | Huduma Guide`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -552,12 +552,12 @@ export async function resolveServerSeo(
 
   if (pathname === '/terms') {
     return {
-      title: `Terms & Conditions — ${centreName} | Huduma Hub`,
-      description: `Rules and service terms for citizens and government officers using Huduma Hub at ${centreName} under the Laws of the Republic of Kenya.`,
+      title: `Terms & Conditions — ${centreName} | Huduma Guide`,
+      description: `Rules and service terms for citizens and government officers using Huduma Guide at ${centreName} under the Laws of the Republic of Kenya.`,
       canonicalUrl: toAbsoluteUrl('/terms', '/terms', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `Terms & Conditions — ${centreName} | Huduma Hub`,
+      imageAlt: `Terms & Conditions — ${centreName} | Huduma Guide`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -567,12 +567,12 @@ export async function resolveServerSeo(
 
   if (pathname === '/login') {
     return {
-      title: `Sign In — ${centreName} | Huduma Hub`,
-      description: `Sign in to your citizen or department officer account at ${centreName} on Huduma Hub.`,
+      title: `Sign In — ${centreName} | Huduma Guide`,
+      description: `Sign in to your citizen or department officer account at ${centreName} on Huduma Guide.`,
       canonicalUrl: toAbsoluteUrl('/login', '/login', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `Sign In — ${centreName} | Huduma Hub`,
+      imageAlt: `Sign In — ${centreName} | Huduma Guide`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -585,16 +585,16 @@ export async function resolveServerSeo(
     return {
       title:
         mode === 'department'
-          ? `Register Department Desk — ${centreName} | Huduma Hub`
-          : `Citizen Registration — ${centreName} | Huduma Hub`,
+          ? `Register Department Desk — ${centreName} | Huduma Guide`
+          : `Citizen Registration — ${centreName} | Huduma Guide`,
       description:
         mode === 'department'
-          ? `Register an official government department service desk at ${centreName} on Huduma Hub.`
+          ? `Register an official government department service desk at ${centreName} on Huduma Guide.`
           : `Create your citizen account to message reception and department desks privately at ${centreName}.`,
       canonicalUrl: toAbsoluteUrl('/register', '/register', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `${centreName} — Huduma Hub Registration`,
+      imageAlt: `${centreName} — Huduma Guide Registration`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -604,12 +604,12 @@ export async function resolveServerSeo(
 
   if (pathname === '/partners' || pathname.startsWith('/partners/')) {
     return {
-      title: `Centre Partner — ${centreName} | Huduma Hub`,
+      title: `Centre Partner — ${centreName} | Huduma Guide`,
       description: `View local Huduma Centre partner information, hours, and active community offers at ${centreName}.`,
       canonicalUrl: toAbsoluteUrl(pathname, '/centre', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `Centre Partner — ${centreName} | Huduma Hub`,
+      imageAlt: `Centre Partner — ${centreName} | Huduma Guide`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
@@ -632,12 +632,12 @@ export async function resolveServerSeo(
 
   if (isPrivateWorkspaceRoute) {
     return {
-      title: `${centreName} — Huduma Hub Workspace`,
+      title: `${centreName} — Huduma Guide Workspace`,
       description: `Authenticated citizen service workspace and desk console for ${centreName}.`,
       canonicalUrl: toAbsoluteUrl(pathname, pathname, origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
-      imageAlt: `${centreName} — Huduma Hub`,
+      imageAlt: `${centreName} — Huduma Guide`,
       ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: true,
@@ -656,12 +656,12 @@ export async function resolveServerSeo(
   const imageUrl = toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin);
 
   return {
-    title: `${centreName} — Huduma Hub Citizen Service Directory`,
+    title: `${centreName} — Huduma Guide Citizen Service Directory`,
     description: centreDesc,
     canonicalUrl,
     ogType: 'website',
     imageUrl,
-    imageAlt: `${centreName} — Huduma Hub Citizen Service Directory`,
+    imageAlt: `${centreName} — Huduma Guide Citizen Service Directory`,
     ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
     siteName: DEFAULT_SITE_NAME,
     noindex: false,

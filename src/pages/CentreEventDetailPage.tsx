@@ -57,7 +57,7 @@ export const CentreEventDetailPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
   });
 
-  const centreName = bootstrap?.branding?.centerName || 'Huduma Hub';
+  const centreName = bootstrap?.branding?.centerName || 'Huduma Guide';
 
   const backNav = useGoBack('/events', 'Centre Events', {
     isAuthenticated: Boolean(user),

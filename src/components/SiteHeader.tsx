@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useLanguage} from '../context/LanguageContext.tsx';
 import {api, type AppBranding} from '../lib/api.ts';
 import {formatManagerRightsSummary} from '../lib/permissions.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
@@ -82,6 +83,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 }) => {
   const navigate = useNavigate();
   const {user, logout} = useHuduma();
+  const {lang, setLang, t} = useLanguage();
   const {attentionCount: adminAttentionCount} = useAdminAttention();
   const scrolled = useScrolled();
 
@@ -340,7 +342,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6">
         <Link
           to={centreIsConfigured ? '/centre' : '/info'}
-          aria-label="Huduma Hub service directory"
+          aria-label="Huduma Guide service directory"
           className={brandClass}
         >
           {brand}
@@ -356,7 +358,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               aria-current={activeTab === 'centre' ? 'page' : undefined}
               className={`${hideExplore ? 'inline' : 'hidden sm:inline'} shrink-0 ${linkClass(activeTab === 'centre')}`}
             >
-              Directory
+              {t('Directory', 'Orodha')}
             </Link>
 
             <Link
@@ -364,7 +366,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               aria-current={activeTab === 'charter' ? 'page' : undefined}
               className={`${hideExplore ? 'inline' : 'hidden sm:inline'} shrink-0 ${linkClass(activeTab === 'charter')}`}
             >
-              Service Charter
+              {t('Service Charter', 'Mkataba')}
             </Link>
 
             {!hideExplore && (
@@ -372,7 +374,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 to="/events"
                 className={`hidden shrink-0 md:inline ${linkClass(false)}`}
               >
-                Events
+                {t('Events', 'Matukio')}
               </Link>
             )}
 
@@ -381,14 +383,14 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               aria-current={activeTab === 'info' ? 'page' : undefined}
               className={`${hideExplore ? 'inline' : 'hidden md:inline'} shrink-0 ${linkClass(activeTab === 'info')}`}
             >
-              About
+              {t('About', 'Kuhusu')}
             </Link>
 
             {!hideExplore && (
               <div className="md:hidden">
                 <DropdownMenu
                   align="left"
-                  label="Explore Huduma Hub"
+                  label="Explore Huduma Guide"
                   menuClassName="w-56"
                   trigger={({open, toggle}) => (
                     <button
@@ -415,7 +417,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 >
                   {({close}) => (
                     <>
-                      <DropdownMenuLabel>Huduma Hub directory</DropdownMenuLabel>
+                      <DropdownMenuLabel>Huduma Guide directory</DropdownMenuLabel>
                       <DropdownMenuItem
                         icon={<Building2 className="h-3.5 w-3.5" />}
                         onClick={() => {
@@ -450,7 +452,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                           void navigate({to: '/info'});
                         }}
                       >
-                        About Huduma Hub
+                        About Huduma Guide
                       </DropdownMenuItem>
                     </>
                   )}
@@ -460,7 +462,42 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </nav>
         )}
 
-        <div className="flex shrink-0 items-center gap-3">{renderPrimaryControl()}</div>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div
+            role="group"
+            aria-label="Language"
+            className={`inline-flex h-8 shrink-0 items-center rounded-md border p-0.5 font-mono text-[11px] font-semibold ${
+              light
+                ? 'border-white/25 bg-white/10 text-white backdrop-blur'
+                : 'border-neutral-200 bg-neutral-100/80 text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400'
+            }`}
+          >
+            {(['en', 'sw'] as const).map((code) => {
+              const active = lang === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  aria-pressed={active}
+                  title={code === 'en' ? 'English' : 'Kiswahili'}
+                  className={`rounded px-1.5 py-0.5 uppercase transition ${
+                    active
+                      ? light
+                        ? 'bg-white text-black'
+                        : 'bg-white text-black shadow-2xs dark:bg-neutral-700 dark:text-white'
+                      : light
+                        ? 'text-white/75 hover:text-white'
+                        : 'hover:text-black dark:hover:text-white'
+                  }`}
+                >
+                  {code}
+                </button>
+              );
+            })}
+          </div>
+          {renderPrimaryControl()}
+        </div>
       </div>
     </header>
   );

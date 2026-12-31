@@ -4,7 +4,6 @@ import {
   Building2,
   ExternalLink,
   Film,
-  MessageCircle,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -79,10 +78,6 @@ export const AdminSettingsCentrePage: React.FC = () => {
   const [mediaLimitInput, setMediaLimitInput] = useState('5');
   const [mediaInitialized, setMediaInitialized] = useState(false);
 
-  // Private messaging policy state (disabled by default)
-  const [citizenDmEnabled, setCitizenDmEnabled] = useState(false);
-  const [dmPolicyInitialized, setDmPolicyInitialized] = useState(false);
-
   const branding = data?.branding;
   const locationLocked = Boolean(branding?.centerLocation?.trim());
 
@@ -103,12 +98,6 @@ export const AdminSettingsCentrePage: React.FC = () => {
     setThemeForced(Boolean(adminConfigQuery.data.themeForced));
     setThemeInitialized(true);
   }, [adminConfigQuery.data, themeInitialized]);
-
-  useEffect(() => {
-    if (!adminConfigQuery.data || dmPolicyInitialized) return;
-    setCitizenDmEnabled(adminConfigQuery.data.citizenToCitizenDmEnabled === true);
-    setDmPolicyInitialized(true);
-  }, [adminConfigQuery.data, dmPolicyInitialized]);
 
   useEffect(() => {
     if (!data || signupInitialized) return;
@@ -166,20 +155,14 @@ export const AdminSettingsCentrePage: React.FC = () => {
     return mediaLimitInput.trim() !== String(data.maxMessageMediaMb ?? 5);
   }, [data, mediaInitialized, mediaLimitInput]);
 
-  const dmPolicyDirty = useMemo(() => {
-    if (!adminConfigQuery.data || !dmPolicyInitialized) return false;
-    return citizenDmEnabled !== (adminConfigQuery.data.citizenToCitizenDmEnabled === true);
-  }, [adminConfigQuery.data, dmPolicyInitialized, citizenDmEnabled]);
-
   const unsavedSections = useMemo(() => {
     const out: string[] = [];
     if (profileDirty) out.push('Centre public profile');
     if (themeDirty) out.push('Theme & appearance');
     if (signupDirty) out.push('Department sign-up policy');
-    if (mediaDirty) out.push('Chat media upload limit');
-    if (dmPolicyDirty) out.push('Private messaging policy');
+    if (mediaDirty) out.push('Media upload limit');
     return out;
-  }, [profileDirty, themeDirty, signupDirty, mediaDirty, dmPolicyDirty]);
+  }, [profileDirty, themeDirty, signupDirty, mediaDirty]);
 
   if (!ready) return null;
 
@@ -208,11 +191,6 @@ export const AdminSettingsCentrePage: React.FC = () => {
   const resetMediaLimit = () => {
     if (!data) return;
     setMediaLimitInput(String(data.maxMessageMediaMb ?? 5));
-  };
-
-  const resetDmPolicy = () => {
-    if (!adminConfigQuery.data) return;
-    setCitizenDmEnabled(adminConfigQuery.data.citizenToCitizenDmEnabled === true);
   };
 
   const handleSaveProfile = async (): Promise<boolean> => {
@@ -303,21 +281,6 @@ export const AdminSettingsCentrePage: React.FC = () => {
     );
   };
 
-  const handleSaveDmPolicy = async (): Promise<boolean> => {
-    if (!canManageSettings) return false;
-    return runAction(
-      'save-dm-policy',
-      async () => {
-        await api.updateAdminConfig({citizenToCitizenDmEnabled: citizenDmEnabled});
-        await refreshAll();
-        return citizenDmEnabled
-          ? 'Enabled private direct messages across the workspace.'
-          : 'Disabled private direct messages and hid Private chats across the workspace.';
-      },
-      'Failed to update private messaging policy',
-    );
-  };
-
   const handleUploadLogoFile = async (file: File) => {
     if (!canManageSettings || !isOnline) return;
     if (!file.type.startsWith('image/')) {
@@ -338,7 +301,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
   return (
     <AdminLayout
       title="Centre & appearance"
-      description="Configure public centre details, emblem, workspace theme policy, desk registration, and chat media limits."
+      description="Configure public centre details, emblem, workspace theme policy, desk registration, and media upload limits."
       breadcrumbs={[{label: 'Configuration'}, {label: 'Centre & appearance'}]}
       onRefresh={() => void refreshAll()}
       isRefreshing={isFetching}
@@ -365,14 +328,12 @@ export const AdminSettingsCentrePage: React.FC = () => {
           resetTheme();
           resetSignup();
           resetMediaLimit();
-          resetDmPolicy();
         }}
         onSaveAll={async () => {
           if (profileDirty && !(await handleSaveProfile())) return false;
           if (themeDirty && !(await handleSaveTheme())) return false;
           if (signupDirty && !(await handleSaveSignup())) return false;
           if (mediaDirty && !(await handleSaveMediaLimit())) return false;
-          if (dmPolicyDirty && !(await handleSaveDmPolicy())) return false;
           return true;
         }}
       />
@@ -406,7 +367,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                     Huduma Centre emblem
                   </div>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Square PNG, JPG, or SVG recommended for posters and #general header.
+                    Square PNG, JPG, or SVG recommended for the centre directory and printable QR posters.
                   </p>
                 </div>
                 {canManageSettings && (
@@ -838,78 +799,6 @@ export const AdminSettingsCentrePage: React.FC = () => {
             </form>
           </AdminSettingsSection>
 
-          {/* Private messaging policy */}
-          <AdminSettingsSection
-            id="dm-policy"
-            icon={<MessageCircle className="h-4 w-4" />}
-            title="Private messaging policy"
-            description="Control whether 1-to-1 private chats are available across the workspace."
-          >
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSaveDmPolicy();
-              }}
-              className="space-y-3"
-            >
-              <label
-                className={`flex items-start gap-2.5 rounded-xl border border-neutral-200 bg-white/60 p-3.5 text-xs transition dark:border-neutral-800 dark:bg-neutral-900/60 ${
-                  canManageSettings
-                    ? 'cursor-pointer hover:border-neutral-400 dark:hover:border-neutral-600'
-                    : 'cursor-not-allowed opacity-70'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={citizenDmEnabled}
-                  disabled={!canManageSettings}
-                  onChange={(e) => setCitizenDmEnabled(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-black dark:text-white">
-                      Allow citizen-to-citizen direct messages
-                    </span>
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        citizenDmEnabled
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-neutral-500 dark:text-neutral-400'
-                      }`}
-                    >
-                      {citizenDmEnabled ? 'Enabled' : 'Disabled (default)'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-neutral-500 dark:text-neutral-400">
-                    Disabled by default to prevent unsolicited messages and impersonation between
-                    visitors. When turned off, the Private chats section and quick-message actions
-                    are hidden across the app and direct-message pages are disabled, while
-                    #chatrooms and private 1-to-1 department service desks stay active. Re-enabling
-                    this option restores Private chats and any previous conversations.
-                  </p>
-                </div>
-              </label>
-
-              {canManageSettings && (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {dmPolicyDirty && (
-                    <Button type="button" variant="ghost" size="sm" onClick={resetDmPolicy}>
-                      Discard
-                    </Button>
-                  )}
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={!dmPolicyDirty || isBusy('save-dm-policy') || !isOnline}
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{isBusy('save-dm-policy') ? 'Saving…' : 'Save policy'}</span>
-                  </Button>
-                </div>
-              )}
-            </form>
-          </AdminSettingsSection>
         </div>
       )}
     </AdminLayout>

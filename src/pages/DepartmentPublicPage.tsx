@@ -144,8 +144,8 @@ export const DepartmentPublicPage: React.FC = () => {
 
   const deptCentreName = branding?.centerName || 'Huduma Centre';
   const deptTitle = dept
-    ? `${dept.name}${dept.shortCode ? ` (${dept.shortCode})` : ''} — ${deptCentreName} | Huduma Hub`
-    : `Department Desk — ${deptCentreName} | Huduma Hub`;
+    ? `${dept.name}${dept.shortCode ? ` (${dept.shortCode})` : ''} — ${deptCentreName} | Huduma Guide`
+    : `Department Desk — ${deptCentreName} | Huduma Guide`;
   const deptDesc = dept
     ? dept.description?.trim() ||
       dept.servicesOffered?.trim() ||
@@ -162,7 +162,7 @@ export const DepartmentPublicPage: React.FC = () => {
       image: deptImage,
       imageAlt: dept ? `${dept.name} — ${deptCentreName}` : deptTitle,
       noindex: Boolean(dept && (!dept.isPublic || dept.isBlocked)),
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
       jsonLd: dept
         ? {
             '@context': 'https://schema.org',

@@ -18,12 +18,12 @@ export const TermsPage: React.FC = () => {
     retry: 1,
   });
   const branding = bootstrap?.branding;
-  const appTitle = 'Huduma Hub';
+  const appTitle = 'Huduma Guide';
   const centreName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const backNav = useGoBack(
     isFirstRunSetup ? '/info' : '/centre',
-    isFirstRunSetup ? 'About Huduma Hub' : 'Huduma Centre',
+    isFirstRunSetup ? 'About Huduma Guide' : 'Huduma Centre',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
@@ -33,12 +33,12 @@ export const TermsPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Terms & Conditions — ${centreName} | Huduma Hub`,
+      title: `Terms & Conditions — ${centreName} | Huduma Guide`,
       description: `Rules and service terms for citizens and government officers using ${appTitle} at ${centreName} under the Laws of the Republic of Kenya.`,
       path: '/terms',
       image: branding?.heroImageUrl || '/og-image.png',
-      imageAlt: `Terms & Conditions — ${centreName} | Huduma Hub`,
-      siteName: 'Huduma Hub',
+      imageAlt: `Terms & Conditions — ${centreName} | Huduma Guide`,
+      siteName: 'Huduma Guide',
     },
     '/terms',
   );
@@ -146,10 +146,9 @@ export const TermsPage: React.FC = () => {
               04. Private Desk Confidentiality &amp; Conduct
             </h2>
             <p className="mt-2">
-              Follow the posted rules in{' '}
-              <span className="font-semibold text-black dark:text-white">#general</span>, custom
-              rooms, and department desks. Citizen requests, uploaded documents, voice notes, and ID
-              records seen by staff are protected official records under Kenya&apos;s{' '}
+              Follow the posted rules across the Huduma Guide service directory and department desks.
+              Official records and any uploaded verification documents seen by staff are protected
+              under Kenya&apos;s{' '}
               <span className="font-semibold text-black dark:text-white">
                 Official Secrets Act (Cap. 187)
               </span>{' '}

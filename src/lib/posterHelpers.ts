@@ -19,8 +19,8 @@ export function getPosterDefaults(
   if (posterMode === 'centre') {
     const centerTitle = branding?.centerName || 'Huduma Centre';
     return {
-      headline: 'Join Our Digital Service Hub',
-      briefInfo: `Connect directly with ${centerTitle} reception and agency counters on Huduma Hub. Ask questions in the public lobby, join specific department desks, and attach documents without waiting in line.`,
+      headline: 'Check Requirements Before You Queue',
+      briefInfo: `Scan to open the ${centerTitle} Service Directory on Huduma Guide. Browse every agency counter, check required documents, confirm Service Charter timelines, and verify official cashless eCitizen fees — no sign-in required.`,
       placementSubtitle: branding?.centerLocation
         ? `${branding.centerLocation} · Main Entrance`
         : 'Main Entrance Reception',
@@ -32,11 +32,11 @@ export function getPosterDefaults(
       ? `Counter ${activeDept.counterNumber.replace(/^counter\s+/i, '')}`
       : 'Service Desk';
     return {
-      headline: `Chat Directly with ${activeDept.name}`,
+      headline: `${activeDept.name} Checklist & Fees`,
       briefInfo: activeDept.servicesOffered
         ? `${activeDept.description} Services: ${activeDept.servicesOffered}`
         : activeDept.description ||
-          `Scan to open a private 1-to-1 inquiry room with ${activeDept.name} officers.`,
+          `Scan to view ${activeDept.name} offered services, required documents, turnaround timelines, and official fees.`,
       placementSubtitle: [
         counterStr,
         activeDept.floorWing,
@@ -96,10 +96,10 @@ export function buildPosterRenderData(params: {
       briefInfo:
         briefInfo ||
         activeDept.description ||
-        `Open a private 1-to-1 chat with ${activeDept.name}.`,
-      placementLabel: headline || `Chat Directly with ${activeDept.name}`,
-      scanTargetUrl: `${origin}/register?mode=citizen&join=${encodeURIComponent(activeDept.slug)}`,
-      scanStepThree: `Join ${activeDept.shortCode} Chat Room`,
+        `Scan to inspect required documents and Service Charter fees for ${activeDept.name}.`,
+      placementLabel: headline || `${activeDept.name} Checklist & Fees`,
+      scanTargetUrl: `${origin}/departments/${encodeURIComponent(activeDept.slug)}`,
+      scanStepThree: `View ${activeDept.shortCode} Requirements`,
       footerLeft:
         [
           activeDept.serviceHours ? `Hours: ${activeDept.serviceHours}` : '',
@@ -107,7 +107,7 @@ export function buildPosterRenderData(params: {
         ]
           .filter(Boolean)
           .join(' · ') || centreName,
-      footerRight: activeDept.companyEmail || branding?.supportEmail || 'Private 1-to-1 Inquiry',
+      footerRight: activeDept.companyEmail || branding?.supportEmail || 'Service Charter Directory',
       logoUrl: activeDept.logoUrl || branding?.logoUrl || null,
       fallbackCode: activeDept.shortCode || 'DEPT',
       accentColor,
@@ -116,22 +116,22 @@ export function buildPosterRenderData(params: {
 
   return {
     mode: 'centre',
-    kicker: 'Huduma Centre Entrance · Digital Service Access',
+    kicker: 'Huduma Centre Entrance · Service Directory',
     title: centreName,
     subtitle: placementSubtitle,
     briefInfo:
       briefInfo ||
-      `Welcome to ${centreName}. Scan to register or sign in to our Huduma Hub.`,
-    placementLabel: headline || 'Join Our Huduma Hub',
-    scanTargetUrl: `${origin}/register?mode=citizen`,
-    scanStepThree: `Join ${centreName}`,
+      `Welcome to ${centreName}. Scan to check required documents, turnaround timelines, and official fees on Huduma Guide.`,
+    placementLabel: headline || 'Check Requirements Before You Queue',
+    scanTargetUrl: `${origin}/centre`,
+    scanStepThree: 'Open Service Directory',
     footerLeft:
       [branding?.centerLocation || '', branding?.supportPhone || '']
         .filter(Boolean)
-        .join(' · ') || 'Public Service Hub',
-    footerRight: branding?.supportEmail || 'Public Lobby & Department Desks',
+        .join(' · ') || 'Public Service Directory',
+    footerRight: branding?.supportEmail || 'Cashless via eCitizen · Helpline 1919',
     logoUrl: branding?.logoUrl || null,
-    fallbackCode: 'HC',
+    fallbackCode: 'HG',
     accentColor: '#DC2626',
   };
 }

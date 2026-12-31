@@ -18,7 +18,7 @@ export const PrivacyPolicyPage: React.FC = () => {
     retry: 1,
   });
   const branding = bootstrap?.branding;
-  const appTitle = 'Huduma Hub';
+  const appTitle = 'Huduma Guide';
   const centreName = branding?.centerName || 'Huduma Centre';
   const dpoName = branding?.dpoName?.trim() || '';
   const dpoEmail = branding?.dpoEmail?.trim() || '';
@@ -28,7 +28,7 @@ export const PrivacyPolicyPage: React.FC = () => {
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const backNav = useGoBack(
     isFirstRunSetup ? '/info' : '/centre',
-    isFirstRunSetup ? 'About Huduma Hub' : 'Huduma Centre',
+    isFirstRunSetup ? 'About Huduma Guide' : 'Huduma Centre',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
@@ -38,12 +38,12 @@ export const PrivacyPolicyPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Privacy Policy — ${centreName} | Huduma Hub`,
+      title: `Privacy Policy — ${centreName} | Huduma Guide`,
       description: `How ${appTitle} at ${centreName} collects, protects, and handles citizen personal data under the Kenya Data Protection Act, 2019.`,
       path: '/privacy',
       image: branding?.heroImageUrl || '/og-image.png',
-      imageAlt: `Privacy Policy — ${centreName} | Huduma Hub`,
-      siteName: 'Huduma Hub',
+      imageAlt: `Privacy Policy — ${centreName} | Huduma Guide`,
+      siteName: 'Huduma Guide',
     },
     '/privacy',
   );

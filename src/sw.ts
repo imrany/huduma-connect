@@ -254,10 +254,10 @@ self.addEventListener('push', (event) => {
       alwaysShow?: boolean;
     };
   } catch {
-    data = {title: 'Huduma Hub', body: event.data.text()};
+    data = {title: 'Huduma Guide', body: event.data.text()};
   }
 
-  const title = data.title || 'Huduma Hub';
+  const title = data.title || 'Huduma Guide';
   const body = data.body || 'New update from your Huduma Centre service directory.';
   const tag =
     data.tag ||

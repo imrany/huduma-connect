@@ -39,7 +39,7 @@ export const DepartmentsDirectoryPage: React.FC = () => {
   });
 
   const branding = bootstrap?.branding;
-  const centreName = branding?.centerName || 'Huduma Hub';
+  const centreName = branding?.centerName || 'Huduma Guide';
   const departments = useMemo(
     () => (bootstrap?.departments || []).filter((d) => !d.isBlocked),
     [bootstrap?.departments],
@@ -52,10 +52,10 @@ export const DepartmentsDirectoryPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Service Desks Directory — ${centreName} | Huduma Hub`,
+      title: `Service Desks Directory — ${centreName} | Huduma Guide`,
       description: `Browse every active Huduma Centre agency counter, required documents, turnaround times, and Service Charter standards at ${centreName}.`,
       path: '/departments',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     },
     '/departments',
   );

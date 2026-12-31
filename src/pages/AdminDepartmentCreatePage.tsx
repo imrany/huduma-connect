@@ -528,7 +528,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
         return;
       }
       if (cleanCode === 'GEN') {
-        failStep('Short code GEN is reserved for the #general lobby.');
+        failStep('Short code GEN is reserved for the Centre Directory.');
         return;
       }
       goToDeptCreateStep(2);
@@ -579,7 +579,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
       return;
     }
     if (cleanCode === 'GEN') {
-      fail('Short code GEN is reserved for the #general lobby.', 1);
+      fail('Short code GEN is reserved for the Centre Directory.', 1);
       return;
     }
     const cleanCompanyEmail = deptForm.companyEmail.trim();

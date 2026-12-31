@@ -595,7 +595,7 @@ export const AdminEventsPage: React.FC = () => {
                         <option value="">None</option>
                         {linkableChannels.map((ch) => (
                           <option key={ch.id} value={String(ch.id)}>
-                            {ch.isGeneral ? '#general' : `${ch.name} (${ch.shortCode})`}
+                            {ch.isGeneral ? 'Centre Directory' : `${ch.name} (${ch.shortCode})`}
                           </option>
                         ))}
                       </Select>

@@ -441,7 +441,7 @@ export function validateAndNormalizeEnvironmentInput(options: {
 
   const keysToProcess = Object.keys(mergedValues);
   if (keysToProcess.length === 0) {
-    throw new Error('No recognized Huduma Hub environment variables were found.');
+    throw new Error('No recognized Huduma Guide environment variables were found.');
   }
 
   for (const key of keysToProcess) {

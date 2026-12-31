@@ -1051,7 +1051,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
                       />
                       <span>
                         Overwrite existing data in the target PostgreSQL database with current
-                        Huduma Hub records
+                        Huduma Guide records
                       </span>
                     </label>
                   </div>

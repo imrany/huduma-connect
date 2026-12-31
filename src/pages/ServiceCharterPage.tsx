@@ -32,11 +32,11 @@ export const ServiceCharterPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: `Huduma Kenya Service Charter — ${centreName} | Huduma Hub`,
+      title: `Huduma Kenya Service Charter — ${centreName} | Huduma Guide`,
       description:
         'Official Huduma Kenya Service Delivery Charter standards, department-by-department services, required documents, turnaround timelines, and statutory fees.',
       path: '/charter',
-      siteName: 'Huduma Hub',
+      siteName: 'Huduma Guide',
     },
     '/charter',
   );
@@ -374,7 +374,7 @@ export const ServiceCharterPage: React.FC = () => {
                 {HUDUMA_CONTACT_CHANNELS.whatsapp}
               </span>
               , use the physical feedback box at your Huduma Centre, or message the reception team
-              in Huduma Hub.
+              in Huduma Guide.
             </p>
             <p className="text-xs text-neutral-500 dark:text-neutral-500">
               Note: Specific MDA statutory fees and processing durations may be updated by the

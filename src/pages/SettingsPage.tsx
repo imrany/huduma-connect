@@ -25,7 +25,6 @@ import {
   Monitor,
   Moon,
   Palette,
-  PenTool,
   RefreshCw,
   Scale,
   ScanFace,
@@ -140,8 +139,6 @@ export const SettingsPage: React.FC = () => {
     setUserThemePreference,
     uiTheme,
     setUiTheme,
-    doodleBackdropEnabled,
-    setDoodleBackdropEnabled,
     videoStreamChunkMb,
     setVideoStreamChunkMb,
     maxMessageMediaMb,
@@ -1116,7 +1113,7 @@ export const SettingsPage: React.FC = () => {
   const handleDownloadRecoveryCodes = () => {
     if (!freshRecoveryCodes) return;
     const text = [
-      'Huduma Hub — Account Recovery Codes',
+      'Huduma Guide — Account Recovery Codes',
       `Account: ${user.email} (${user.role})`,
       `Recovery email: ${recoveryEmail || user.email}`,
       `Generated: ${new Date().toISOString()}`,
@@ -1235,7 +1232,7 @@ export const SettingsPage: React.FC = () => {
             id="profile"
             icon={<User className="h-4 w-4" />}
             title="Profile"
-            description="How you appear to officers and other people in Huduma Hub. Sensitive numbers are masked until you reveal them."
+            description="How you appear to officers and other people in Huduma Guide. Sensitive numbers are masked until you reveal them."
           >
             <div className="flex flex-wrap items-center gap-4">
               <input
@@ -1902,7 +1899,7 @@ export const SettingsPage: React.FC = () => {
             id="appearance"
             icon={<Palette className="h-4 w-4" />}
             title="Appearance"
-            description="Choose your light or dark mode, surface theme palette, and optional chat doodle background."
+            description="Choose your light or dark mode and surface theme palette."
           >
             {themeForced ? (
               <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
@@ -1951,7 +1948,7 @@ export const SettingsPage: React.FC = () => {
                   Theme palette
                 </p>
                 <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Applies across all pages &amp; chatrooms
+                  Applies across all directory pages
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -2007,25 +2004,6 @@ export const SettingsPage: React.FC = () => {
                   );
                 })}
               </div>
-            </div>
-
-            <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
-              <SettingRow
-                icon={<PenTool className="h-4 w-4" />}
-                title="Chat doodle background"
-                description={
-                  doodleBackdropEnabled
-                    ? 'Subtle vector doodles appear behind chatrooms and direct messages.'
-                    : 'Off. Clean solid canvas behind chatrooms and direct messages.'
-                }
-                control={
-                  <Switch
-                    checked={doodleBackdropEnabled}
-                    onChange={() => setDoodleBackdropEnabled(!doodleBackdropEnabled)}
-                    label="Chat doodle background"
-                  />
-                }
-              />
             </div>
 
             <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">
@@ -2125,8 +2103,8 @@ export const SettingsPage: React.FC = () => {
                     ? 'Notifications are blocked in this embedded view. Open the app in a separate browser tab and allow notifications.'
                     : 'Notifications are blocked in your browser site settings. Allow notifications in the address bar and toggle on.'
                   : activePushChecked
-                    ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
-                    : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.';
+                    ? 'On. You will get alerts from this browser even when Huduma Guide is closed.'
+                    : 'Off. Turn on to get alerts from this browser when Huduma Guide is closed.';
               return (
                 <div className={emailSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
                   <SettingRow
@@ -3614,7 +3592,7 @@ export const SettingsPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-6 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
             <span>
-              Huduma Hub · Need support or custom assistance?
+              Huduma Guide · Need support or custom assistance?
             </span>
             <a
               href={`mailto:${developerEmail}`}
@@ -3636,7 +3614,7 @@ export const SettingsPage: React.FC = () => {
         maxWidthClassName="max-w-sm"
       >
         <DialogHeader onClose={() => setShowSignOutConfirm(false)}>
-          <DialogTitle>Sign out of Huduma Hub?</DialogTitle>
+          <DialogTitle>Sign out of Huduma Guide?</DialogTitle>
           <DialogDescription>
             You will need to sign in again to access your chats on this device.
           </DialogDescription>
@@ -3837,7 +3815,7 @@ export const SettingsPage: React.FC = () => {
         <DialogHeader onClose={() => setShowRemoveFaceConfirm(false)}>
           <DialogTitle>Remove enrolled face reference?</DialogTitle>
           <DialogDescription>
-            Enter your current password to remove your enrolled portrait photos from Huduma Hub.
+            Enter your current password to remove your enrolled portrait photos from Huduma Guide.
             {user.face2faEnabled
               ? ' Two-factor face verification will also be turned off.'
               : ''}

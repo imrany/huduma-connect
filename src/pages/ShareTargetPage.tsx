@@ -49,7 +49,7 @@ export const ShareTargetPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: 'Share to Huduma Hub',
+      title: 'Share to Huduma Guide',
       description: 'Choose a room or department desk to forward your shared files or message.',
       path: '/share-target',
       noindex: true,
@@ -218,7 +218,7 @@ export const ShareTargetPage: React.FC = () => {
                 <HudumaWordmark className="text-base" />
               </div>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Forward shared text or media to a chatroom or department desk
+                Open a service desk page from shared text or links
               </p>
             </div>
           </div>
@@ -244,7 +244,7 @@ export const ShareTargetPage: React.FC = () => {
 
           {isReadOnlyManager && (
             <div className="rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-800/70 dark:text-neutral-300">
-              Centre Manager accounts have read-only access in chatrooms, so shared media cannot be posted from this account.
+              Select a department desk below to view its requirements and counter details.
             </div>
           )}
 
@@ -319,7 +319,7 @@ export const ShareTargetPage: React.FC = () => {
                 No pending shared items found
               </p>
               <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Pick a room below to return to your Huduma Hub workspace.
+                Pick a room below to return to your Huduma Guide workspace.
               </p>
             </div>
           )}
@@ -336,7 +336,7 @@ export const ShareTargetPage: React.FC = () => {
               </div>
             ) : selectableChannels.length === 0 ? (
               <p className="rounded-lg border border-neutral-200 px-3 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                No active chatrooms or departments available for sharing.
+                No active service desks available right now.
               </p>
             ) : (
               <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">

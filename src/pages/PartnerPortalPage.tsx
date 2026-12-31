@@ -179,7 +179,7 @@ export const PartnerPortalPage: React.FC = () => {
 
   useDocumentSeo(
     {
-      title: 'Partner Portal — Huduma Hub',
+      title: 'Partner Portal — Huduma Guide',
       description: 'Manage your Huduma partnership profile and ad campaigns.',
       path: '/partner',
     },

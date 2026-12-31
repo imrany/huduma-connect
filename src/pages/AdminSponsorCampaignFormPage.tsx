@@ -544,9 +544,9 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         {rooms.length > 0 && (
           <div>
             <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-              Target chatrooms{' '}
+              Target service desks{' '}
               <span className="font-normal text-neutral-500">
-                (none selected = show in all rooms)
+                (none selected = eligible across the directory)
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -563,7 +563,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                         : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
                     }`}
                   >
-                    <span>{r.isGeneral ? '#general' : r.name}</span>
+                    <span>{r.isGeneral ? 'Centre Directory' : r.name}</span>
                     {selected && <X className="h-3 w-3" />}
                   </button>
                 );

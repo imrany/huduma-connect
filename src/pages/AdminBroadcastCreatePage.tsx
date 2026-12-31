@@ -46,9 +46,7 @@ export const AdminBroadcastCreatePage: React.FC = () => {
           sendEmail: emailSupported && broadcast.sendEmail,
         });
         await refreshAll();
-        return res.message
-          ? `Posted to #general. Push sent to ${res.pushSent} subscriber(s), ${res.emailsQueued} email(s) sent.`
-          : `Announcement sent. Push sent to ${res.pushSent} subscriber(s), ${res.emailsQueued} email(s) sent.`;
+        return `Announcement sent. Push sent to ${res.pushSent} subscriber(s), ${res.emailsQueued} email(s) sent.`;
       },
       'Broadcast failed',
     );

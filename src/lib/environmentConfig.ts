@@ -396,7 +396,7 @@ export const ENVIRONMENT_VARIABLE_DEFINITIONS: readonly EnvironmentVariableDefin
     description: 'Default From header for outbound emails.',
     isSecret: false,
     appConfigKey: 'smtp_from',
-    placeholder: 'Huduma Hub <noreply@example.com>',
+    placeholder: 'Huduma Guide <noreply@example.com>',
   },
 
   // Web Push (VAPID)

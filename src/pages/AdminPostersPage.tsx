@@ -31,7 +31,7 @@ export const AdminPostersPage: React.FC = () => {
   return (
     <AdminLayout
       title="QR posters"
-      description="Print entrance and counter QR posters so citizens can scan directly into Huduma Hub or specific department rooms."
+      description="Print entrance and counter QR posters so citizens can scan straight into the Service Directory and department requirements checklists."
       breadcrumbs={[{label: 'Operations'}, {label: 'QR Posters'}]}
       onRefresh={() => void refetch()}
       isRefreshing={isFetching}
@@ -45,28 +45,37 @@ export const AdminPostersPage: React.FC = () => {
             Main entrance poster
           </h2>
           <p className="max-w-2xl text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Print this for the entrance. Citizens scan the QR code to join Huduma Hub at{' '}
+            Print this for the entrance. Citizens scan the QR code to open the public Service Directory for{' '}
             <span className="font-semibold text-black dark:text-white">
               {data?.branding?.centerLocation || 'this Huduma Centre'}
-            </span>
-            .
+            </span>{' '}
+            — no account or sign-in required.
           </p>
-          <Button onClick={() => void navigate({to: '/poster', search: {type: 'centre'}})}>
-            <Printer className="h-3.5 w-3.5" />
-            <span>Customise and print</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button onClick={() => void navigate({to: '/poster', search: {type: 'centre'}})}>
+              <Printer className="h-3.5 w-3.5" />
+              <span>Customise and print</span>
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void navigate({to: '/poster', search: {type: 'pack'}})}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span>Print All Counters Pack</span>
+            </Button>
+          </div>
         </div>
         <QrCodeSvg
-          value={`${window.location.origin}/register?mode=citizen`}
+          value={`${window.location.origin}/centre`}
           size={140}
           className="h-32 w-32 rounded-lg border border-neutral-200 bg-white p-2 dark:border-neutral-700"
-          ariaLabel="Huduma Centre entrance QR preview"
+          ariaLabel="Huduma Centre entrance Service Directory QR preview"
         />
       </section>
 
       <AdminSection
         title="Department counter posters"
-        description="Each QR code joins citizens directly to that department’s private chat."
+        description="Each QR code opens that counter’s service list, required documents, turnaround timelines, and official fees."
       >
         {!data ? (
           isLoading ? (
