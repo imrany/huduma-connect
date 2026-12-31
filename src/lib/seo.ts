@@ -29,7 +29,7 @@ export interface RouteBrandingHint {
 const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
 const DEFAULT_SITE_NAME = 'Huduma Hub';
 const DEFAULT_DESCRIPTION =
-  'Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.';
+  'Huduma Centre service directory with required documents checklists, statutory fees, Service Charter turnaround timelines, and optional live desk support.';
 
 const activePageSeoRegistry = new Map<symbol, string>();
 
@@ -166,13 +166,13 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/centre' || pathname === '/') {
     return {
-      title: `${centreName} — Huduma Hub Citizen Service Directory`,
+      title: `${centreName} — Service & Requirements Directory | Huduma Hub`,
       description:
         branding?.centerDescription?.trim() ||
-        `Browse live department service desks, public #chatrooms, and upcoming citizen events at ${centreName}${locationSuffix}.`,
+        `Browse department service desks, required documents checklists, statutory fees, and Service Charter timelines at ${centreName}${locationSuffix}.`,
       path: pathname === '/' ? '/centre' : pathname,
       image: heroOrLogo,
-      imageAlt: `${centreName} — Huduma Hub Citizen Service Directory`,
+      imageAlt: `${centreName} — Service & Requirements Directory`,
       siteName: 'Huduma Hub',
       jsonLd: {
         '@context': 'https://schema.org',

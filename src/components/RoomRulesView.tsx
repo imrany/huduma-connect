@@ -23,6 +23,8 @@ import type {AppBranding, UserProfile} from '../lib/api.ts';
 import type {CachedChannel} from '../lib/offlineDb.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {useHorizontalSwipe} from '../lib/touchGestures.ts';
+import {DepartmentCharterServices} from './DepartmentCharterServices.tsx';
+import {resolveDepartmentServiceRequirements} from '../data/hudumaServiceCharter.ts';
 import {DepartmentIcon} from './DepartmentIcon.tsx';
 import {parseServicesList} from './DepartmentServicesEditor.tsx';
 import {CentreLogo} from './HudumaLogo.tsx';
@@ -213,31 +215,48 @@ export const RoomRulesContent: React.FC<{
         </div>
       </section>
 
-      {isDept && servicesList.length > 0 && (
-        <section aria-labelledby="room-services-heading">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-              <Briefcase className="h-3.5 w-3.5" aria-hidden />
-              <h4 id="room-services-heading">Services available at this desk</h4>
-            </div>
-            <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-              {servicesList.length}
-            </span>
-          </div>
-          <ul className="space-y-1.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3.5 text-xs text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200">
-            {servicesList.map((service, idx) => (
-              <li key={`${idx}-${service.slice(0, 16)}`} className="flex items-start gap-2">
-                <CheckCircle2
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+      {isDept && (() => {
+        const {entries} = resolveDepartmentServiceRequirements(
+          {
+            name: channel.name,
+            shortCode: channel.shortCode,
+            slug: channel.slug,
+            description: channel.description,
+          },
+          servicesList,
+        );
+        if (entries.length === 0) return null;
+        return (
+          <section aria-labelledby="room-services-heading">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                <Briefcase className="h-3.5 w-3.5" aria-hidden />
+                <h4 id="room-services-heading">Services &amp; requirements</h4>
+              </div>
+              <div className="flex items-center gap-2.5 text-[11px]">
+                <span className="font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
+                  {entries.length}
+                </span>
+                <Link
+                  to="/charter"
+                  className="font-semibold hover:underline"
                   style={{color: accent}}
-                  aria-hidden
-                />
-                <span className="leading-snug">{service}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                >
+                  Charter
+                </Link>
+              </div>
+            </div>
+            <DepartmentCharterServices
+              scopeKey={`room-${channel.slug}`}
+              entries={entries}
+              accentColor={accent}
+              compact
+              showSearch={false}
+              showCharterLink={false}
+            />
+          </section>
+        );
+      })()}
 
       <section aria-labelledby="room-access-heading">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">

@@ -49,9 +49,21 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
               to="/centre"
               className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
             >
-              Huduma Centre
+              Service Directory
             </Link>
           )}
+          <Link
+            to="/charter"
+            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
+          >
+            Service Charter
+          </Link>
+          <Link
+            to="/proposal"
+            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
+          >
+            Pitch Proposal
+          </Link>
           <Link
             to="/info"
             className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"

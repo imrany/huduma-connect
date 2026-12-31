@@ -32,7 +32,9 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
 import {DepartmentChecklist} from '../components/DepartmentChecklist.tsx';
+import {DepartmentCharterServices} from '../components/DepartmentCharterServices.tsx';
 import {parseServicesList} from '../components/DepartmentServicesEditor.tsx';
+import {resolveDepartmentServiceRequirements} from '../data/hudumaServiceCharter.ts';
 import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SaveItemButton} from '../components/SavedItemsStrip.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -798,6 +800,39 @@ export const DepartmentPublicPage: React.FC = () => {
                 </dl>
               </motion.div>
             </motion.section>
+
+            {/* Huduma Kenya Service Charter — All Services & Requirements */}
+            {(() => {
+              const serviceItems = parseServicesList(dept.servicesOffered);
+              const {matchedDept, entries} = resolveDepartmentServiceRequirements(
+                {
+                  name: dept.name,
+                  shortCode: dept.shortCode,
+                  slug: dept.slug,
+                  description: dept.description,
+                },
+                serviceItems,
+              );
+              if (entries.length === 0) return null;
+              return (
+                <section
+                  id="service-charter-requirements"
+                  className="scroll-mt-24 border-b border-neutral-200 pb-12 dark:border-neutral-800"
+                >
+                  <DepartmentCharterServices
+                    scopeKey={`dept-${dept.slug}`}
+                    entries={entries}
+                    accentColor={deptAccent}
+                    heading={
+                      matchedDept
+                        ? `${matchedDept.name} — Service Charter & Requirements`
+                        : 'Services & Requirements'
+                    }
+                    subheading="Every service offered at this counter lists its required documents, target Service Charter timeline, and statutory fee. Tick items to prepare before visiting."
+                  />
+                </section>
+              );
+            })()}
 
             {/* Chatroom Rules & Access Visibility */}
             {(() => {

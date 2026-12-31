@@ -168,11 +168,18 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                 Huduma service departments
               </h1>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Add departments to start private chats or view their public desk page.
+                Browse counter requirements and service desks, or add a desk for optional follow-up
+                support.
               </p>
             </div>
             <p className="font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
-              {availableDepartments.length} desks · {joinedCount} in your chats
+              {availableDepartments.length} desks · {joinedCount} in your chats ·{' '}
+              <Link
+                to="/charter"
+                className="font-sans font-semibold text-red-600 hover:underline dark:text-red-400"
+              >
+                Service Charter
+              </Link>
             </p>
           </div>
 

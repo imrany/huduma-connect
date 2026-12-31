@@ -28,7 +28,14 @@ import {
   DropdownMenuSeparator,
 } from './ui/dropdown-menu.tsx';
 
-export type NavTabKey = 'login' | 'citizen' | 'department' | 'events' | 'info' | 'centre' | 'none';
+export type NavTabKey =
+  | 'login'
+  | 'citizen'
+  | 'department'
+  | 'info'
+  | 'centre'
+  | 'charter'
+  | 'none';
 
 interface SiteHeaderProps {
   branding?: AppBranding;
@@ -47,7 +54,7 @@ interface SiteHeaderProps {
   floating?: boolean;
   /** Hide the Explore dropdown button from the navigation bar. */
   hideExplore?: boolean;
-  /** Hide the center navigation links (and mobile Explore menu) entirely. */
+  /** Hide the middle primary navigation links. */
   hideNav?: boolean;
 }
 
@@ -177,13 +184,23 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               </div>
 
               <DropdownMenuItem
+                icon={<Compass className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                onClick={() => {
+                  close();
+                  void navigate({to: '/centre'});
+                }}
+              >
+                Service directory
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
                 icon={<MessageSquare className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                 onClick={() => {
                   close();
                   void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
                 }}
               >
-                Open workspace
+                Desk support (chat)
               </DropdownMenuItem>
 
               {centreIsConfigured && (
@@ -247,7 +264,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
               {isPartnerManager && (
                 <DropdownMenuItem
-                  icon={<Handshake className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                  icon={<Handshake className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/partner'});
@@ -332,24 +349,13 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       }`}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6">
-        {user ? (
-          <Link
-            to="/channels/$channelId"
-            params={{channelId: 'general'}}
-            aria-label="Huduma Hub workspace"
-            className={brandClass}
-          >
-            {brand}
-          </Link>
-        ) : (
-          <Link
-            to={centreIsConfigured ? '/centre' : '/info'}
-            aria-label="Huduma Hub home"
-            className={brandClass}
-          >
-            {brand}
-          </Link>
-        )}
+        <Link
+          to={centreIsConfigured ? '/centre' : '/info'}
+          aria-label="Huduma Hub service directory"
+          className={brandClass}
+        >
+          {brand}
+        </Link>
 
         {centreIsConfigured && !hideNav && (
           <nav
@@ -361,27 +367,24 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               aria-current={activeTab === 'centre' ? 'page' : undefined}
               className={`${hideExplore ? 'inline' : 'hidden sm:inline'} shrink-0 ${linkClass(activeTab === 'centre')}`}
             >
-              Huduma Centre
+              Directory
+            </Link>
+
+            <Link
+              to="/charter"
+              aria-current={activeTab === 'charter' ? 'page' : undefined}
+              className={`${hideExplore ? 'inline' : 'hidden sm:inline'} shrink-0 ${linkClass(activeTab === 'charter')}`}
+            >
+              Service Charter
             </Link>
 
             {!hideExplore && (
-              <>
-                <Link
-                  to="/departments"
-                  aria-current={activeTab === 'department' ? 'page' : undefined}
-                  className={`hidden shrink-0 md:inline ${linkClass(activeTab === 'department')}`}
-                >
-                  Service desks
-                </Link>
-
-                <Link
-                  to="/events"
-                  aria-current={activeTab === 'events' ? 'page' : undefined}
-                  className={`hidden shrink-0 md:inline ${linkClass(activeTab === 'events')}`}
-                >
-                  Events
-                </Link>
-              </>
+              <Link
+                to="/events"
+                className={`hidden shrink-0 md:inline ${linkClass(false)}`}
+              >
+                Events
+              </Link>
             )}
 
             <Link
@@ -431,16 +434,16 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                           void navigate({to: '/centre'});
                         }}
                       >
-                        Huduma Centre overview
+                        Service directory
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         icon={<Compass className="h-3.5 w-3.5" />}
                         onClick={() => {
                           close();
-                          void navigate({to: '/departments'});
+                          void navigate({to: '/charter'});
                         }}
                       >
-                        Service desks
+                        Service Charter
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         icon={<CalendarDays className="h-3.5 w-3.5" />}

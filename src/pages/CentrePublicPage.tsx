@@ -9,19 +9,18 @@ import {
   Clock,
   Copy,
   Download,
+  FileCheck2,
   Globe,
   Hash,
   ImagePlus,
   Mail,
   MapPin,
-  MessageSquare,
   Pencil,
   Phone,
   Printer,
   QrCode,
   ScrollText,
   Search,
-  ShieldCheck,
   Trash2,
   Upload,
   X,
@@ -29,6 +28,7 @@ import {
 import {animate, AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
+import {DepartmentCharterServices} from '../components/DepartmentCharterServices.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PartnerLogoCarousel} from '../components/PartnerLogoCarousel.tsx';
@@ -40,9 +40,13 @@ import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input} from '../components/ui/input.tsx';
-import {Skeleton} from '../components/ui/skeleton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {
+  HUDUMA_CHARTER_DEPARTMENTS,
+  matchCharterDepartment,
+  type ResolvedServiceRequirement,
+} from '../data/hudumaServiceCharter.ts';
 import {api, type CentreEvent} from '../lib/api.ts';
 import type {CachedChannel} from '../lib/offlineDb.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
@@ -88,33 +92,42 @@ const AnimatedMetric: React.FC<{value: number}> = ({value}) => {
 
 type DeskSortMode = 'name' | 'counter';
 
+const QUICK_SERVICE_QUERIES = [
+  'National ID',
+  'Passport',
+  'KRA PIN',
+  'Good Conduct',
+  'Birth Certificate',
+  'Driving Licence',
+] as const;
+
 const ARRIVAL_STEPS = [
   {
-    id: 'checkin',
+    id: 'requirements',
     step: '01',
-    title: 'Scan or register online',
+    title: 'Find your service & checklist',
     summary:
-      'Scan the Huduma Centre QR display at reception, or open Huduma Hub on your phone before you arrive.',
+      'Search any government service online — no sign-up required — to confirm exact documents, fees, and turnaround time.',
     detail:
-      'Verify once with your Kenyan phone number and National ID, and set an optional quick passcode for faster repeat sign-ins.',
+      'Tick off each document on your phone before you leave home so you avoid repeat trips and missing photocopies.',
   },
   {
-    id: 'lobby',
+    id: 'visit',
     step: '02',
-    title: 'Confirm requirements in #general',
+    title: 'Prepare fees & visit the counter',
     summary:
-      'Ask reception officers in the shared #general lobby which counter handles your request and which documents to bring.',
+      'Verify the right counter number and wing, and pay statutory fees strictly through official cashless eCitizen channels.',
     detail:
-      'Avoid the wrong physical queue by checking counter numbers, wings and document checklists in advance.',
+      'Keep your eCitizen payment receipt or reference SMS ready when you arrive at the desk listed on the directory.',
   },
   {
-    id: 'desk',
+    id: 'support',
     step: '03',
-    title: 'Chat 1-to-1 with your desk',
+    title: 'Optional: ask a desk if stuck',
     summary:
-      'Open a private chat with the department counter handling your application.',
+      'Need clarification on a special case or document issue? Sign in only when you want to message an officer or follow centre alerts.',
     detail:
-      'Share PDFs, photos of supporting documents or voice notes privately with that counter officer, separate from other citizens.',
+      'Every counter offers optional private 1-to-1 follow-up messaging and the #general reception room for announcements.',
   },
 ] as const;
 
@@ -133,10 +146,14 @@ export const CentrePublicPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [directoryQuery, setDirectoryQuery] = useState('');
+  const [selectedAgencyId, setSelectedAgencyId] = useState<string>(
+    HUDUMA_CHARTER_DEPARTMENTS[0]?.id ?? 'nrb',
+  );
   const [selectedWing, setSelectedWing] = useState<string>('all');
   const [sortMode, setSortMode] = useState<DeskSortMode>('name');
   const [activeGuideStep, setActiveGuideStep] = useState<(typeof ARRIVAL_STEPS)[number]['id']>(
-    'checkin',
+    'requirements',
   );
   const [copiedJoinUrl, setCopiedJoinUrl] = useState(false);
   const [backdropFailed, setBackdropFailed] = useState(false);
@@ -149,6 +166,7 @@ export const CentrePublicPage: React.FC = () => {
   const [heroDragActive, setHeroDragActive] = useState(false);
   const [heroUploading, setHeroUploading] = useState(false);
   const heroFileInputRef = useRef<HTMLInputElement | null>(null);
+  const directorySearchRef = useRef<HTMLInputElement | null>(null);
   const heroDragDepthRef = useRef(0);
 
   const {data: bootstrap, isLoading} = useQuery({
@@ -194,12 +212,96 @@ export const CentrePublicPage: React.FC = () => {
     [bootstrap?.departments],
   );
 
+  const totalCharterServices = useMemo(
+    () => HUDUMA_CHARTER_DEPARTMENTS.reduce((sum, d) => sum + d.services.length, 0),
+    [],
+  );
+
+  const liveDeptByCharterId = useMemo(() => {
+    const map = new Map<string, CachedChannel>();
+    for (const d of liveDepts) {
+      const matched = matchCharterDepartment({
+        name: d.name,
+        shortCode: d.shortCode,
+        slug: d.slug,
+        description: d.description,
+      });
+      if (matched && !map.has(matched.id)) {
+        map.set(matched.id, d);
+      }
+    }
+    return map;
+  }, [liveDepts]);
+
+  const directoryMatches = useMemo<ResolvedServiceRequirement[]>(() => {
+    const q = directoryQuery.trim().toLowerCase();
+    if (!q) return [];
+    const results: ResolvedServiceRequirement[] = [];
+    for (const dept of HUDUMA_CHARTER_DEPARTMENTS) {
+      for (const s of dept.services) {
+        const hay = [
+          dept.name,
+          dept.code,
+          dept.agency,
+          s.name,
+          s.summary,
+          ...s.keywords,
+          ...s.requirements,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (hay.includes(q)) {
+          results.push({
+            serviceName: s.name,
+            requirements: s.requirements,
+            timeline: s.timeline,
+            fee: s.fee,
+            paymentChannel: s.paymentChannel,
+            summary: s.summary,
+            notes: s.notes,
+            matchedFromCharter: true,
+            agencyCode: dept.code,
+            agencyName: dept.name,
+          });
+        }
+      }
+    }
+    return results;
+  }, [directoryQuery]);
+
+  const selectedAgency = useMemo(
+    () =>
+      HUDUMA_CHARTER_DEPARTMENTS.find((d) => d.id === selectedAgencyId) ??
+      HUDUMA_CHARTER_DEPARTMENTS[0],
+    [selectedAgencyId],
+  );
+
+  const selectedAgencyEntries = useMemo<ResolvedServiceRequirement[]>(() => {
+    if (!selectedAgency) return [];
+    return selectedAgency.services.map((s) => ({
+      serviceName: s.name,
+      requirements: s.requirements,
+      timeline: s.timeline,
+      fee: s.fee,
+      paymentChannel: s.paymentChannel,
+      summary: s.summary,
+      notes: s.notes,
+      matchedFromCharter: true,
+      agencyCode: selectedAgency.code,
+      agencyName: selectedAgency.name,
+    }));
+  }, [selectedAgency]);
+
+  const selectedAgencyLiveDept = selectedAgency
+    ? liveDeptByCharterId.get(selectedAgency.id) ?? null
+    : null;
+
   const centreSeoTitle = isFirstRunSetup
     ? 'Setup Huduma Centre — Huduma Hub'
-    : `${centerName} — Huduma Hub Citizen Service Directory`;
+    : `${centerName} — Huduma Service & Requirements Directory`;
   const centreSeoDesc =
     branding?.centerDescription?.trim() ||
-    `Browse ${liveDepts.length || 'live'} Huduma Centre department desks, public reception #chatrooms, and upcoming citizen events at ${centerName}${branding?.centerLocation ? ` (${branding.centerLocation})` : ''}.`;
+    `Look up ${totalCharterServices} official Huduma Kenya services, required documents, turnaround timelines, statutory fees, and ${liveDepts.length || 'active'} counter desks at ${centerName}${branding?.centerLocation ? ` (${branding.centerLocation})` : ''}.`;
   const centreSeoImage = branding?.heroImageUrl || branding?.logoUrl || '/og-image.png';
 
   useDocumentSeo(
@@ -591,29 +693,42 @@ export const CentrePublicPage: React.FC = () => {
             className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200"
           >
             {branding?.centerDescription ||
-              `${centerName} uses Huduma Hub to connect citizens directly with counter officers across government agencies, with a shared reception lobby and private 1-to-1 service desk chats.`}
+              `Find which counter handles your service, exact document checklists, statutory fees, and Huduma Kenya Service Charter timelines before you visit ${centerName} — no sign-up required.`}
           </motion.p>
 
           <motion.div variants={heroItem} className="mt-7 flex flex-wrap items-center gap-3">
-            {user ? (
-              <Link to="/channels/$channelId" params={{channelId: 'general'}} className={HERO_PRIMARY}>
-                <span>{hasPublicGeneral ? 'Enter #general reception' : 'Open chat workspace'}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            ) : isFirstRunSetup ? (
+            {isFirstRunSetup ? (
               <Link to="/login" className={HERO_PRIMARY}>
                 <span>Start centre setup</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
             ) : (
               <>
-                <Link to="/register" search={{mode: 'citizen'}} className={HERO_PRIMARY}>
-                  <span>Register &amp; connect to desks</span>
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    directorySearchRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+                    window.setTimeout(() => directorySearchRef.current?.focus(), 300);
+                  }}
+                  className={HERO_PRIMARY}
+                >
+                  <Search className="h-4 w-4" aria-hidden />
+                  <span>Find a service</span>
+                </button>
+                <Link to="/charter" className={HERO_GLASS}>
+                  <FileCheck2 className="h-4 w-4" aria-hidden />
+                  <span>Service Charter</span>
                 </Link>
-                <Link to="/login" className={HERO_GLASS}>
-                  <span>Sign in</span>
-                </Link>
+                {user && (
+                  <Link
+                    to="/channels/$channelId"
+                    params={{channelId: 'general'}}
+                    className={HERO_GLASS}
+                  >
+                    <span>Desk support</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                  </Link>
+                )}
               </>
             )}
 
@@ -672,43 +787,39 @@ export const CentrePublicPage: React.FC = () => {
       </section>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 pb-10 lg:pb-14">
-        {/* Live activity */}
+        {/* Instant Service & Requirements Search Card */}
         <motion.section
-          aria-label="Live centre activity"
+          aria-label="Service and requirements finder"
           initial={prefersReducedMotion ? false : {opacity: 0, y: 12}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.28, delay: 0.06, ease: EASE_OUT_EXPO}}
-          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white/95 p-6 shadow-xl shadow-black/10 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-900/95 dark:shadow-black/40"
+          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white/95 p-5 shadow-xl shadow-black/10 backdrop-blur-md sm:p-6 dark:border-neutral-800 dark:bg-neutral-900/95 dark:shadow-black/40"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-              <span className="relative flex h-2 w-2" aria-hidden="true">
-                {!prefersReducedMotion && (
-                  <motion.span
-                    animate={{scale: [1, 1.8, 1], opacity: [0.65, 0, 0.65]}}
-                    transition={{duration: 2.2, repeat: Infinity, ease: 'easeInOut'}}
-                    className="absolute inline-flex h-full w-full rounded-full bg-emerald-500"
-                  />
-                )}
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#15803D] dark:bg-emerald-400" />
-              </span>
-              <ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
-              <span>Live centre activity</span>
-            </div>
+            <label
+              htmlFor="directory-search"
+              className="text-xs font-semibold text-neutral-800 dark:text-neutral-200"
+            >
+              Search any service, agency, or document requirement
+            </label>
 
             {bootstrap?.hasAdmin && (
               <nav
-                aria-label="Centre sections"
+                aria-label="Directory sections"
                 className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-neutral-600 dark:text-neutral-400"
               >
-                {publicCustomRooms.length > 0 && (
-                  <a
-                    href="#chatrooms"
-                    className="transition hover:text-black hover:underline dark:hover:text-white"
-                  >
-                    Chatrooms
-                  </a>
-                )}
+                <a
+                  href="#desks"
+                  className="transition hover:text-black hover:underline dark:hover:text-white"
+                >
+                  Service desks
+                </a>
+                <a
+                  href="#services"
+                  className="transition hover:text-black hover:underline dark:hover:text-white"
+                >
+                  Requirements guide
+                </a>
                 {allEvents.length > 0 && (
                   <a
                     href="#events"
@@ -718,42 +829,114 @@ export const CentrePublicPage: React.FC = () => {
                   </a>
                 )}
                 <a
-                  href="#desks"
+                  href="#desk-support"
                   className="transition hover:text-black hover:underline dark:hover:text-white"
                 >
-                  Service desks
+                  Desk support
                 </a>
               </nav>
             )}
           </div>
 
+          <div className="relative mt-3">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+              aria-hidden
+            />
+            <Input
+              ref={directorySearchRef}
+              id="directory-search"
+              type="search"
+              value={directoryQuery}
+              onChange={(e) => setDirectoryQuery(e.target.value)}
+              placeholder="e.g. National ID, Passport, KRA PIN, Good Conduct, Birth Certificate..."
+              className="h-11 pl-10 pr-10 text-sm [&::-webkit-search-cancel-button]:hidden"
+            />
+            {directoryQuery && (
+              <button
+                type="button"
+                aria-label="Clear service search"
+                onClick={() => setDirectoryQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 transition hover:text-black dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+            <span className="text-neutral-500 dark:text-neutral-400">Popular:</span>
+            {QUICK_SERVICE_QUERIES.map((label) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setDirectoryQuery(label)}
+                className={`rounded-md px-2 py-1 font-medium transition ${FOCUS_RING} ${
+                  directoryQuery.trim().toLowerCase() === label.toLowerCase()
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 hover:text-black dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {directoryQuery.trim() !== '' && (
+            <div className="mt-5 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+              {directoryMatches.length > 0 ? (
+                <DepartmentCharterServices
+                  scopeKey={`centre-search-${directoryQuery.trim().toLowerCase()}`}
+                  entries={directoryMatches}
+                  heading={`${directoryMatches.length} matching ${directoryMatches.length === 1 ? 'service' : 'services'}`}
+                  subheading="Expand any service to inspect required documents, Service Charter turnaround timeline, and official statutory fee."
+                  defaultExpandAll={directoryMatches.length <= 3}
+                  showSearch={false}
+                  showCharterLink
+                />
+              ) : (
+                <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                  No charter services matched “{directoryQuery.trim()}”. Try another keyword or{' '}
+                  <Link
+                    to="/charter"
+                    className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    browse the full Service Charter
+                  </Link>
+                  .
+                </p>
+              )}
+            </div>
+          )}
+
           {isLoading ? (
-            <div
-              className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800"
-              role="status"
-              aria-busy="true"
-              aria-label="Loading centre statistics"
-            >
+            <div className="mt-5 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
               {[0, 1, 2, 3].map((idx) => (
                 <div key={idx} className="space-y-2">
-                  <Skeleton className="h-7 w-14" />
-                  <Skeleton className="h-3 w-16" />
+                  <div className="h-7 w-14 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+                  <div className="h-3 w-16 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
                 </div>
               ))}
             </div>
           ) : bootstrap?.hasAdmin ? (
-            <dl className="mt-4 grid grid-cols-2 gap-y-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 sm:divide-x sm:divide-neutral-200 dark:border-neutral-800 dark:sm:divide-neutral-800">
+            <dl className="mt-5 grid grid-cols-2 gap-y-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 sm:divide-x sm:divide-neutral-200 dark:border-neutral-800 dark:sm:divide-neutral-800">
               {[
                 {
-                  label: 'Listed desks',
+                  label: 'Local service desks',
                   value: bootstrap.stats?.departmentCount ?? liveDepts.length,
                 },
                 {
-                  label: 'Public chatrooms',
-                  value: bootstrap.stats?.publicChatroomCount ?? publicChatrooms.length,
+                  label: 'Chartered services',
+                  value: totalCharterServices,
                 },
-                {label: 'Citizens', value: bootstrap.stats?.citizenCount ?? 0},
-                {label: 'Messages', value: bootstrap.stats?.messageCount ?? 0},
+                {
+                  label: 'Government agencies',
+                  value: HUDUMA_CHARTER_DEPARTMENTS.length,
+                },
+                {
+                  label: 'Upcoming events',
+                  value: upcomingEvents.length,
+                },
               ].map((m, i) => (
                 <div
                   key={m.label}
@@ -782,389 +965,411 @@ export const CentrePublicPage: React.FC = () => {
 
         <SavedItemsStrip className="my-6" />
 
-        {/* How it works */}
+        {/* Desk directory (PRIMARY) */}
         <motion.section
+          id="desks"
           {...sectionReveal}
-          className="border-b border-neutral-200 py-11 dark:border-neutral-800"
+          className="scroll-mt-24 border-b border-neutral-200 py-11 dark:border-neutral-800"
         >
-          <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-            Arrival Guide
-          </div>
-          <h2
-            className="mt-1 font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl"
-            style={{textWrap: 'balance'}}
-          >
-            How service works at {centerName}
-          </h2>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-            Pick a step to see how citizens go from check-in to direct desk help.
-          </p>
-
-          <div className="mt-6 grid gap-6 lg:grid-cols-12 lg:items-center">
-            <div role="tablist" aria-label="Service steps" className="flex flex-col gap-2 lg:col-span-5">
-              {ARRIVAL_STEPS.map((item) => {
-                const active = item.id === activeGuideStep;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    id={`guide-tab-${item.id}`}
-                    aria-selected={active}
-                    aria-controls="guide-panel"
-                    onClick={() => setActiveGuideStep(item.id)}
-                    className={`relative flex items-center gap-3.5 overflow-hidden rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
-                      active
-                        ? 'border-neutral-900 text-white dark:border-red-600/80 dark:text-white'
-                        : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-200 dark:hover:border-neutral-600'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="centre-guide-active"
-                        transition={SPRING_SNAPPY}
-                        className="absolute inset-0 bg-neutral-950 dark:bg-neutral-800"
-                      />
-                    )}
-                    <span
-                      className={`relative z-10 font-mono text-xs font-semibold tabular-nums ${
-                        active ? 'text-red-400' : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {item.step}
-                    </span>
-                    <span className="relative z-10 text-sm font-semibold">{item.title}</span>
-                    <ArrowRight
-                      aria-hidden
-                      className={`relative z-10 ml-auto h-4 w-4 shrink-0 transition-transform ${
-                        active ? 'translate-x-0 text-white' : '-translate-x-1 text-neutral-400'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              id="guide-panel"
-              role="tabpanel"
-              aria-labelledby={`guide-tab-${currentGuide.id}`}
-              className="lg:col-span-7"
-            >
-              <div className="min-h-[192px] overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 dark:border-neutral-800 dark:bg-neutral-900/75">
-                <div className="h-1 w-full bg-neutral-200 dark:bg-neutral-800">
-                  <motion.div
-                    initial={false}
-                    animate={{scaleX: (currentGuideIndex + 1) / ARRIVAL_STEPS.length}}
-                    transition={SPRING_SNAPPY}
-                    className="h-full origin-left bg-red-600 dark:bg-red-500"
-                  />
-                </div>
-                <div className="p-6 sm:p-7">
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={currentGuide.id}
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
-                      transition={FAST_TRANSITION}
-                      className="space-y-3"
-                    >
-                      <div className="text-xs font-semibold text-red-600 dark:text-red-400">
-                        Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
-                      </div>
-                      <h3
-                        className="font-display text-xl font-bold text-black dark:text-white"
-                        style={{textWrap: 'balance'}}
-                      >
-                        {currentGuide.summary}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                        {currentGuide.detail}
-                      </p>
-                    </motion.div>
-                  </AnimatePresence>
-                </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Counter Directory
               </div>
+              <h2
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
+                Service desks &amp; counters
+              </h2>
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                Open any counter below to view its offered services, required documents, turnaround
+                timelines, and statutory fees.
+              </p>
             </div>
-          </div>
-        </motion.section>
 
-        {/* Reception + QR */}
-        <motion.section
-          {...sectionReveal}
-          className="grid gap-8 border-b border-neutral-200 py-11 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
-        >
-          <div className="lg:col-span-7">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
-              <Hash className="h-4 w-4" aria-hidden />
-              <span>
-                {hasPublicGeneral ? 'Public reception room' : 'Private lobby · Service messaging'}
-              </span>
-            </div>
-            <h2
-              className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
-              style={{textWrap: 'balance'}}
-            >
-              {hasPublicGeneral
-                ? `#general${
-                    generalChannel?.name &&
-                    generalChannel.name.trim().toLowerCase() !== 'general'
-                      ? ` · ${generalChannel.name.trim()}`
-                      : ` lobby at ${centerName}`
-                  }`
-                : `Connect with ${centerName}`}
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-              {hasPublicGeneral ? (
-                generalChannel?.description?.trim() ? (
-                  generalChannel.description.trim()
-                ) : (
-                  <>
-                    Citizens, desk officers and centre administrators meet in{' '}
-                    <span className="font-semibold text-black dark:text-white">#general</span> for
-                    counter directions, queue updates, document checklists and centre-wide
-                    announcements.
-                  </>
-                )
-              ) : (
-                <>
-                  The #general reception lobby is currently restricted to invited members. You can
-                  still connect directly with public or QR-linked service desks at {centerName}.
-                </>
-              )}
-            </p>
-
-            {hasPublicGeneral && generalChannel && (
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-                <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
-                  <Globe className="h-3.5 w-3.5" aria-hidden />
-                  <span>Public for all users</span>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  {(generalChannel.messageCount || 0).toLocaleString()} messages
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  {parseRoomRules(generalChannel.rules).length} rules posted
-                </span>
-              </div>
+            {!isFirstRunSetup && !deptSignupDisabled && (!user || user.role === 'citizen') && (
+              <Link
+                to="/register"
+                search={{mode: 'department'}}
+                className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
+              >
+                Register a department desk &rarr;
+              </Link>
             )}
+          </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+          {liveDepts.length > 0 && (
+            <div className="mt-6 flex flex-col gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800 lg:flex-row lg:items-center lg:justify-between">
+              <div className="-mx-1 flex max-w-full items-center gap-2 overflow-x-auto px-1 pb-1 lg:pb-0">
+                {wings.length > 0 && (
+                  <div
+                    role="group"
+                    aria-label="Filter desks by floor or wing"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
+                  >
+                    {['all', ...wings].map((wing) => {
+                      const active = activeWing === wing;
+                      return (
+                        <button
+                          key={wing}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedWing(wing)}
+                          className={`relative whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                            active
+                              ? 'text-black dark:text-white'
+                              : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="centre-wing-filter"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
+                            />
+                          )}
+                          <span className="relative z-10">
+                            {wing === 'all' ? `All desks (${liveDepts.length})` : wing}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div
+                  role="group"
+                  aria-label="Sort service desks"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
+                >
+                  {(
+                    [
+                      {id: 'name', label: 'A–Z'},
+                      {id: 'counter', label: 'Counter #'},
+                    ] as const
+                  ).map((opt) => {
+                    const active = sortMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSortMode(opt.id)}
+                        className={`relative whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                          active
+                            ? 'text-black dark:text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="centre-sort-toggle"
+                            transition={SPRING_SNAPPY}
+                            className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
+                          />
+                        )}
+                        <span className="relative z-10">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="relative w-full lg:w-72">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+                  aria-hidden
+                />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter desks, codes or counters"
+                  aria-label="Filter service desks"
+                  className="pl-9 pr-8 text-xs [&::-webkit-search-cancel-button]:hidden"
+                />
+                <AnimatePresence>
+                  {searchQuery && (
+                    <motion.button
+                      key="clear-search"
+                      type="button"
+                      initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.75}}
+                      animate={{opacity: 1, scale: 1}}
+                      exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.75}}
+                      transition={FAST_TRANSITION}
+                      aria-label="Clear desk search"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black dark:hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          )}
+
+          {liveDepts.length > 0 && hasFilters && filteredDepts.length > 0 && (
+            <p role="status" className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+              Showing {filteredDepts.length} of {liveDepts.length} desks
+            </p>
+          )}
+
+          {isLoading ? (
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900"
+                />
+              ))}
+            </div>
+          ) : liveDepts.length === 0 ? (
+            <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400">
+              {isFirstRunSetup
+                ? 'Finish the first-time administrator setup to start registering government department desks.'
+                : deptSignupDisabled
+                  ? `No local counter listings have been added at ${centerName} yet. You can still browse all ${HUDUMA_CHARTER_DEPARTMENTS.length} official Huduma Kenya agency requirements directly below.`
+                  : `No local counter listings have been added at ${centerName} yet. Browse all ${HUDUMA_CHARTER_DEPARTMENTS.length} official Huduma Kenya agency requirements directly below, or register a department counter.`}
+            </Card>
+          ) : filteredDepts.length === 0 ? (
+            <Card
+              role="status"
+              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400"
+            >
+              <span>
+                No desks match
+                {searchQuery.trim() ? ` “${searchQuery.trim()}”` : ' these filters'}.
+              </span>
               <Button
                 variant="outline"
                 size="sm"
-                className="group"
-                onClick={() =>
-                  user
-                    ? void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-                    : void navigate({to: '/login'})
-                }
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedWing('all');
+                }}
               >
-                <span>
-                  {user
-                    ? hasPublicGeneral
-                      ? 'Open #general'
-                      : 'Open chat workspace'
-                    : hasPublicGeneral
-                      ? 'Sign in to join #general'
-                      : 'Sign in to chat'}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                Reset filters
               </Button>
-              {hasPublicGeneral && generalChannel && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setInspectingRoom(generalChannel)}
-                >
-                  <ScrollText className="h-3.5 w-3.5" aria-hidden />
-                  <span>Rules &amp; details</span>
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 lg:flex lg:justify-end">
-            <motion.div
-              whileHover={prefersReducedMotion ? undefined : {y: -2}}
-              transition={FAST_TRANSITION}
-              className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 sm:max-w-md"
-            >
-              <div className="shrink-0 rounded-xl border border-neutral-200 bg-white p-2">
-                <QrCodeSvg value={centreJoinUrl} size={96} className="block" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-2 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                  <QrCode className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
-                  <span>Walk-in check-in</span>
-                </div>
-                <p className="leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  Scan with your phone camera to register at {centerName}.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyJoinLink()}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
-                >
-                  <AnimatePresence mode="wait" initial={false}>
-                    {copiedJoinUrl ? (
-                      <motion.span
-                        key="copied"
-                        initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
-                        animate={{scale: 1, opacity: 1}}
-                        exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
-                        transition={FAST_TRANSITION}
-                        className="inline-flex items-center gap-1.5"
+            </Card>
+          ) : (
+            <motion.div layout className="mt-6 grid gap-4 md:grid-cols-2">
+              <AnimatePresence mode="popLayout">
+                {filteredDepts.map((dept) => {
+                  const logoFailed = Boolean(failedDeptLogos[dept.id]);
+                  const accent = dept.accentColor || '#DC2626';
+                  const charterMatch = matchCharterDepartment({
+                    name: dept.name,
+                    shortCode: dept.shortCode,
+                    slug: dept.slug,
+                    description: dept.description,
+                  });
+                  return (
+                    <motion.div
+                      key={dept.id}
+                      layout
+                      initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.98}}
+                      animate={{opacity: 1, scale: 1}}
+                      exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.98}}
+                      whileHover={prefersReducedMotion ? undefined : {y: -3}}
+                      transition={FAST_TRANSITION}
+                    >
+                      <Link
+                        to="/departments/$slug"
+                        params={{slug: dept.slug}}
+                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-black hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30 ${FOCUS_RING}`}
                       >
-                        <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
-                        <span>Copied</span>
-                      </motion.span>
-                    ) : (
-                      <motion.span
-                        key="copy"
-                        initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
-                        animate={{scale: 1, opacity: 1}}
-                        exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
-                        transition={FAST_TRANSITION}
-                        className="inline-flex items-center gap-1.5"
-                      >
-                        <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
-                        <span>Copy link</span>
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        </motion.section>
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
+                          style={{backgroundColor: accent}}
+                        />
 
-        {/* Public centre chatrooms */}
-        {publicCustomRooms.length > 0 && (
-          <motion.section
-            id="chatrooms"
-            {...sectionReveal}
-            className="scroll-mt-24 border-b border-neutral-200 py-11 dark:border-neutral-800"
-          >
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h2
-                  className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
-                  style={{textWrap: 'balance'}}
-                >
-                  Public centre chatrooms
-                </h2>
-                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                  Open topic rooms for all registered visitors and officers. Private rooms are only
-                  visible to invited members.
-                </p>
-              </div>
-              {hasAdminRight(user, 'canManageChatrooms') && (
-                <Link
-                  to="/admin/chatrooms"
-                  className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
-                >
-                  Manage chatrooms &rarr;
-                </Link>
-              )}
-            </div>
-
-            <motion.div
-              variants={bentoContainer}
-              initial={prefersReducedMotion ? false : 'hidden'}
-              whileInView="visible"
-              viewport={VIEWPORT_ONCE}
-              className="mt-6 grid gap-4 md:grid-cols-2"
-            >
-              {publicCustomRooms.map((room) => {
-                const ruleCount = parseRoomRules(room.rules).length;
-                return (
-                  <motion.article
-                    key={room.id}
-                    variants={bentoCard}
-                    whileHover={prefersReducedMotion ? undefined : {y: -3}}
-                    transition={FAST_TRANSITION}
-                    className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-400 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30"
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-x-0 top-0 h-0.5 bg-red-600/80 opacity-85 transition-opacity group-hover:opacity-100"
-                    />
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-red-600 dark:border-neutral-800 dark:bg-neutral-800 dark:text-red-400">
-                            <Hash className="h-4 w-4" aria-hidden />
+                        {dept.logoUrl && !logoFailed ? (
+                          <MediaImage
+                            src={dept.logoUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            wrapperClassName="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
+                            placeholderContent={<Building2 className="h-5 w-5 opacity-45" aria-hidden />}
+                            fallback={
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
+                                <Building2 className="h-5 w-5" aria-hidden />
+                              </div>
+                            }
+                            onError={() =>
+                              setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))
+                            }
+                            className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
+                            <Building2 className="h-5 w-5" aria-hidden />
                           </div>
-                          <div className="min-w-0">
-                            <h3 className="truncate font-display text-base font-bold text-black dark:text-white">
-                              #{room.name}
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="truncate font-display text-base font-semibold text-black group-hover:underline dark:text-white">
+                              {dept.name}
                             </h3>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                              <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
-                                <Globe className="h-3 w-3" aria-hidden />
-                                <span>Public room</span>
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
-                                {(room.messageCount || 0).toLocaleString()} messages
-                              </span>
-                              {ruleCount > 0 && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono tabular-nums">
-                                    {ruleCount} {ruleCount === 1 ? 'rule' : 'rules'}
-                                  </span>
-                                </>
+                            <span
+                              className="shrink-0 font-mono text-xs font-semibold tabular-nums"
+                              style={{color: accent}}
+                            >
+                              {dept.shortCode}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                            {dept.description}
+                          </p>
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              {dept.counterNumber && (
+                                <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                                  Counter {dept.counterNumber}
+                                </span>
+                              )}
+                              {(dept.floorWing || dept.officeLocation) && (
+                                <span>
+                                  {[dept.floorWing, dept.officeLocation].filter(Boolean).join(', ')}
+                                </span>
+                              )}
+                              {dept.serviceHours && <span>{dept.serviceHours}</span>}
+                              {charterMatch && (
+                                <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
+                                  {charterMatch.services.length}{' '}
+                                  {charterMatch.services.length === 1 ? 'service' : 'services'}
+                                </span>
                               )}
                             </div>
+                            <span
+                              className="inline-flex items-center gap-1 whitespace-nowrap font-semibold"
+                              style={{color: accent}}
+                            >
+                              <span>View requirements</span>
+                              <ArrowRight
+                                aria-hidden
+                                className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                              />
+                            </span>
                           </div>
                         </div>
-                      </div>
-
-                      <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                        {room.description?.trim() ||
-                          `Public discussion and coordination chatroom at ${centerName}.`}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3.5 dark:border-neutral-800">
-                      <button
-                        type="button"
-                        onClick={() => setInspectingRoom(room)}
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
-                      >
-                        <ScrollText className="h-3.5 w-3.5" aria-hidden />
-                        <span>Rules &amp; details</span>
-                      </button>
-
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="group/btn"
-                        onClick={() =>
-                          user
-                            ? void navigate({
-                                to: '/channels/$channelId',
-                                params: {channelId: room.slug},
-                              })
-                            : void navigate({to: '/login'})
-                        }
-                      >
-                        <span>{user ? 'Open room' : 'Sign in to join'}</span>
-                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/btn:translate-x-0.5" />
-                      </Button>
-                    </div>
-                  </motion.article>
-                );
-              })}
+                      </Link>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </motion.div>
-          </motion.section>
-        )}
+          )}
+        </motion.section>
+
+        {/* Official Huduma Kenya Agency & Requirements Browser */}
+        <motion.section
+          id="services"
+          {...sectionReveal}
+          className="scroll-mt-24 border-b border-neutral-200 py-11 dark:border-neutral-800"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Service Charter Directory
+              </div>
+              <h2
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
+                Browse requirements by agency
+              </h2>
+              <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+                Select any Huduma Kenya government agency to inspect every listed service, required
+                documents, turnaround time, and official fee.
+              </p>
+            </div>
+
+            <Link
+              to="/charter"
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
+            >
+              Open full Service Charter &rarr;
+            </Link>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter requirements by agency"
+            className="mt-6 flex flex-wrap gap-1.5 border-b border-neutral-200 pb-4 dark:border-neutral-800"
+          >
+            {HUDUMA_CHARTER_DEPARTMENTS.map((dept) => {
+              const active = dept.id === selectedAgency?.id;
+              return (
+                <button
+                  key={dept.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedAgencyId(dept.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                    active
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
+                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 hover:text-black dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
+                  }`}
+                >
+                  {dept.code}
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedAgency && (
+            <div className="mt-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 max-w-3xl">
+                  <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                    {selectedAgency.agency}
+                    <span className="mx-1.5" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {selectedAgency.typicalHours}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 font-display text-xl font-bold text-black dark:text-white">
+                    {selectedAgency.name}
+                  </h3>
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                    {selectedAgency.summary}
+                  </p>
+                </div>
+
+                {selectedAgencyLiveDept && (
+                  <Link
+                    to="/departments/$slug"
+                    params={{slug: selectedAgencyLiveDept.slug}}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black ${FOCUS_RING}`}
+                  >
+                    <span>
+                      {selectedAgencyLiveDept.counterNumber
+                        ? `Counter ${selectedAgencyLiveDept.counterNumber} page`
+                        : 'Open local desk page'}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                  </Link>
+                )}
+              </div>
+
+              <DepartmentCharterServices
+                scopeKey={`centre-agency-${selectedAgency.id}`}
+                entries={selectedAgencyEntries}
+                heading={`${selectedAgency.services.length} official ${selectedAgency.code} services`}
+                subheading="Tick documents to prepare before visiting the counter. Your checklist saves automatically on this device."
+                showSearch={selectedAgency.services.length > 4}
+                showCharterLink
+              />
+            </div>
+          )}
+        </motion.section>
 
         {/* Centre events */}
         {allEvents.length > 0 && (
@@ -1364,7 +1569,7 @@ export const CentrePublicPage: React.FC = () => {
                                   className="font-semibold hover:underline"
                                   style={{color: accent}}
                                 >
-                                  Room: {ev.linkedChannelName}
+                                  Desk: {ev.linkedChannelName}
                                 </Link>
                               </>
                             )}
@@ -1417,318 +1622,293 @@ export const CentrePublicPage: React.FC = () => {
           </motion.section>
         )}
 
-        {/* Desk directory */}
-        <motion.section id="desks" {...sectionReveal} className="scroll-mt-24 py-12">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-                Agency Directory
+        {/* How it works (TLC) */}
+        <motion.section
+          {...sectionReveal}
+          className="border-b border-neutral-200 py-11 dark:border-neutral-800"
+        >
+          <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+            Before You Visit
+          </div>
+          <h2
+            className="mt-1 font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl"
+            style={{textWrap: 'balance'}}
+          >
+            How service works at {centerName}
+          </h2>
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            Three quick steps designed to save you repeat queues and wasted trips.
+          </p>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-12 lg:items-center">
+            <div role="tablist" aria-label="Service steps" className="flex flex-col gap-2 lg:col-span-5">
+              {ARRIVAL_STEPS.map((item) => {
+                const active = item.id === activeGuideStep;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    id={`guide-tab-${item.id}`}
+                    aria-selected={active}
+                    aria-controls="guide-panel"
+                    onClick={() => setActiveGuideStep(item.id)}
+                    className={`relative flex items-center gap-3.5 overflow-hidden rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
+                      active
+                        ? 'border-neutral-900 text-white dark:border-red-600/80 dark:text-white'
+                        : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-200 dark:hover:border-neutral-600'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="centre-guide-active"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 bg-neutral-950 dark:bg-neutral-800"
+                      />
+                    )}
+                    <span
+                      className={`relative z-10 font-mono text-xs font-semibold tabular-nums ${
+                        active ? 'text-red-400' : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {item.step}
+                    </span>
+                    <span className="relative z-10 text-sm font-semibold">{item.title}</span>
+                    <ArrowRight
+                      aria-hidden
+                      className={`relative z-10 ml-auto h-4 w-4 shrink-0 transition-transform ${
+                        active ? 'translate-x-0 text-white' : '-translate-x-1 text-neutral-400'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              id="guide-panel"
+              role="tabpanel"
+              aria-labelledby={`guide-tab-${currentGuide.id}`}
+              className="lg:col-span-7"
+            >
+              <div className="min-h-[192px] overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50/75 dark:border-neutral-800 dark:bg-neutral-900/75">
+                <div className="h-1 w-full bg-neutral-200 dark:bg-neutral-800">
+                  <motion.div
+                    initial={false}
+                    animate={{scaleX: (currentGuideIndex + 1) / ARRIVAL_STEPS.length}}
+                    transition={SPRING_SNAPPY}
+                    className="h-full origin-left bg-red-600 dark:bg-red-500"
+                  />
+                </div>
+                <div className="p-6 sm:p-7">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={currentGuide.id}
+                      initial={prefersReducedMotion ? false : {opacity: 0, y: 6}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -6}}
+                      transition={FAST_TRANSITION}
+                      className="space-y-3"
+                    >
+                      <div className="text-xs font-semibold text-red-600 dark:text-red-400">
+                        Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
+                      </div>
+                      <h3
+                        className="font-display text-xl font-bold text-black dark:text-white"
+                        style={{textWrap: 'balance'}}
+                      >
+                        {currentGuide.summary}
+                      </h3>
+                      <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                        {currentGuide.detail}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* Optional Desk Support & Community Rooms (SECONDARY) */}
+        <motion.section id="desk-support" {...sectionReveal} className="scroll-mt-24 py-12">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7">
+              <div className="text-xs font-semibold tracking-wide text-neutral-500 dark:text-neutral-400">
+                Optional Follow-Up Support
               </div>
               <h2
                 className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
                 style={{textWrap: 'balance'}}
               >
-                Service desks &amp; counters
+                Need help beyond the checklist?
               </h2>
-              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Publicly listed desks with 1-to-1 private inquiry rooms. Unlisted desks remain
-                reachable via direct link or counter QR poster.
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                You do not need an account to browse services or requirements. Sign in only if you
+                want to ask a counter officer a private follow-up question, receive centre alerts,
+                or join community updates in{' '}
+                <span className="font-semibold text-black dark:text-white">#general</span>.
               </p>
+
+              {hasPublicGeneral && generalChannel && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
+                    <Globe className="h-3.5 w-3.5" aria-hidden />
+                    <span>Public reception room open</span>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {parseRoomRules(generalChannel.rules).length} rules posted
+                  </span>
+                </div>
+              )}
+
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="group"
+                  onClick={() =>
+                    user
+                      ? void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
+                      : void navigate({to: '/login'})
+                  }
+                >
+                  <span>
+                    {user ? 'Open desk support' : 'Sign in for desk support'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </Button>
+                {hasPublicGeneral && generalChannel && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setInspectingRoom(generalChannel)}
+                  >
+                    <ScrollText className="h-3.5 w-3.5" aria-hidden />
+                    <span>Rules &amp; details</span>
+                  </Button>
+                )}
+              </div>
             </div>
 
-            {!isFirstRunSetup && !deptSignupDisabled && (!user || user.role === 'citizen') && (
-              <Link
-                to="/register"
-                search={{mode: 'department'}}
-                className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
+            <div className="lg:col-span-5 lg:flex lg:justify-end">
+              <motion.div
+                whileHover={prefersReducedMotion ? undefined : {y: -2}}
+                transition={FAST_TRANSITION}
+                className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 sm:max-w-md"
               >
-                Register a department desk &rarr;
-              </Link>
-            )}
+                <div className="shrink-0 rounded-xl border border-neutral-200 bg-white p-2">
+                  <QrCodeSvg value={centreJoinUrl} size={96} className="block" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                    <QrCode className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                    <span>Optional account QR</span>
+                  </div>
+                  <p className="leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Scan to register for direct desk messages and centre alerts at {centerName}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyJoinLink()}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      {copiedJoinUrl ? (
+                        <motion.span
+                          key="copied"
+                          initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
+                          animate={{scale: 1, opacity: 1}}
+                          exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
+                          transition={FAST_TRANSITION}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
+                          <span>Copied</span>
+                        </motion.span>
+                      ) : (
+                        <motion.span
+                          key="copy"
+                          initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
+                          animate={{scale: 1, opacity: 1}}
+                          exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
+                          transition={FAST_TRANSITION}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
+                          <span>Copy link</span>
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </button>
+                </div>
+              </motion.div>
+            </div>
           </div>
 
-          {liveDepts.length > 0 && (
-            <div className="mt-6 flex flex-col gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800 lg:flex-row lg:items-center lg:justify-between">
-              <div className="-mx-1 flex max-w-full items-center gap-2 overflow-x-auto px-1 pb-1 lg:pb-0">
-                {wings.length > 0 && (
-                  <div
-                    role="group"
-                    aria-label="Filter desks by floor or wing"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
+          {publicCustomRooms.length > 0 && (
+            <div className="mt-8 border-t border-neutral-200 pt-7 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-black dark:text-white">
+                  Additional update &amp; support rooms
+                </h3>
+                {hasAdminRight(user, 'canManageChatrooms') && (
+                  <Link
+                    to="/admin/chatrooms"
+                    className="shrink-0 whitespace-nowrap text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                   >
-                    {['all', ...wings].map((wing) => {
-                      const active = activeWing === wing;
-                      return (
-                        <button
-                          key={wing}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setSelectedWing(wing)}
-                          className={`relative whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                            active
-                              ? 'text-black dark:text-white'
-                              : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="centre-wing-filter"
-                              transition={SPRING_SNAPPY}
-                              className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
-                            />
-                          )}
-                          <span className="relative z-10">
-                            {wing === 'all' ? `All desks (${liveDepts.length})` : wing}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                    Manage rooms &rarr;
+                  </Link>
                 )}
+              </div>
 
-                <div
-                  role="group"
-                  aria-label="Sort service desks"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
-                >
-                  {(
-                    [
-                      {id: 'name', label: 'A–Z'},
-                      {id: 'counter', label: 'Counter #'},
-                    ] as const
-                  ).map((opt) => {
-                    const active = sortMode === opt.id;
-                    return (
+              <div className="mt-4 divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
+                {publicCustomRooms.map((room) => (
+                  <div
+                    key={room.id}
+                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <Hash className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
+                        <span className="truncate font-display text-sm font-semibold text-black dark:text-white">
+                          #{room.name}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-neutral-600 dark:text-neutral-400">
+                        {room.description?.trim() ||
+                          `Optional update and support room at ${centerName}.`}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
                       <button
-                        key={opt.id}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => setSortMode(opt.id)}
-                        className={`relative whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                          active
-                            ? 'text-black dark:text-white'
-                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
-                        }`}
+                        onClick={() => setInspectingRoom(room)}
+                        className={`text-xs font-medium text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                       >
-                        {active && (
-                          <motion.span
-                            layoutId="centre-sort-toggle"
-                            transition={SPRING_SNAPPY}
-                            className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
-                          />
-                        )}
-                        <span className="relative z-10">{opt.label}</span>
+                        Rules
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="relative w-full lg:w-72">
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-                  aria-hidden
-                />
-                <Input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search desks, codes or services"
-                  aria-label="Search service desks"
-                  className="pl-9 pr-8 text-xs [&::-webkit-search-cancel-button]:hidden"
-                />
-                <AnimatePresence>
-                  {searchQuery && (
-                    <motion.button
-                      key="clear-search"
-                      type="button"
-                      initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.75}}
-                      animate={{opacity: 1, scale: 1}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.75}}
-                      transition={FAST_TRANSITION}
-                      aria-label="Clear desk search"
-                      onClick={() => setSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black dark:hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </motion.button>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-          )}
-
-          {liveDepts.length > 0 && hasFilters && filteredDepts.length > 0 && (
-            <p role="status" className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
-              Showing {filteredDepts.length} of {liveDepts.length} desks
-            </p>
-          )}
-
-          {isLoading ? (
-            <div
-              className="mt-6 grid gap-4 md:grid-cols-2"
-              role="status"
-              aria-busy="true"
-              aria-label="Loading departments"
-            >
-              {[0, 1, 2, 3].map((idx) => (
-                <Skeleton
-                  key={idx}
-                  className="h-32 rounded-xl border border-neutral-200 dark:border-neutral-800"
-                />
-              ))}
-            </div>
-          ) : liveDepts.length === 0 ? (
-            <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400">
-              {isFirstRunSetup
-                ? 'Finish the first-time administrator setup to start registering government department desks.'
-                : deptSignupDisabled
-                  ? `No agency counters are listed at ${centerName} yet. Visit #general for help.`
-                  : `No agency counters are registered at ${centerName} yet. Agency officers can register a counter, and citizens can visit #general for help.`}
-            </Card>
-          ) : filteredDepts.length === 0 ? (
-            <Card
-              role="status"
-              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400"
-            >
-              <span>
-                No desks match
-                {searchQuery.trim() ? ` “${searchQuery.trim()}”` : ' these filters'}.
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedWing('all');
-                }}
-              >
-                Reset filters
-              </Button>
-            </Card>
-          ) : (
-            <motion.div layout className="mt-6 grid gap-4 md:grid-cols-2">
-              <AnimatePresence mode="popLayout">
-                {filteredDepts.map((dept) => {
-                  const logoFailed = Boolean(failedDeptLogos[dept.id]);
-                  const accent = dept.accentColor || '#DC2626';
-                  return (
-                    <motion.div
-                      key={dept.id}
-                      layout
-                      initial={prefersReducedMotion ? false : {opacity: 0, scale: 0.98}}
-                      animate={{opacity: 1, scale: 1}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, scale: 0.98}}
-                      whileHover={prefersReducedMotion ? undefined : {y: -3}}
-                      transition={FAST_TRANSITION}
-                    >
-                      <Link
-                        to="/departments/$slug"
-                        params={{slug: dept.slug}}
-                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-black hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:shadow-black/30 ${FOCUS_RING}`}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          user
+                            ? void navigate({
+                                to: '/channels/$channelId',
+                                params: {channelId: room.slug},
+                              })
+                            : void navigate({to: '/login'})
+                        }
                       >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
-                          style={{backgroundColor: accent}}
-                        />
-
-                        {dept.logoUrl && !logoFailed ? (
-                          <MediaImage
-                            src={dept.logoUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            wrapperClassName="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
-                            placeholderContent={<Building2 className="h-5 w-5 opacity-45" aria-hidden />}
-                            fallback={
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
-                                <Building2 className="h-5 w-5" aria-hidden />
-                              </div>
-                            }
-                            onError={() =>
-                              setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))
-                            }
-                            className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
-                            <Building2 className="h-5 w-5" aria-hidden />
-                          </div>
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="truncate font-display text-base font-semibold text-black group-hover:underline dark:text-white">
-                              {dept.name}
-                            </h3>
-                            <span
-                              className="shrink-0 font-mono text-xs font-semibold tabular-nums"
-                              style={{color: accent}}
-                            >
-                              {dept.shortCode}
-                            </span>
-                          </div>
-                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                            {dept.description}
-                          </p>
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                              {dept.counterNumber && (
-                                <span className="inline-flex items-center gap-1 font-medium text-black dark:text-white">
-                                  <MessageSquare
-                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
-                                    aria-hidden
-                                  />
-                                  {dept.counterNumber}
-                                </span>
-                              )}
-                              {(dept.floorWing || dept.officeLocation) && (
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin
-                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
-                                    aria-hidden
-                                  />
-                                  {[dept.floorWing, dept.officeLocation].filter(Boolean).join(', ')}
-                                </span>
-                              )}
-                              {dept.serviceHours && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock
-                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
-                                    aria-hidden
-                                  />
-                                  {dept.serviceHours}
-                                </span>
-                              )}
-                              {parseRoomRules(dept.rules).length > 0 && (
-                                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                                  <ScrollText
-                                    className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400"
-                                    aria-hidden
-                                  />
-                                  {parseRoomRules(dept.rules).length}{' '}
-                                  {parseRoomRules(dept.rules).length === 1 ? 'rule' : 'rules'}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className="inline-flex items-center gap-1 whitespace-nowrap font-semibold"
-                              style={{color: accent}}
-                            >
-                              <span>Open desk</span>
-                              <ArrowRight
-                                aria-hidden
-                                className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-                              />
-                            </span>
-                          </div>
-                        </div>
-                      </Link>
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
-            </motion.div>
+                        <span>{user ? 'Open' : 'Sign in'}</span>
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </motion.section>
       </main>

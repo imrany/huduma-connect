@@ -902,12 +902,13 @@ export const DepartmentSettingsPage: React.FC = () => {
                       delete autoFilledFieldsRef.current.servicesOffered;
                     }}
                     accentColor={accentColor}
+                    departmentHint={{name, shortCode, slug: dept?.slug, description}}
                     autoFilled={Boolean(
                       autoFilledFieldsRef.current.servicesOffered &&
                         servicesOffered === autoFilledFieldsRef.current.servicesOffered,
                     )}
                     label="Services offered at this Huduma Centre"
-                    description="List each service citizens can process at this counter. Press Enter after each item, or paste a comma-separated list."
+                    description="List each service citizens can process at this counter. Each service automatically displays its Huduma Kenya Service Charter requirements, timeline, and fee."
                     placeholder="e.g. PIN registration, renewals, clearances"
                   />
 

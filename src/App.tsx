@@ -74,11 +74,13 @@ import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
 import {PartnerPortalPage} from './pages/PartnerPortalPage.tsx';
 import {PartnerPublicPage} from './pages/PartnerPublicPage.tsx';
+import {PitchProposalPage} from './pages/PitchProposalPage.tsx';
 import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
 import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
+import {ServiceCharterPage} from './pages/ServiceCharterPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
@@ -114,9 +116,6 @@ function IndexRedirect() {
 
   if (isAuthLoading || (!user && isBootstrapLoading)) {
     return null;
-  }
-  if (user) {
-    return <Navigate to="/channels/$channelId" params={{channelId: 'general'}} />;
   }
   if (bootstrap && !bootstrap.hasAdmin) {
     return <Navigate to="/login" />;
@@ -748,12 +747,26 @@ const shareTargetRoute = createRoute({
   component: ShareTargetPage,
 });
 
+const charterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/charter',
+  component: ServiceCharterPage,
+});
+
+const proposalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/proposal',
+  component: PitchProposalPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   registerRoute,
   infoRoute,
   centreRoute,
+  charterRoute,
+  proposalRoute,
   privacyRoute,
   termsRoute,
   departmentPublicRoute,

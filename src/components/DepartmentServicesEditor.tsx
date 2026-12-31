@@ -1,5 +1,9 @@
 import {Plus, X} from 'lucide-react';
 import React, {useId, useMemo, useRef, useState} from 'react';
+import {
+  findCharterService,
+  matchCharterDepartment,
+} from '../data/hudumaServiceCharter.ts';
 
 export const MAX_DEPARTMENT_SERVICES = 30;
 export const MAX_SERVICES_TOTAL_CHARS = 1200;
@@ -60,6 +64,12 @@ export interface DepartmentServicesEditorProps {
   disabled?: boolean;
   className?: string;
   onUserInteract?: () => void;
+  departmentHint?: {
+    name?: string | null;
+    shortCode?: string | null;
+    slug?: string | null;
+    description?: string | null;
+  };
 }
 
 export const DepartmentServicesEditor: React.FC<DepartmentServicesEditorProps> = ({
@@ -73,6 +83,7 @@ export const DepartmentServicesEditor: React.FC<DepartmentServicesEditorProps> =
   disabled = false,
   className = '',
   onUserInteract,
+  departmentHint,
 }) => {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -81,6 +92,16 @@ export const DepartmentServicesEditor: React.FC<DepartmentServicesEditorProps> =
 
   const items = useMemo(() => parseServicesList(value), [value]);
   const atLimit = items.length >= MAX_DEPARTMENT_SERVICES;
+  const matchedCharterDept = useMemo(
+    () => (departmentHint ? matchCharterDepartment(departmentHint) : null),
+    [departmentHint],
+  );
+
+  const handleLoadCharterServices = () => {
+    if (!matchedCharterDept || disabled) return;
+    const names = matchedCharterDept.services.map((s) => s.name);
+    commitText(names.join('\n'));
+  };
 
   const commitText = (rawText: string) => {
     const incoming = parseServicesList(rawText);
@@ -150,6 +171,15 @@ export const DepartmentServicesEditor: React.FC<DepartmentServicesEditorProps> =
           )}
         </div>
         <div className="flex items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
+          {matchedCharterDept && !disabled && !atLimit && (
+            <button
+              type="button"
+              onClick={handleLoadCharterServices}
+              className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white whitespace-nowrap"
+            >
+              Load {matchedCharterDept.code} charter services
+            </button>
+          )}
           <span className="font-mono tabular-nums">
             {items.length} / {MAX_DEPARTMENT_SERVICES}
           </span>
@@ -224,31 +254,41 @@ export const DepartmentServicesEditor: React.FC<DepartmentServicesEditorProps> =
           aria-label="Listed services"
           className="grid grid-cols-1 gap-1.5 sm:grid-cols-2"
         >
-          {items.map((service, index) => (
-            <li
-              key={`${service.toLowerCase()}-${index}`}
-              className="group flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50/80 px-3 py-2 text-xs text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-100"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{backgroundColor: accentColor}}
-                />
-                <span className="truncate font-medium">{service}</span>
-              </div>
-              {!disabled && (
-                <button
-                  type="button"
-                  onClick={() => handleRemove(index)}
-                  aria-label={`Remove service ${service}`}
+          {items.map((service, index) => {
+            const match = findCharterService(service, matchedCharterDept);
+            return (
+              <li
+                key={`${service.toLowerCase()}-${index}`}
+                className="group flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50/80 px-3 py-2 text-xs text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-100"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{backgroundColor: accentColor}}
+                    />
+                    <span className="truncate font-medium">{service}</span>
+                  </div>
+                  <div className="mt-0.5 pl-3.5 text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                    {match
+                      ? `${match.service.requirements.length} reqs · ${match.service.fee} · ${match.service.timeline}`
+                      : 'Uses baseline Huduma requirements checklist'}
+                  </div>
+                </div>
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(index)}
+                    aria-label={`Remove service ${service}`}
                   className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-400 transition hover:bg-neutral-200/80 hover:text-red-600 dark:hover:bg-neutral-800 dark:hover:text-red-400"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
-              )}
-            </li>
-          ))}
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <div className="rounded-lg border border-dashed border-neutral-200 px-3.5 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
