@@ -22,7 +22,6 @@ import {PushNotificationReminder} from './components/PushNotificationReminder.ts
 import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
-import {VoiceCallProvider} from './context/VoiceCallContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {recordVisitedRoute} from './lib/navigationHistory.ts';
@@ -35,15 +34,12 @@ import {applyDocumentSeo, getDefaultRouteSeo, hasRegisteredPageSeo} from './lib/
 import {AdminAuditLogPage} from './pages/AdminAuditLogPage.tsx';
 import {AdminBroadcastCreatePage} from './pages/AdminBroadcastCreatePage.tsx';
 import {AdminBroadcastsPage} from './pages/AdminBroadcastsPage.tsx';
-import {AdminChatroomCreatePage} from './pages/AdminChatroomCreatePage.tsx';
-import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminDepartmentCreatePage} from './pages/AdminDepartmentCreatePage.tsx';
 import {AdminDepartmentsPage} from './pages/AdminDepartmentsPage.tsx';
 import {AdminEventCreatePage} from './pages/AdminEventCreatePage.tsx';
 import {AdminEventRsvpsPage} from './pages/AdminEventRsvpsPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
-import {AdminMessagesPage} from './pages/AdminMessagesPage.tsx';
 import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
 import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
 import {AdminSettingsDatabasePage} from './pages/AdminSettingsDatabasePage.tsx';
@@ -62,13 +58,10 @@ import {AdminVerificationsPage} from './pages/AdminVerificationsPage.tsx';
 import {CentreEventDetailPage} from './pages/CentreEventDetailPage.tsx';
 import {CentreEventsPage} from './pages/CentreEventsPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
-import {ChatroomMembersPage} from './pages/ChatroomMembersPage.tsx';
-import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
 import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
-import {DirectMessagesPage} from './pages/DirectMessagesPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
@@ -79,7 +72,6 @@ import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
-import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {ServiceCharterPage} from './pages/ServiceCharterPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
@@ -308,80 +300,58 @@ const partnerPortalRoute = createRoute({
   component: PartnerPortalPage,
 });
 
+// Legacy chat/DM URLs redirect cleanly into the Service Directory
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$channelId',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {shareEvent?: number; citizenId?: number; shared?: string} => {
-    const out: {shareEvent?: number; citizenId?: number; shared?: string} = {};
-    const rawShareEvent = search.shareEvent;
-    const parsedShareEvent =
-      typeof rawShareEvent === 'number'
-        ? rawShareEvent
-        : typeof rawShareEvent === 'string'
-          ? Number(rawShareEvent)
-          : NaN;
-    if (Number.isFinite(parsedShareEvent) && parsedShareEvent > 0) {
-      out.shareEvent = parsedShareEvent;
+  beforeLoad: ({params}) => {
+    const slug = params.channelId?.trim();
+    if (!slug || slug.toLowerCase() === 'general') {
+      throw redirect({to: '/centre', replace: true});
     }
-    const rawCitizen = search.citizenId;
-    const parsedCitizen =
-      typeof rawCitizen === 'number'
-        ? rawCitizen
-        : typeof rawCitizen === 'string'
-          ? Number(rawCitizen)
-          : NaN;
-    if (Number.isFinite(parsedCitizen) && parsedCitizen > 0) {
-      out.citizenId = parsedCitizen;
-    }
-    if (search.shared === '1') {
-      out.shared = '1';
-    }
-    return out;
+    throw redirect({to: '/departments/$slug', params: {slug}, replace: true});
   },
-  component: ChatWorkspacePage,
+  component: () => null,
 });
 
 const dmIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/dm',
-  component: DirectMessagesPage,
+  beforeLoad: () => {
+    throw redirect({to: '/centre', replace: true});
+  },
+  component: () => null,
 });
 
 const dmConversationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/dm/$conversationId',
-  validateSearch: (search: Record<string, unknown>): {quoteMsgId?: number; profile?: boolean} => {
-    const out: {quoteMsgId?: number; profile?: boolean} = {};
-    const rawQuote = search.quoteMsgId;
-    const parsedQuote =
-      typeof rawQuote === 'number'
-        ? rawQuote
-        : typeof rawQuote === 'string'
-          ? Number(rawQuote)
-          : NaN;
-    if (Number.isFinite(parsedQuote) && parsedQuote > 0) {
-      out.quoteMsgId = Math.trunc(parsedQuote);
-    }
-    if (search.profile === true || search.profile === '1' || search.profile === 'true') {
-      out.profile = true;
-    }
-    return out;
+  beforeLoad: () => {
+    throw redirect({to: '/centre', replace: true});
   },
-  component: DirectMessagesPage,
+  component: () => null,
 });
 
 const channelRulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$channelId/rules',
-  component: RoomRulesPage,
+  beforeLoad: ({params}) => {
+    const slug = params.channelId?.trim();
+    if (!slug || slug.toLowerCase() === 'general') {
+      throw redirect({to: '/charter', replace: true});
+    }
+    throw redirect({to: '/departments/$slug', params: {slug}, replace: true});
+  },
+  component: () => null,
 });
 
 const chatroomMembersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chatrooms/$roomId/members',
-  component: ChatroomMembersPage,
+  beforeLoad: () => {
+    throw redirect({to: '/centre', replace: true});
+  },
+  component: () => null,
 });
 
 const eventsRoute = createRoute({
@@ -474,7 +444,10 @@ const adminRoute = createRoute({
 const adminMessagesRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/messages',
-  component: AdminMessagesPage,
+  beforeLoad: () => {
+    throw redirect({to: '/admin', replace: true});
+  },
+  component: () => null,
 });
 
 const adminDepartmentsRoute = createRoute({
@@ -558,22 +531,19 @@ const adminSettingsDatabaseRoute = createRoute({
 const adminChatroomsRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/chatrooms',
-  component: AdminChatroomsPage,
+  beforeLoad: () => {
+    throw redirect({to: '/admin/departments', replace: true});
+  },
+  component: () => null,
 });
 
 const adminChatroomCreateRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/chatrooms/new',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {type?: 'room' | 'general'} => {
-    const out: {type?: 'room' | 'general'} = {};
-    if (search.type === 'room' || search.type === 'general') {
-      out.type = search.type;
-    }
-    return out;
+  beforeLoad: () => {
+    throw redirect({to: '/admin/departments/new', replace: true});
   },
-  component: AdminChatroomCreatePage,
+  component: () => null,
 });
 
 const adminEventsRoute = createRoute({
@@ -851,12 +821,10 @@ export default function App() {
         <MotionConfig reducedMotion="user">
           <ToastProvider>
             <HudumaProvider>
-              <VoiceCallProvider>
-                <RouterProvider router={router} />
-                <FaceCaptureModal />
-                <OfflineNoticeDialog />
-                <Toaster />
-              </VoiceCallProvider>
+              <RouterProvider router={router} />
+              <FaceCaptureModal />
+              <OfflineNoticeDialog />
+              <Toaster />
             </HudumaProvider>
           </ToastProvider>
         </MotionConfig>

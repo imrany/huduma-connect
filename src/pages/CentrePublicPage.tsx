@@ -7,19 +7,14 @@ import {
   CalendarDays,
   Check,
   Clock,
-  Copy,
   Download,
   FileCheck2,
-  Globe,
-  Hash,
   ImagePlus,
   Mail,
   MapPin,
   Pencil,
   Phone,
   Printer,
-  QrCode,
-  ScrollText,
   Search,
   Trash2,
   Upload,
@@ -32,8 +27,6 @@ import {DepartmentCharterServices} from '../components/DepartmentCharterServices
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PartnerLogoCarousel} from '../components/PartnerLogoCarousel.tsx';
-import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
-import {RoomRulesDrawer, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SavedItemsStrip} from '../components/SavedItemsStrip.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
@@ -44,6 +37,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   HUDUMA_CHARTER_DEPARTMENTS,
+  HUDUMA_CONTACT_CHANNELS,
   matchCharterDepartment,
   type ResolvedServiceRequirement,
 } from '../data/hudumaServiceCharter.ts';
@@ -121,13 +115,13 @@ const ARRIVAL_STEPS = [
       'Keep your eCitizen payment receipt or reference SMS ready when you arrive at the desk listed on the directory.',
   },
   {
-    id: 'support',
+    id: 'escalate',
     step: '03',
-    title: 'Optional: ask a desk if stuck',
+    title: 'Get official assistance & feedback',
     summary:
-      'Need clarification on a special case or document issue? Sign in only when you want to message an officer or follow centre alerts.',
+      'Have a special case, complaint, or status follow-up? Use official Huduma Kenya Service Charter contact channels directly.',
     detail:
-      'Every counter offers optional private 1-to-1 follow-up messaging and the #general reception room for announcements.',
+      'Call the toll-free contact centre on 1919, message WhatsApp 0747 191919, or speak to Customer Care at reception.',
   },
 ] as const;
 
@@ -155,13 +149,11 @@ export const CentrePublicPage: React.FC = () => {
   const [activeGuideStep, setActiveGuideStep] = useState<(typeof ARRIVAL_STEPS)[number]['id']>(
     'requirements',
   );
-  const [copiedJoinUrl, setCopiedJoinUrl] = useState(false);
   const [backdropFailed, setBackdropFailed] = useState(false);
   const [failedDeptLogos, setFailedDeptLogos] = useState<Record<number, boolean>>({});
   const [failedEventCovers, setFailedEventCovers] = useState<Record<number, boolean>>({});
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [showPastEvents, setShowPastEvents] = useState(false);
-  const [inspectingRoom, setInspectingRoom] = useState<CachedChannel | null>(null);
 
   const [heroDragActive, setHeroDragActive] = useState(false);
   const [heroUploading, setHeroUploading] = useState(false);
@@ -186,26 +178,6 @@ export const CentrePublicPage: React.FC = () => {
   const centerName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
-
-  const publicChatrooms = useMemo(
-    () => bootstrap?.publicChatrooms || [],
-    [bootstrap?.publicChatrooms],
-  );
-
-  const generalChannel = useMemo(
-    () =>
-      publicChatrooms.find((d) => d.isGeneral) ||
-      (bootstrap?.departments || []).find((d) => d.isGeneral) ||
-      null,
-    [publicChatrooms, bootstrap?.departments],
-  );
-
-  const publicCustomRooms = useMemo(
-    () => publicChatrooms.filter((d) => !d.isGeneral && d.roomType === 'custom'),
-    [publicChatrooms],
-  );
-
-  const hasPublicGeneral = Boolean(generalChannel);
 
   const liveDepts = useMemo(
     () => (bootstrap?.departments || []).filter((d) => !d.isGeneral),
@@ -367,21 +339,6 @@ export const CentrePublicPage: React.FC = () => {
       return a.name.localeCompare(b.name);
     });
   }, [liveDepts, searchQuery, activeWing, sortMode]);
-
-  const centreJoinUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/register?mode=citizen`
-      : 'https://huduma.hub/register?mode=citizen';
-
-  const handleCopyJoinLink = async () => {
-    try {
-      await navigator.clipboard.writeText(centreJoinUrl);
-      setCopiedJoinUrl(true);
-      window.setTimeout(() => setCopiedJoinUrl(false), 2000);
-    } catch {
-      toast.error('Could not copy the link. Copy it from the address bar instead.');
-    }
-  };
 
   const canEditHero = hasAdminRight(user, 'canManageSettings');
 
@@ -719,16 +676,6 @@ export const CentrePublicPage: React.FC = () => {
                   <FileCheck2 className="h-4 w-4" aria-hidden />
                   <span>Service Charter</span>
                 </Link>
-                {user && (
-                  <Link
-                    to="/channels/$channelId"
-                    params={{channelId: 'general'}}
-                    className={HERO_GLASS}
-                  >
-                    <span>Desk support</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-                  </Link>
-                )}
               </>
             )}
 
@@ -829,10 +776,10 @@ export const CentrePublicPage: React.FC = () => {
                   </a>
                 )}
                 <a
-                  href="#desk-support"
+                  href="#official-contacts"
                   className="transition hover:text-black hover:underline dark:hover:text-white"
                 >
-                  Desk support
+                  Official contacts
                 </a>
               </nav>
             )}
@@ -1560,12 +1507,8 @@ export const CentrePublicPage: React.FC = () => {
                               <>
                                 <span aria-hidden="true">·</span>
                                 <Link
-                                  to={user ? '/channels/$channelId' : '/departments/$slug'}
-                                  params={
-                                    user
-                                      ? {channelId: ev.linkedChannelSlug}
-                                      : {slug: ev.linkedChannelSlug}
-                                  }
+                                  to="/departments/$slug"
+                                  params={{slug: ev.linkedChannelSlug}}
                                   className="font-semibold hover:underline"
                                   style={{color: accent}}
                                 >
@@ -1730,203 +1673,101 @@ export const CentrePublicPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Optional Desk Support & Community Rooms (SECONDARY) */}
-        <motion.section id="desk-support" {...sectionReveal} className="scroll-mt-24 py-12">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-7">
-              <div className="text-xs font-semibold tracking-wide text-neutral-500 dark:text-neutral-400">
-                Optional Follow-Up Support
+        {/* Official Huduma Kenya Contacts & Escalation */}
+        <motion.section id="official-contacts" {...sectionReveal} className="scroll-mt-24 py-12">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
+            <div className="space-y-2 lg:col-span-5">
+              <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
+                Service Charter Support
               </div>
               <h2
-                className="mt-1 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
                 style={{textWrap: 'balance'}}
               >
-                Need help beyond the checklist?
+                Official channels &amp; escalation
               </h2>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                You do not need an account to browse services or requirements. Sign in only if you
-                want to ask a counter officer a private follow-up question, receive centre alerts,
-                or join community updates in{' '}
-                <span className="font-semibold text-black dark:text-white">#general</span>.
+              <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                All government fees at {centerName} are paid strictly cashless through eCitizen.
+                No officer may request cash or informal payments.
               </p>
-
-              {hasPublicGeneral && generalChannel && (
-                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-                  <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
-                    <Globe className="h-3.5 w-3.5" aria-hidden />
-                    <span>Public reception room open</span>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    {parseRoomRules(generalChannel.rules).length} rules posted
-                  </span>
-                </div>
-              )}
-
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="group"
-                  onClick={() =>
-                    user
-                      ? void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-                      : void navigate({to: '/login'})
-                  }
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-semibold">
+                <Link
+                  to="/charter"
+                  className="inline-flex items-center gap-1 text-red-600 hover:underline dark:text-red-400"
                 >
-                  <span>
-                    {user ? 'Open desk support' : 'Sign in for desk support'}
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                </Button>
-                {hasPublicGeneral && generalChannel && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setInspectingRoom(generalChannel)}
-                  >
-                    <ScrollText className="h-3.5 w-3.5" aria-hidden />
-                    <span>Rules &amp; details</span>
-                  </Button>
-                )}
+                  <span>Full Service Charter</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </Link>
+                <Link
+                  to="/proposal"
+                  className="inline-flex items-center gap-1 text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+                >
+                  <span>CM Pitch Proposal</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-5 lg:flex lg:justify-end">
-              <motion.div
-                whileHover={prefersReducedMotion ? undefined : {y: -2}}
-                transition={FAST_TRANSITION}
-                className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 dark:hover:shadow-black/30 sm:max-w-md"
+            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+              <a
+                href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline.replace(/\s+/g, '')}`}
+                className={`rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-black dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${FOCUS_RING}`}
               >
-                <div className="shrink-0 rounded-xl border border-neutral-200 bg-white p-2">
-                  <QrCodeSvg value={centreJoinUrl} size={96} className="block" />
+                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  Toll-free Contact Centre
                 </div>
-                <div className="min-w-0 flex-1 space-y-2 text-xs">
-                  <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                    <QrCode className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
-                    <span>Optional account QR</span>
-                  </div>
-                  <p className="leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Scan to register for direct desk messages and centre alerts at {centerName}.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyJoinLink()}
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black hover:bg-black hover:text-white focus-visible:border-black focus-visible:bg-black focus-visible:text-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-black dark:focus-visible:border-white dark:focus-visible:bg-white dark:focus-visible:text-black ${FOCUS_RING}`}
-                  >
-                    <AnimatePresence mode="wait" initial={false}>
-                      {copiedJoinUrl ? (
-                        <motion.span
-                          key="copied"
-                          initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
-                          animate={{scale: 1, opacity: 1}}
-                          exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
-                          transition={FAST_TRANSITION}
-                          className="inline-flex items-center gap-1.5"
-                        >
-                          <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
-                          <span>Copied</span>
-                        </motion.span>
-                      ) : (
-                        <motion.span
-                          key="copy"
-                          initial={prefersReducedMotion ? false : {scale: 0.8, opacity: 0}}
-                          animate={{scale: 1, opacity: 1}}
-                          exit={prefersReducedMotion ? undefined : {scale: 0.8, opacity: 0}}
-                          transition={FAST_TRANSITION}
-                          className="inline-flex items-center gap-1.5"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
-                          <span>Copy link</span>
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                  </button>
+                <div className="mt-1 font-mono text-2xl font-bold text-black tabular-nums dark:text-white">
+                  {HUDUMA_CONTACT_CHANNELS.helpline}
                 </div>
-              </motion.div>
+                <div className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Inquiries, status checks &amp; complaints
+                </div>
+              </a>
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  Official WhatsApp
+                </div>
+                <div className="mt-1 font-mono text-2xl font-bold text-black tabular-nums dark:text-white">
+                  {HUDUMA_CONTACT_CHANNELS.whatsapp}
+                </div>
+                <div className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Written inquiries &amp; document guidance
+                </div>
+              </div>
+
+              <a
+                href={HUDUMA_CONTACT_CHANNELS.portal}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-black dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${FOCUS_RING}`}
+              >
+                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  Cashless Payments
+                </div>
+                <div className="mt-1 font-display text-lg font-bold text-black dark:text-white">
+                  eCitizen Portal
+                </div>
+                <div className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Pay statutory fees via official Paybill
+                </div>
+              </a>
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  Operating Hours
+                </div>
+                <div className="mt-1 font-display text-lg font-bold text-black dark:text-white">
+                  {branding?.serviceHours || HUDUMA_CONTACT_CHANNELS.hours}
+                </div>
+                <div className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Closed weekends &amp; public holidays
+                </div>
+              </div>
             </div>
           </div>
-
-          {publicCustomRooms.length > 0 && (
-            <div className="mt-8 border-t border-neutral-200 pt-7 dark:border-neutral-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-base font-bold text-black dark:text-white">
-                  Additional update &amp; support rooms
-                </h3>
-                {hasAdminRight(user, 'canManageChatrooms') && (
-                  <Link
-                    to="/admin/chatrooms"
-                    className="shrink-0 whitespace-nowrap text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
-                  >
-                    Manage rooms &rarr;
-                  </Link>
-                )}
-              </div>
-
-              <div className="mt-4 divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
-                {publicCustomRooms.map((room) => (
-                  <div
-                    key={room.id}
-                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <Hash className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
-                        <span className="truncate font-display text-sm font-semibold text-black dark:text-white">
-                          #{room.name}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-neutral-600 dark:text-neutral-400">
-                        {room.description?.trim() ||
-                          `Optional update and support room at ${centerName}.`}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setInspectingRoom(room)}
-                        className={`text-xs font-medium text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
-                      >
-                        Rules
-                      </button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          user
-                            ? void navigate({
-                                to: '/channels/$channelId',
-                                params: {channelId: room.slug},
-                              })
-                            : void navigate({to: '/login'})
-                        }
-                      >
-                        <span>{user ? 'Open' : 'Sign in'}</span>
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </motion.section>
       </main>
-
-      <RoomRulesDrawer
-        channel={inspectingRoom}
-        branding={branding}
-        canEdit={Boolean(
-          inspectingRoom &&
-            hasAdminRight(
-              user,
-              inspectingRoom.isGeneral || inspectingRoom.roomType === 'custom'
-                ? 'canManageChatrooms'
-                : 'canManageDepartments',
-            ),
-        )}
-        onClose={() => setInspectingRoom(null)}
-      />
 
       <SiteFooter branding={branding} />
     </div>

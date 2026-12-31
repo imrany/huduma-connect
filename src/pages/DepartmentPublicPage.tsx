@@ -17,48 +17,34 @@ import {
   Lock,
   Mail,
   MapPin,
-  MessageSquare,
   Newspaper,
   Pencil,
   Phone,
+  Printer,
   QrCode,
   RefreshCw,
-  ScanFace,
   ScrollText,
   ShieldCheck,
-  Trash2,
-  Users,
 } from 'lucide-react';
-import {AnimatePresence, motion} from 'motion/react';
+import {motion} from 'motion/react';
 import React, {useState} from 'react';
 import {DepartmentChecklist} from '../components/DepartmentChecklist.tsx';
 import {DepartmentCharterServices} from '../components/DepartmentCharterServices.tsx';
 import {parseServicesList} from '../components/DepartmentServicesEditor.tsx';
 import {resolveDepartmentServiceRequirements} from '../data/hudumaServiceCharter.ts';
-import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
+import {parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SaveItemButton} from '../components/SavedItemsStrip.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {hasAdminRight} from '../lib/permissions.ts';
 import {getDeskOpenStatus} from '../lib/serviceHours.ts';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Skeleton} from '../components/ui/skeleton.tsx';
-import {
-  Dialog,
-  DialogBody,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
-import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
-  bannerReveal,
   FAST_TRANSITION,
   staggerContainer,
   staggerItem,
@@ -112,10 +98,6 @@ export const DepartmentPublicPage: React.FC = () => {
   const {user, isOnline} = useHuduma();
   const toast = useToast();
 
-  const [joining, setJoining] = useState(false);
-  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [actionErr, setActionErr] = useState<string | null>(null);
   const [refreshingGuide, setRefreshingGuide] = useState(false);
 
   const {data, isLoading, error} = useQuery({
@@ -151,7 +133,6 @@ export const DepartmentPublicPage: React.FC = () => {
   const dept = data?.department;
   const branding = data?.branding;
   const otherDepartments = data?.otherDepartments || [];
-  const isJoined = Boolean(data?.isJoined);
   const deptAccent = dept?.accentColor || '#DC2626';
   const [accentR, accentG, accentB] = parseAccentRgb(deptAccent);
   const headerGradient = `radial-gradient(ellipse 68% 120% at 100% 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.28) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.12) 38%, rgba(${accentR}, ${accentG}, ${accentB}, 0.03) 68%, transparent 100%), linear-gradient(250deg, rgba(${accentR}, ${accentG}, ${accentB}, 0.18) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.05) 45%, transparent 82%)`;
@@ -168,8 +149,8 @@ export const DepartmentPublicPage: React.FC = () => {
   const deptDesc = dept
     ? dept.description?.trim() ||
       dept.servicesOffered?.trim() ||
-      `Private 1-to-1 citizen inquiries, counter details, and room rules for ${dept.name} at ${deptCentreName}.`
-    : `Explore Huduma Centre department desk details and citizen service support.`;
+      `Service requirements, document checklists, turnaround timelines, statutory fees, and counter details for ${dept.name} at ${deptCentreName}.`
+    : `Explore Huduma Centre department services, document checklists, and counter details.`;
   const deptImage = dept?.logoUrl || branding?.heroImageUrl || branding?.logoUrl || '/og-image.png';
 
   useDocumentSeo(
@@ -201,79 +182,6 @@ export const DepartmentPublicPage: React.FC = () => {
     },
     `/departments/${slug}`,
   );
-
-  const handleJoinUs = async () => {
-    if (!dept) return;
-    setActionErr(null);
-    setActionMsg(null);
-
-    if (!user) {
-      void navigate({
-        to: '/register',
-        search: {mode: 'citizen', join: dept.slug},
-      });
-      return;
-    }
-
-    if (dept.isBlocked) {
-      const msg = 'This department desk is currently blocked by centre administration.';
-      setActionErr(msg);
-      toast.warning(msg);
-      return;
-    }
-
-    if (user.role !== 'citizen') {
-      if (
-        user.role === 'admin' ||
-        user.role === 'manager' ||
-        user.departmentId === dept.id
-      ) {
-        void navigate({to: '/channels/$channelId', params: {channelId: dept.slug}});
-      } else {
-        const msg = 'Only citizen accounts join department service rooms for personal inquiries.';
-        setActionErr(msg);
-      }
-      return;
-    }
-
-    setJoining(true);
-    try {
-      await api.joinDepartment(dept.slug);
-      fireCelebrationConfetti();
-      await queryClient.invalidateQueries({queryKey: ['public-department', slug]});
-      await queryClient.invalidateQueries({queryKey: ['channels']});
-      const msg = `${dept.name} has been added to your personal chats.`;
-      setActionMsg(msg);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to join department';
-      setActionErr(msg);
-      toast.error(msg);
-    } finally {
-      setJoining(false);
-    }
-  };
-
-  const handleLeave = async () => {
-    if (!dept || !user) return;
-    setActionErr(null);
-    setActionMsg(null);
-    setJoining(true);
-    try {
-      await api.leaveDepartment(dept.slug);
-      await queryClient.invalidateQueries({queryKey: ['public-department', slug]});
-      await queryClient.invalidateQueries({queryKey: ['channels']});
-      await queryClient.invalidateQueries({queryKey: ['messages']});
-      setConfirmLeaveOpen(false);
-      const msg = `${dept.name} and your personal chat messages were removed from your list.`;
-      setActionMsg(msg);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to update membership';
-      setActionErr(msg);
-      toast.error(msg);
-    } finally {
-      setJoining(false);
-    }
-  };
 
   return (
     <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
@@ -425,27 +333,6 @@ export const DepartmentPublicPage: React.FC = () => {
                   </div>
                 </div>
 
-                <AnimatePresence>
-                  {actionMsg && (
-                    <motion.div
-                      key="dept-action-msg"
-                      {...bannerReveal}
-                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300/80 bg-white/85 px-4 py-3 text-xs font-medium text-black backdrop-blur-xs dark:border-neutral-700/80 dark:bg-neutral-900/85 dark:text-neutral-100"
-                    >
-                      <Check className="h-4 w-4 shrink-0" style={{color: deptAccent}} />
-                      <span>{actionMsg}</span>
-                    </motion.div>
-                  )}
-                  {actionErr && (
-                    <motion.div
-                      key="dept-action-err"
-                      {...bannerReveal}
-                      className="mt-5 rounded-lg border border-red-200 bg-red-50/95 px-4 py-3 text-xs font-medium text-red-700 backdrop-blur-xs dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-300"
-                    >
-                      {actionErr}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </div>
 
               {/* Action Column */}
@@ -455,27 +342,23 @@ export const DepartmentPublicPage: React.FC = () => {
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
-                      <Users className="h-4 w-4" style={{color: deptAccent}} />
-                      <span>Citizens Connected</span>
+                    <span className="font-medium text-black dark:text-white">
+                      {dept.counterNumber
+                        ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                        : 'Service desk'}
                     </span>
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-base font-bold text-black tabular-nums dark:text-white">
-                        {data.joinedCount}
-                      </span>
-                      <SaveItemButton
-                        kind="department"
-                        id={dept.slug}
-                        title={dept.name}
-                        subtitle={
-                          dept.counterNumber
-                            ? `Counter ${dept.counterNumber}`
-                            : dept.shortCode || 'Service desk'
-                        }
-                        href={`/departments/${dept.slug}`}
-                        accentColor={deptAccent}
-                      />
-                    </div>
+                    <SaveItemButton
+                      kind="department"
+                      id={dept.slug}
+                      title={dept.name}
+                      subtitle={
+                        dept.counterNumber
+                          ? `Counter ${dept.counterNumber}`
+                          : dept.shortCode || 'Service desk'
+                      }
+                      href={`/departments/${dept.slug}`}
+                      accentColor={deptAccent}
+                    />
                   </div>
 
                   {(() => {
@@ -514,128 +397,61 @@ export const DepartmentPublicPage: React.FC = () => {
 
                   {dept.isBlocked && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-                      This department room is currently blocked by the centre administrator and is
-                      not accepting new citizen inquiries.
+                      This department listing is currently paused by the centre administrator.
                     </div>
                   )}
 
-                  {!user ? (
-                    dept.isBlocked ? null : (
-                      <div className="space-y-3">
-                        <Button
-                          size="lg"
-                          className="w-full text-white hover:opacity-90"
-                          style={{backgroundColor: deptAccent, borderColor: deptAccent}}
-                          onClick={() => void handleJoinUs()}
-                        >
-                          <span>Join Us — Start Personal Chat</span>
-                          <ArrowRight className="h-4 w-4" />
-                        </Button>
-                        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                          Create a citizen account or{' '}
-                          <Link
-                            to="/login"
-                            search={{mode: 'login', join: dept.slug}}
-                            className="font-semibold hover:underline"
-                            style={{color: deptAccent}}
-                          >
-                            sign in
-                          </Link>{' '}
-                          to add {dept.name} to your personal service chats.
-                        </p>
-                      </div>
-                    )
-                  ) : user.role === 'citizen' ? (
-                    isJoined ? (
-                      <div className="space-y-2.5">
-                        <Button
-                          size="lg"
-                          className="w-full text-white hover:opacity-90"
-                          style={{backgroundColor: deptAccent, borderColor: deptAccent}}
-                          onClick={() =>
-                            void navigate({
-                              to: '/channels/$channelId',
-                              params: {channelId: dept.slug},
-                            })
-                          }
-                        >
-                          <MessageSquare className="h-4 w-4" />
-                          <span>Open Personal Chat</span>
-                        </Button>
-                        <Button
-                          variant="outline"
-                          className={heroSecondaryBtnClass}
-                          disabled={joining || !isOnline}
-                          onClick={() => setConfirmLeaveOpen(true)}
-                        >
-                          Remove from My Chats
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        size="lg"
-                        className="w-full text-white hover:opacity-90"
-                        style={
-                          dept.isBlocked
-                            ? undefined
-                            : {backgroundColor: deptAccent, borderColor: deptAccent}
+                  <div className="space-y-2.5">
+                    <Button
+                      size="lg"
+                      className="w-full text-white hover:opacity-90"
+                      style={{backgroundColor: deptAccent, borderColor: deptAccent}}
+                      onClick={() => {
+                        const target = document.getElementById('service-charter-requirements');
+                        if (target) {
+                          target.scrollIntoView({behavior: 'smooth', block: 'start'});
+                        } else {
+                          void navigate({to: '/charter'});
                         }
-                        disabled={joining || !isOnline || Boolean(dept.isBlocked)}
-                        onClick={() => void handleJoinUs()}
-                      >
-                        <span>
-                          {dept.isBlocked
-                            ? 'Department Currently Blocked'
-                            : joining
-                              ? 'Adding to Your Chats...'
-                              : 'Join Us'}
-                        </span>
-                        {!dept.isBlocked && <ArrowRight className="h-4 w-4" />}
-                      </Button>
-                    )
-                  ) : (
-                    <div className="space-y-2.5">
-                      <Button
-                        size="lg"
-                        className="w-full text-white hover:opacity-90"
-                        style={{backgroundColor: deptAccent, borderColor: deptAccent}}
-                        onClick={() =>
-                          void navigate({
-                            to: '/channels/$channelId',
-                            params: {
-                              channelId:
-                                user.role === 'admin' ||
-                                user.role === 'manager' ||
-                                user.departmentId === dept.id
-                                  ? dept.slug
-                                  : 'general',
-                            },
-                          })
-                        }
-                      >
-                        <span>
-                          {user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')
-                            ? 'Inspect Desk Chats'
-                            : 'Go to Desk Workspace'}
-                        </span>
-                        <ArrowRight className="h-4 w-4" />
-                      </Button>
-                      {(user.role === 'admin' ||
+                      }}
+                    >
+                      <span>View Services &amp; Requirements</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      className={heroSecondaryBtnClass}
+                      onClick={() => window.print()}
+                    >
+                      <Printer className="h-3.5 w-3.5" style={{color: deptAccent}} />
+                      <span>Print / Save Checklist</span>
+                    </Button>
+
+                    {user &&
+                      (user.role === 'admin' ||
                         user.role === 'manager' ||
                         user.departmentId === dept.id) && (
-                        <Link
-                          to="/poster"
-                          search={{type: 'department', dept: dept.slug}}
-                          className="block"
-                        >
-                          <Button variant="outline" className={heroSecondaryBtnClass}>
-                            <QrCode className="h-3.5 w-3.5" style={{color: deptAccent}} />
-                            <span>Request Counter QR Poster</span>
-                          </Button>
-                        </Link>
+                        <>
+                          <Link to="/department-settings" className="block">
+                            <Button variant="outline" className={heroSecondaryBtnClass}>
+                              <Pencil className="h-3.5 w-3.5" style={{color: deptAccent}} />
+                              <span>Edit Desk Services</span>
+                            </Button>
+                          </Link>
+                          <Link
+                            to="/poster"
+                            search={{type: 'department', dept: dept.slug}}
+                            className="block"
+                          >
+                            <Button variant="outline" className={heroSecondaryBtnClass}>
+                              <QrCode className="h-3.5 w-3.5" style={{color: deptAccent}} />
+                              <span>Counter QR Poster</span>
+                            </Button>
+                          </Link>
+                        </>
                       )}
-                    </div>
-                  )}
+                  </div>
                 </div>
               </div>
             </section>
@@ -791,10 +607,10 @@ export const DepartmentPublicPage: React.FC = () => {
                     </div>
                   )}
                   <div>
-                    <dt className="text-xs text-neutral-500 dark:text-neutral-400">Privacy Model</dt>
+                    <dt className="text-xs text-neutral-500 dark:text-neutral-400">Payment Policy</dt>
                     <dd className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      Conversations started via Join Us open a personal 1-to-1 inquiry room with{' '}
-                      {dept.name} officers.
+                      Official statutory fees are paid cashlessly via eCitizen only. No officer may
+                      request cash or informal payments.
                     </dd>
                   </div>
                 </dl>
@@ -834,14 +650,9 @@ export const DepartmentPublicPage: React.FC = () => {
               );
             })()}
 
-            {/* Chatroom Rules & Access Visibility */}
+            {/* Visit Guidelines & Access Visibility */}
             {(() => {
               const deptRules = parseRoomRules(dept.rules);
-              const canEditDeptChatroom = canEditRoomRules(user, {
-                id: dept.id,
-                isGeneral: false,
-                isBlocked: dept.isBlocked,
-              });
               const isPublicListing = dept.isPublic !== false;
 
               return (
@@ -873,8 +684,8 @@ export const DepartmentPublicPage: React.FC = () => {
                           </div>
                           <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
                             {isPublicListing
-                              ? 'Listed in the Huduma Centre directory and citizen onboarding so anyone can start an inquiry.'
-                              : 'Hidden from public directory browsing. Citizens reach this desk strictly via direct link, counter QR poster, or existing chats.'}
+                              ? 'Listed in the Huduma Centre service directory so citizens can review requirements before visiting.'
+                              : 'Hidden from public directory browsing. Reachable strictly via direct link or counter QR poster.'}
                           </p>
                         </div>
                       </div>
@@ -886,31 +697,14 @@ export const DepartmentPublicPage: React.FC = () => {
                         />
                         <div>
                           <div className="font-semibold text-black dark:text-white">
-                            Private 1-to-1 desk threads
+                            Service Charter compliance
                           </div>
                           <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            Citizens only view their own conversation with {dept.name} officers; centre administrators and managers retain oversight access.
+                            Carry required original documents and copies. For escalation or
+                            complaints, call 1919 toll-free.
                           </p>
                         </div>
                       </div>
-
-                      {dept.requiresFaceVerification && (
-                        <div className="flex items-start gap-2.5 border-t border-neutral-200/80 pt-3 dark:border-neutral-800">
-                          <ScanFace
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            style={{color: deptAccent}}
-                            aria-hidden
-                          />
-                          <div>
-                            <div className="font-semibold text-black dark:text-white">
-                              Live face verification required
-                            </div>
-                            <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                              Citizens complete a quick live face check before messaging {dept.name}. Accounts that already set up face ID verify right away; new users can enroll and verify in one step.
-                            </p>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -919,25 +713,14 @@ export const DepartmentPublicPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <ScrollText className="h-4 w-4" style={{color: deptAccent}} aria-hidden />
                         <h2 className="font-display text-xl font-bold text-black dark:text-white">
-                          Chatroom Rules &amp; Guidelines
+                          Visit Guidelines &amp; Notes
                         </h2>
                       </div>
                       <div className="flex items-center gap-3">
                         {deptRules.length > 0 && (
                           <span className="font-mono text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
-                            {deptRules.length} {deptRules.length === 1 ? 'rule' : 'rules'}
+                            {deptRules.length} {deptRules.length === 1 ? 'note' : 'notes'}
                           </span>
-                        )}
-                        {canEditDeptChatroom && (
-                          <Link
-                            to="/channels/$channelId/rules"
-                            params={{channelId: dept.slug}}
-                            className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
-                            style={{color: deptAccent}}
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden />
-                            <span>Edit chatroom</span>
-                          </Link>
                         )}
                       </div>
                     </div>
@@ -949,10 +732,10 @@ export const DepartmentPublicPage: React.FC = () => {
                           aria-hidden
                         />
                         <p className="mt-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                          No specific room rules have been posted yet.
+                          No additional counter notes have been posted yet.
                         </p>
                         <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                          Keep inquiries concise, legible, and relevant to {dept.name} services.
+                          Bring all items ticked in the {dept.name} requirements checklist above.
                         </p>
                       </div>
                     ) : (
@@ -1113,7 +896,7 @@ export const DepartmentPublicPage: React.FC = () => {
                         No live official page could be reached right now.
                       </p>
                       <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                        Start a personal chat with {dept.name} officers above for accurate desk guidance.
+                        Refer to the Service Charter requirements checklist above or call 1919 for guidance.
                       </p>
                     </div>
                   ) : (
@@ -1397,52 +1180,6 @@ export const DepartmentPublicPage: React.FC = () => {
           </motion.div>
         )}
       </main>
-
-      {/* Leave Department Confirmation Dialog */}
-      <Dialog
-        open={confirmLeaveOpen}
-        onOpenChange={(open) => {
-          if (!open && !joining) setConfirmLeaveOpen(false);
-        }}
-        maxWidthClassName="max-w-md"
-      >
-        {dept && (
-          <>
-            <DialogHeader onClose={() => !joining && setConfirmLeaveOpen(false)}>
-              <DialogTitle>Leave {dept.name}?</DialogTitle>
-              <DialogDescription>
-                Removing this department also deletes your personal inquiry messages and shared files
-                with {dept.name}.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                This action cannot be undone. You can rejoin {dept.name} later to start a fresh
-                inquiry thread.
-              </p>
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={joining}
-                onClick={() => setConfirmLeaveOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={joining || !isOnline}
-                onClick={() => void handleLeave()}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{joining ? 'Removing...' : 'Remove & Delete Chats'}</span>
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </Dialog>
 
       <SiteFooter branding={branding} />
     </div>

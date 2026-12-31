@@ -62,8 +62,8 @@ export const AdminBroadcastCreatePage: React.FC = () => {
       title="New announcement"
       description={
         generalChatroom
-          ? `Posts to #general and sends push${emailSupported ? ' or email' : ''} notifications to registered centre users.`
-          : `Sends push${emailSupported ? ' or email' : ''} notifications. Create #general under Chatrooms to post announcements in-app.`
+          ? `Sends push${emailSupported ? ' or email' : ''} notifications to registered centre users.`
+          : `Sends push${emailSupported ? ' or email' : ''} notifications to registered centre users.`
       }
       breadcrumbs={[
         {label: 'Operations'},
@@ -76,20 +76,6 @@ export const AdminBroadcastCreatePage: React.FC = () => {
         onSubmit={(e) => void handleBroadcast(e)}
         className="space-y-5 border-t border-neutral-200 pt-6 dark:border-neutral-800"
       >
-        {!generalChatroom && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/80 px-3 py-2 text-xs text-amber-950 dark:bg-amber-950/35 dark:text-amber-200">
-            <span>
-              No <strong className="font-semibold">#general</strong> room exists yet.
-            </span>
-            <Link
-              to="/admin/chatrooms/new"
-              search={{type: 'general'}}
-              className="font-semibold text-red-600 hover:underline dark:text-red-400"
-            >
-              Create #general &rarr;
-            </Link>
-          </div>
-        )}
 
         <AdminField label="Title">
           <Input

@@ -150,7 +150,7 @@ export const SettingsPage: React.FC = () => {
     logout,
   } = useHuduma();
   const toast = useToast();
-  const backNav = useGoBack('/channels/general', 'channels', {
+  const backNav = useGoBack('/centre', 'Directory', {
     isAuthenticated: Boolean(user),
   });
   const avatarInputRef = useRef<HTMLInputElement | null>(null);

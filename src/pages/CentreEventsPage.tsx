@@ -40,14 +40,10 @@ export const CentreEventsPage: React.FC = () => {
 
   const centreName = bootstrap?.branding?.centerName || 'Huduma Hub';
 
-  const backNav = useGoBack(
-    returnToSlug ? `/channels/${returnToSlug}` : '/channels/general',
-    returnToSlug ? (returnToSlug === 'general' ? '#general' : returnToSlug) : 'Chat',
-    {
-      isAuthenticated: Boolean(user),
-      centreName,
-    },
-  );
+  const backNav = useGoBack('/centre', centreName, {
+    isAuthenticated: Boolean(user),
+    centreName,
+  });
 
   useEffect(() => {
     if (!isAuthLoading && !user) {

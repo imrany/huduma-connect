@@ -86,7 +86,7 @@ export const AdminEventsPage: React.FC = () => {
       return;
     }
     if (user.role !== 'admin' && user.role !== 'manager') {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      void navigate({to: '/centre'});
     }
   }, [user, isAuthLoading, navigate]);
 

@@ -14,8 +14,6 @@ import {
   LayoutDashboard,
   Megaphone,
   Menu,
-  MessageSquare,
-  MessagesSquare,
   MoreHorizontal,
   QrCode,
   RefreshCw,
@@ -322,13 +320,12 @@ const AdminMainArea: React.FC<{
             )}
             {actions}
             <Link
-              to="/channels/$channelId"
-              params={{channelId: 'general'}}
-              aria-label="Return to workspace"
+              to="/centre"
+              aria-label="Open service directory"
               className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
             >
-              <MessageSquare className="h-4 w-4" aria-hidden />
-              <span className="hidden lg:inline">Workspace</span>
+              <Building2 className="h-4 w-4" aria-hidden />
+              <span className="hidden lg:inline">Directory</span>
             </Link>
 
             {/* Workplace-style mobile overflow actions menu (< sm) */}
@@ -376,15 +373,6 @@ const AdminMainArea: React.FC<{
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem
-                      icon={<MessageSquare className="h-3.5 w-3.5" />}
-                      onClick={() => {
-                        close();
-                        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-                      }}
-                    >
-                      Workplace chat
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
                       icon={<CalendarDays className="h-3.5 w-3.5" />}
                       onClick={() => {
                         close();
@@ -401,7 +389,7 @@ const AdminMainArea: React.FC<{
                         void navigate({to: '/centre'});
                       }}
                     >
-                      Huduma Centre directory
+                      Service directory
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       icon={<Settings className="h-3.5 w-3.5" />}
@@ -612,21 +600,11 @@ const AdminChromeScaffold: React.FC<{
         heading: 'Operations',
         items: [
           {
-            to: '/admin/messages',
-            label: 'Messages',
-            icon: MessageSquare,
-          },
-          {
             to: '/admin/departments',
             label: 'Service desks',
             icon: Building2,
             badge: pendingDepartmentsCount,
             matchPrefix: ['/admin/departments'],
-          },
-          {
-            to: '/admin/chatrooms',
-            label: 'Chatrooms',
-            icon: MessagesSquare,
           },
           {
             to: '/admin/events',
@@ -813,10 +791,10 @@ const AdminChromeScaffold: React.FC<{
     const items: MenuEntry[] = [
       {id: 'adm-hdr', heading: centreName},
       {
-        id: 'adm-workplace',
-        label: 'Workplace chat',
-        icon: <MessageSquare />,
-        onSelect: () => void navigate({to: '/channels/$channelId', params: {channelId: 'general'}}),
+        id: 'adm-directory',
+        label: 'Service directory',
+        icon: <Building2 />,
+        onSelect: () => void navigate({to: '/centre'}),
       },
       {
         id: 'adm-events',
@@ -825,10 +803,10 @@ const AdminChromeScaffold: React.FC<{
         onSelect: () => void navigate({to: '/events'}),
       },
       {
-        id: 'adm-directory',
-        label: 'Huduma Centre directory',
-        icon: <Building2 />,
-        onSelect: () => void navigate({to: '/centre'}),
+        id: 'adm-charter',
+        label: 'Service Charter',
+        icon: <FileCheck2 />,
+        onSelect: () => void navigate({to: '/charter'}),
       },
     ];
     if (canManageDepartments) {
@@ -879,11 +857,11 @@ const AdminChromeScaffold: React.FC<{
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
           <RailButton
-            label={`${centreName} · Return to workplace`}
+            label={`${centreName} · Service directory`}
             accentColor="#059669"
             onClick={() => {
               setMobileNavOpen(false);
-              void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+              void navigate({to: '/centre'});
             }}
           >
             <CentreLogo
@@ -912,7 +890,7 @@ const AdminChromeScaffold: React.FC<{
             active={operationsActive}
             accentColor="#059669"
             badge={pendingDepartmentsCount > 0 ? pendingDepartmentsCount : undefined}
-            onClick={() => navigateAndClose('/admin/messages')}
+            onClick={() => navigateAndClose('/admin/departments')}
           >
             <Building2 className="h-5 w-5" aria-hidden />
           </RailButton>

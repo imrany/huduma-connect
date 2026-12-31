@@ -58,7 +58,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
       return;
     }
     if (!hasMonitorAccess) {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      void navigate({to: '/centre'});
     }
   }, [user, isAuthLoading, hasMonitorAccess, navigate]);
 

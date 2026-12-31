@@ -258,7 +258,7 @@ self.addEventListener('push', (event) => {
   }
 
   const title = data.title || 'Huduma Hub';
-  const body = data.body || 'New message in your Huduma Centre channel.';
+  const body = data.body || 'New update from your Huduma Centre service directory.';
   const tag =
     data.tag ||
     (data.channelSlug ? `huduma-${data.channelSlug}` : `huduma-notification-${Date.now()}`);
@@ -270,7 +270,7 @@ self.addEventListener('push', (event) => {
     tag,
     renotify: true,
     vibrate: [140, 60, 140],
-    data: {url: data.url || '/channels/general'},
+    data: {url: data.url || '/centre'},
   };
 
   event.waitUntil(
@@ -292,7 +292,7 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(title, options).catch(() =>
         self.registration.showNotification(title, {
           body,
-          data: {url: data.url || '/channels/general'},
+          data: {url: data.url || '/centre'},
         }),
       );
     })(),
@@ -301,8 +301,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const rawUrl =
-    (event.notification.data as {url?: string} | undefined)?.url || '/channels/general';
+  const rawUrl = (event.notification.data as {url?: string} | undefined)?.url || '/centre';
   const parsedTarget = new URL(rawUrl, self.location.origin);
   const targetUrl = parsedTarget.href;
   const relativeTarget = `${parsedTarget.pathname}${parsedTarget.search}${parsedTarget.hash}`;

@@ -30,8 +30,8 @@ export const CustomErrorPage: React.FC<CustomErrorPageProps> = ({error, reset, i
 
   const cachedUser = readCachedSessionUser();
   const isSignedIn = Boolean(cachedUser || getAuthToken());
-  const homeHref = isSignedIn ? '/channels/general' : '/centre';
-  const homeLabel = isSignedIn ? 'Return to workspace' : 'Visit Huduma Centre';
+  const homeHref = '/centre';
+  const homeLabel = 'Return to directory';
 
   const errorMessage = formatErrorMessage(error);
   const stackText =

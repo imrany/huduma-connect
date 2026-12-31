@@ -380,13 +380,6 @@ export const AdminDepartmentsPage: React.FC = () => {
             : [
                 {id: 'hdr-desk', heading: d.name},
                 {
-                  id: 'desk-chats',
-                  label: 'Open desk chats',
-                  icon: <MessageSquare />,
-                  onSelect: () =>
-                    void navigate({to: '/channels/$channelId', params: {channelId: d.slug}}),
-                },
-                {
                   id: 'desk-public',
                   label: 'View public page',
                   icon: <ExternalLink />,

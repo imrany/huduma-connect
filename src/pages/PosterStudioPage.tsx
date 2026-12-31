@@ -59,8 +59,12 @@ export const PosterStudioPage: React.FC = () => {
       ? (departments.find((d) => d.id === user?.departmentId) || departments[0])?.slug || 'general'
       : selectedDeptSlug || 'general';
   const backNav = useGoBack(
-    isCentreLeadership ? '/admin' : `/channels/${fallbackBackSlug}`,
-    isCentreLeadership ? 'Admin Console' : 'Room',
+    isCentreLeadership
+      ? '/admin'
+      : fallbackBackSlug && fallbackBackSlug !== 'general'
+        ? `/departments/${fallbackBackSlug}`
+        : '/centre',
+    isCentreLeadership ? 'Admin Console' : 'Desk Page',
     {
       isAuthenticated: Boolean(user),
       ignorePathnames: ['/poster/edit'],
@@ -74,7 +78,7 @@ export const PosterStudioPage: React.FC = () => {
       return;
     }
     if (user.role === 'citizen') {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      void navigate({to: '/centre'});
     }
   }, [user, isAuthLoading, navigate]);
 

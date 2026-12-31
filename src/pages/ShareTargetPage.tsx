@@ -148,12 +148,15 @@ export const ShareTargetPage: React.FC = () => {
   }, [payload]);
 
   const handleContinue = () => {
-    const targetSlug = selectedSlug || selectableChannels[0]?.slug || 'general';
-    void navigate({
-      to: '/channels/$channelId',
-      params: {channelId: targetSlug},
-      search: {shared: '1'},
-    });
+    const targetSlug = selectedSlug || selectableChannels[0]?.slug || '';
+    if (targetSlug && targetSlug !== 'general') {
+      void navigate({
+        to: '/departments/$slug',
+        params: {slug: targetSlug},
+      });
+      return;
+    }
+    void navigate({to: '/centre'});
   };
 
   const handleDiscard = async () => {
@@ -164,8 +167,7 @@ export const ShareTargetPage: React.FC = () => {
     } finally {
       setDiscarding(false);
       void navigate({
-        to: '/channels/$channelId',
-        params: {channelId: 'general'},
+        to: '/centre',
         replace: true,
       });
     }

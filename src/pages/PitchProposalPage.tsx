@@ -278,8 +278,8 @@ export const PitchProposalPage: React.FC = () => {
           <div className="grid max-w-3xl gap-x-8 gap-y-5 sm:grid-cols-2 text-sm leading-relaxed">
             {[
               [
-                'Counter-level private inquiry rooms',
-                'Every department hosts private 1-to-1 threads with citizens tracked as open or resolved, alongside a public #general reception lobby.',
+                'Searchable Service & Requirements Directory',
+                'Citizens search by agency, counter number, or service keyword to see exactly what documents, fees, and turnaround times apply before leaving home.',
               ],
               [
                 'Service Charter checklists built in',
@@ -287,11 +287,11 @@ export const PitchProposalPage: React.FC = () => {
               ],
               [
                 'Printable counter QR posters',
-                'Zero app-store barrier. Citizens scan an entrance or counter QR code to open the installable web app instantly.',
+                'Zero app-store barrier. Citizens scan an entrance or counter QR code to open the installable web app and counter checklist instantly.',
               ],
               [
-                'Voice notes, calls, events & polls',
-                'Built for accessibility and outreach: voice notes and direct calls, event RSVPs with reminders, and quick satisfaction polls.',
+                'Live guides, events & escalation',
+                'Combines live official agency guides, outreach events with RSVPs, citizen feedback, and official 1919 / WhatsApp 0747 191919 escalation channels.',
               ],
             ].map(([head, copy]) => (
               <div key={head} className="border-t border-neutral-200 pt-3.5 dark:border-neutral-800">
@@ -315,18 +315,18 @@ export const PitchProposalPage: React.FC = () => {
             </li>
             <li>
               <strong className="text-black dark:text-white">Offline-first PWA:</strong> Local
-              IndexedDB caching and queued message sending ensure low-data and patchy-network
-              reliability.
+              browser caching keeps saved checklists, requirements, and counter details readable on
+              low-data or patchy mobile networks.
             </li>
             <li>
               <strong className="text-black dark:text-white">Verification &amp; audit trail:</strong>{' '}
-              Encrypted media storage, revocable sessions, optional National ID OCR and live face
+              Encrypted storage, revocable sessions, optional National ID OCR and live face
               verification, plus full governance audit logs.
             </li>
             <li>
-              <strong className="text-black dark:text-white">Instant alerts:</strong> Web Push and
-              optional email notifications alert citizens when an officer replies or an outreach
-              event is posted.
+              <strong className="text-black dark:text-white">Timely announcements:</strong> Web Push
+              and optional email notifications alert citizens about outreach events, holiday hours,
+              and service updates.
             </li>
           </ul>
         ),
@@ -487,11 +487,11 @@ export const PitchProposalPage: React.FC = () => {
         body: (
           <ul className="grid max-w-3xl gap-x-8 gap-y-4 sm:grid-cols-2 text-sm text-neutral-700 dark:text-neutral-300">
             {[
-              ['Digital resolution rate', '% of inquiries resolved in chat without needing a physical desk visit.'],
-              ['First-response time', 'Median reply speed per agency desk compared to the 1-working-day digital charter standard.'],
-              ['Citizens onboarded', 'Active monthly citizens joining via entrance and counter QR posters.'],
+              ['Pre-visit checklist adoption', '% of visitors reviewing counter requirements and ticking checklists before queuing.'],
+              ['Charter turnaround tracking', 'Agency counter timelines benchmarked against published Huduma Kenya Service Charter standards.'],
+              ['Citizens onboarded', 'Active monthly citizens opening the directory via entrance and counter QR posters.'],
               ['First-visit completion', 'Reduction in turned-away applicants missing mandatory documents.'],
-              ['Outreach participation', 'Event RSVPs and poll satisfaction ratings across Huduma desks.'],
+              ['Outreach participation', 'Event RSVPs and citizen satisfaction ratings across Huduma desks.'],
               ['Cost sustainability', 'Partner portal campaign impressions and revenue offset vs. monthly hosting cost.'],
             ].map(([title, desc]) => (
               <li key={title} className="border-t border-neutral-200 pt-3 dark:border-neutral-800">
@@ -938,13 +938,12 @@ export const PitchProposalPage: React.FC = () => {
                   How Huduma Hub Solves It
                 </h2>
                 <p className="max-w-2xl text-[15px] leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Huduma Hub delivers a channel-based, offline-ready web platform tailored to
-                  Huduma Centres: a public <span className="font-mono text-sm">#general</span> lobby,
-                  private 1-to-1 department inquiry rooms (<span className="font-mono text-sm">open</span>{' '}
-                  / <span className="font-mono text-sm">resolved</span>), interactive{' '}
-                  <strong>Huduma Kenya Service Charter checklists</strong> for every counter,
-                  printable QR entry posters, voice notes and direct calls, outreach events with
-                  RSVPs, and citizen feedback polls.
+                  Huduma Hub delivers a fast, offline-ready <strong>Service &amp; Requirements Directory</strong>{' '}
+                  tailored to Huduma Centres: searchable agency counters, interactive{' '}
+                  <strong>Huduma Kenya Service Charter checklists</strong> with statutory fees and
+                  timelines, printable entrance and counter QR posters, live official agency guides,
+                  outreach events with RSVPs, and direct links to official escalation channels (1919
+                  and WhatsApp 0747 191919).
                 </p>
               </section>
 
@@ -962,9 +961,9 @@ export const PitchProposalPage: React.FC = () => {
                   {[
                     ['Role-based access', 'Citizen, Department Officer (dual desk/personal identity), Manager (granular rights), and Primary Admin (CM).'],
                     ['Entry mechanism', 'Printed QR posters placed at the main entrance and individual counters open the installable PWA with zero app-store friction.'],
-                    ['Offline resilience', 'Local IndexedDB caching and outbox syncing keep messages flowing on low-data or intermittent mobile networks.'],
-                    ['Security & trust', 'Scrypt password hashing, revocable sessions, encrypted media storage, optional National ID OCR / face verification, and compliance audit logs.'],
-                    ['Notifications', 'Web Push and optional SMTP email alerts notify citizens immediately when desk officers respond.'],
+                    ['Offline resilience', 'Local caching keeps saved checklists, requirements, and counter details available on low-data or intermittent mobile networks.'],
+                    ['Security & trust', 'Scrypt password hashing, revocable sessions, encrypted storage, optional National ID OCR / face verification, and compliance audit logs.'],
+                    ['Notifications', 'Web Push and optional SMTP email alerts notify citizens about outreach events, holiday hours, and official notices.'],
                   ].map(([term, def]) => (
                     <div key={term} className="grid gap-1 py-3 sm:grid-cols-[12rem_1fr] sm:gap-6">
                       <dt className="font-semibold text-black dark:text-white">{term}</dt>

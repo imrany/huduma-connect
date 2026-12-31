@@ -9,7 +9,6 @@ import {
   Handshake,
   Info,
   LogOut,
-  MessageSquare,
   Settings,
   Shield,
 } from 'lucide-react';
@@ -191,16 +190,6 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 }}
               >
                 Service directory
-              </DropdownMenuItem>
-
-              <DropdownMenuItem
-                icon={<MessageSquare className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
-                onClick={() => {
-                  close();
-                  void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-                }}
-              >
-                Desk support (chat)
               </DropdownMenuItem>
 
               {centreIsConfigured && (

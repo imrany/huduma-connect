@@ -10,8 +10,6 @@ import {
   History,
   Mail,
   Megaphone,
-  MessageSquare,
-  MessagesSquare,
   Plus,
   QrCode,
   ScanFace,
@@ -41,7 +39,7 @@ import {api} from '../lib/api.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
 
 const TAB_REDIRECTS: Record<string, string> = {
-  communications: '/admin/messages',
+  communications: '/admin',
   departments: '/admin/departments',
   users: '/admin/users',
   broadcasts: '/admin/broadcasts',
@@ -124,7 +122,7 @@ export const AdminDashboardPage: React.FC = () => {
     (r) => r.status === 'pending',
   ).length;
   const totalVerificationQueue = pendingPhoneCount + pendingNidCount + pendingExportCount;
-  const recentComms = (data?.communications || []).slice(0, 6);
+  const activeDesks = nonGeneralDepts.filter((d) => d.isApproved !== false);
   const cfg = adminConfigQuery.data;
 
   return (
@@ -320,9 +318,9 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Key metrics strip */}
       <dl className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 ${ADMIN_TABLE_SURFACE}`}>
         {[
-          {label: 'Messages', value: kpis?.totalMessages, to: '/admin/messages'},
-          {label: 'Open inquiries', value: kpis?.openInquiries, to: '/admin/messages'},
-          {label: 'Resolved', value: kpis?.resolvedInquiries, to: '/admin/messages'},
+          {label: 'Service desks', value: approvedDeptsCount, to: '/admin/departments'},
+          {label: 'Pending desks', value: pendingDeptsCount, to: '/admin/departments'},
+          {label: 'Events', value: kpis?.totalEvents ?? 0, to: '/admin/events'},
           {label: 'Users', value: kpis?.totalUsers, to: '/admin/users'},
           {label: 'Emails sent', value: kpis?.emailsSent, to: '/admin/broadcasts'},
           {label: 'Push subscribers', value: kpis?.pushSubscribers, to: '/admin/settings/delivery'},
@@ -350,73 +348,75 @@ export const AdminDashboardPage: React.FC = () => {
 
       {/* Main two-column operational overview */}
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* Recent communications */}
+        {/* Active service desks */}
         <section className="lg:col-span-7">
           <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div>
               <h2 className="font-display text-base font-semibold text-black dark:text-white">
-                Recent communications
+                Service directory desks
               </h2>
               <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                Latest citizen inquiries and lobby activity across rooms
+                Active agency counters, requirements listings, and public directory pages
               </p>
             </div>
             <Link
-              to="/admin/messages"
+              to="/admin/departments"
               className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
             >
-              <span>View all</span>
+              <span>Manage desks</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           {!data ? (
             isLoading ? (
-              <SkeletonList rows={4} withAvatar={false} withAction={false} label="Loading recent activity" />
+              <SkeletonList rows={4} withAvatar={false} withAction={false} label="Loading service desks" />
             ) : (
-              <AdminEmptyState>No activity loaded.</AdminEmptyState>
+              <AdminEmptyState>No service desks loaded.</AdminEmptyState>
             )
-          ) : recentComms.length === 0 ? (
-            <AdminEmptyState>No messages recorded yet.</AdminEmptyState>
+          ) : activeDesks.length === 0 ? (
+            <AdminEmptyState>No approved service desks yet.</AdminEmptyState>
           ) : (
             <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
-              {recentComms.map((row) => (
-                <li key={row.id} className="flex items-start justify-between gap-3 px-3 py-3 text-xs">
+              {activeDesks.slice(0, 8).map((desk) => (
+                <li key={desk.id} className="flex items-center justify-between gap-3 px-3 py-3 text-xs">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-semibold text-neutral-950 dark:text-white">
-                        {row.sendAsDepartment && row.senderDepartmentName
-                          ? row.senderDepartmentName
-                          : row.senderName}
-                      </span>
-                      <span className="text-neutral-400">in</span>
                       <Link
-                        to="/channels/$channelId"
-                        params={{channelId: row.channelSlug}}
-                        className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                        to="/departments/$slug"
+                        params={{slug: desk.slug}}
+                        className="font-semibold text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
                       >
-                        {row.isGeneral ? '#general' : row.channelName}
+                        {desk.name}
                       </Link>
+                      {desk.shortCode && (
+                        <span className="font-mono text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                          {desk.shortCode}
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 line-clamp-1 text-neutral-600 dark:text-neutral-400">
-                      {row.content || (row.attachmentName ? `Attachment: ${row.attachmentName}` : '—')}
+                      {desk.counterNumber ? `Counter ${desk.counterNumber.replace(/^counter\s+/i, '')}` : 'Counter unassigned'}
+                      {desk.serviceHours ? ` · ${desk.serviceHours}` : ''}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <div className="tabular-nums text-neutral-500 dark:text-neutral-400">
-                      {formatAdminDateTime(row.createdAt)}
-                    </div>
-                    {!row.isGeneral && (
-                      <span
-                        className={`mt-0.5 inline-block font-semibold ${
-                          row.status === 'resolved'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-red-600 dark:text-red-400'
-                        }`}
-                      >
-                        {row.status === 'resolved' ? 'Resolved' : 'Open'}
-                      </span>
-                    )}
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span
+                      className={`font-semibold ${
+                        desk.isPublic === false
+                          ? 'text-neutral-500 dark:text-neutral-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {desk.isPublic === false ? 'Unlisted' : 'Public'}
+                    </span>
+                    <Link
+                      to="/departments/$slug"
+                      params={{slug: desk.slug}}
+                      className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                    >
+                      View
+                    </Link>
                   </div>
                 </li>
               ))}
@@ -450,10 +450,10 @@ export const AdminDashboardPage: React.FC = () => {
                   highlight: totalVerificationQueue > 0,
                 },
                 {
-                  icon: MessagesSquare,
-                  label: 'Centre chatrooms',
-                  detail: `${kpis?.totalCustomChatrooms ?? (data?.customChatrooms?.length || 0)} rooms`,
-                  to: '/admin/chatrooms',
+                  icon: QrCode,
+                  label: 'QR posters',
+                  detail: 'Counter & centre signage',
+                  to: '/admin/posters',
                 },
                 {
                   icon: CalendarDays,

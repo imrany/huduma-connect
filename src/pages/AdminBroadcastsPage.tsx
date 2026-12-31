@@ -43,7 +43,7 @@ export const AdminBroadcastsPage: React.FC = () => {
   return (
     <AdminLayout
       title="Broadcasts & email log"
-      description="Send centre-wide announcements to #general, push subscribers, and email recipients."
+      description="Send centre-wide announcements to push subscribers and email recipients."
       breadcrumbs={[{label: 'Operations'}, {label: 'Broadcasts'}]}
       onRefresh={() => void refreshAll()}
       isRefreshing={isFetching}
@@ -51,21 +51,6 @@ export const AdminBroadcastsPage: React.FC = () => {
       isError={isError}
       onRetry={() => void refetch()}
     >
-      {canSendBroadcasts && data && !generalChatroom && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/80 px-4 py-3 text-xs text-amber-950 dark:bg-amber-950/35 dark:text-amber-200">
-          <span>
-            No <strong className="font-semibold">#general</strong> room exists yet. Create #general
-            to post announcements in-app alongside push and email delivery.
-          </span>
-          <Link
-            to="/admin/chatrooms/new"
-            search={{type: 'general'}}
-            className="font-semibold text-red-600 hover:underline dark:text-red-400"
-          >
-            Create #general &rarr;
-          </Link>
-        </div>
-      )}
 
       <AdminSection
         title="Email delivery log"

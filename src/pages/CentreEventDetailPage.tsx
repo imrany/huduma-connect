@@ -59,14 +59,10 @@ export const CentreEventDetailPage: React.FC = () => {
 
   const centreName = bootstrap?.branding?.centerName || 'Huduma Hub';
 
-  const backNav = useGoBack(
-    returnToSlug ? `/channels/${returnToSlug}` : '/events',
-    returnToSlug ? (returnToSlug === 'general' ? '#general' : returnToSlug) : 'Centre Events',
-    {
-      isAuthenticated: Boolean(user),
-      centreName,
-    },
-  );
+  const backNav = useGoBack('/events', 'Centre Events', {
+    isAuthenticated: Boolean(user),
+    centreName,
+  });
 
   const {data: eventsData, isLoading: loadingEvents} = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
@@ -149,16 +145,11 @@ export const CentreEventDetailPage: React.FC = () => {
     }
   };
 
-  const handleShareToChat = (target: CentreEvent) => {
-    if (!user) {
-      void navigate({to: '/login'});
-      return;
-    }
-    const targetSlug = returnToSlug || target.linkedChannelSlug || 'general';
+  const handleOpenDesk = (target: CentreEvent) => {
+    if (!target.linkedChannelSlug) return;
     void navigate({
-      to: '/channels/$channelId',
-      params: {channelId: targetSlug},
-      search: {shareEvent: target.id},
+      to: '/departments/$slug',
+      params: {slug: target.linkedChannelSlug},
     });
   };
 
@@ -213,24 +204,12 @@ export const CentreEventDetailPage: React.FC = () => {
         },
       );
     }
-    if (user && ev.linkedChannelSlug && ev.linkedChannelName) {
+    if (ev.linkedChannelSlug && ev.linkedChannelName) {
       entries.push({
-        id: 'open-room',
-        label: `Open ${ev.linkedChannelName}`,
+        id: 'open-desk',
+        label: `View ${ev.linkedChannelName} desk`,
         icon: <MessageSquare />,
-        onSelect: () =>
-          void navigate({
-            to: '/channels/$channelId',
-            params: {channelId: ev.linkedChannelSlug!},
-          }),
-      });
-    }
-    if (canShareToChat && !ev.isCancelled) {
-      entries.push({
-        id: 'share-chat',
-        label: 'Share in chat',
-        icon: <Share2 />,
-        onSelect: () => handleShareToChat(ev),
+        onSelect: () => handleOpenDesk(ev),
       });
     }
     entries.push(
@@ -502,27 +481,9 @@ export const CentreEventDetailPage: React.FC = () => {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        if (!user) {
-                          toast.info('Sign in to open this channel.');
-                          void navigate({to: '/login'});
-                          return;
-                        }
-                        void navigate({
-                          to: '/channels/$channelId',
-                          params: {channelId: ev.linkedChannelSlug!},
-                        });
-                      }}
+                      onClick={() => handleOpenDesk(ev)}
                     >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      <span>Open #{ev.linkedChannelName}</span>
-                    </Button>
-                  )}
-
-                  {canShareToChat && !ev.isCancelled && (
-                    <Button size="sm" variant="ghost" onClick={() => handleShareToChat(ev)}>
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span>Share in chat</span>
+                      <span>View {ev.linkedChannelName} desk</span>
                     </Button>
                   )}
                 </div>
@@ -683,19 +644,9 @@ export const CentreEventDetailPage: React.FC = () => {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        if (!user) {
-                          toast.info('Sign in to join the event discussion.');
-                          void navigate({to: '/login'});
-                          return;
-                        }
-                        void navigate({
-                          to: '/channels/$channelId',
-                          params: {channelId: ev.linkedChannelSlug!},
-                        });
-                      }}
+                      onClick={() => handleOpenDesk(ev)}
                     >
-                      <span>Join conversation</span>
+                      <span>View requirements</span>
                     </Button>
                   </div>
                 )}

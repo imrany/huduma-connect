@@ -13,7 +13,7 @@ export const CustomNotFoundPage: React.FC = () => {
       window.history.back();
       return;
     }
-    window.location.assign(user ? '/channels/general' : '/centre');
+    window.location.assign('/centre');
   };
 
   return (
@@ -42,12 +42,11 @@ export const CustomNotFoundPage: React.FC = () => {
 
         <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
           <Link
-            to={user ? '/channels/$channelId' : '/centre'}
-            params={user ? {channelId: 'general'} : undefined}
+            to="/centre"
             className={buttonVariants({variant: 'primary', size: 'lg'})}
           >
             <Home className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{user ? 'Return to workspace' : 'Visit Huduma Centre'}</span>
+            <span>Visit Huduma Centre</span>
           </Link>
 
           <Button variant="outline" size="lg" onClick={handleGoBack}>

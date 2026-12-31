@@ -160,8 +160,8 @@ export const RegisterPage: React.FC = () => {
   const enforceSignupIdVerification =
     bootstrap?.capabilities?.enforceSignupIdVerification !== false;
   const backNav = useGoBack(
-    user ? '/channels/general' : '/centre',
-    user ? 'workspace' : bootstrap?.branding?.centerName || 'home',
+    '/centre',
+    bootstrap?.branding?.centerName || 'home',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
@@ -515,21 +515,18 @@ export const RegisterPage: React.FC = () => {
     }
     const joinSlug = searchParams?.join?.trim();
     if (joinSlug) {
-      if (user.role === 'citizen') {
-        void api
-          .joinDepartment(joinSlug)
-          .catch(() => {})
-          .finally(() => {
-            void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
-          });
-        return;
-      }
-      if (user.role === 'admin' || user.role === 'manager') {
-        void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
-        return;
-      }
+      void navigate({to: '/departments/$slug', params: {slug: joinSlug}});
+      return;
     }
-    void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+    if (user.role === 'admin' || user.role === 'manager') {
+      void navigate({to: '/admin'});
+      return;
+    }
+    if (user.role === 'department') {
+      void navigate({to: '/department-settings'});
+      return;
+    }
+    void navigate({to: '/centre'});
   }, [
     user,
     mode,
@@ -1276,7 +1273,7 @@ export const RegisterPage: React.FC = () => {
       signInWithSession(res.token, res.user);
       window.setTimeout(() => {
         setSubmitting(false);
-        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+        void navigate({to: '/centre'});
       }, 450);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Citizen registration failed';
@@ -1307,7 +1304,11 @@ export const RegisterPage: React.FC = () => {
           : 'general';
       setPendingCitizenOnboarding(null);
       signInWithSession(token, createdUser);
-      void navigate({to: '/channels/$channelId', params: {channelId: firstSlug}});
+      if (firstSlug && firstSlug !== 'general') {
+        void navigate({to: '/departments/$slug', params: {slug: firstSlug}});
+      } else {
+        void navigate({to: '/centre'});
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not save your selected departments';
       setError(msg);
@@ -1620,7 +1621,7 @@ export const RegisterPage: React.FC = () => {
           if (staySignedInTarget === '/admin') {
             void navigate({to: '/admin'});
           } else {
-            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+            void navigate({to: '/centre'});
           }
           return;
         }
@@ -1642,10 +1643,13 @@ export const RegisterPage: React.FC = () => {
       }
 
       signInWithSession(res.token, res.user);
-      void navigate({
-        to: '/channels/$channelId',
-        params: {channelId: pendingDeptSlug},
-      });
+      if (res.user.role === 'department') {
+        void navigate({to: '/department-settings'});
+      } else if (pendingDeptSlug && pendingDeptSlug !== 'general') {
+        void navigate({to: '/departments/$slug', params: {slug: pendingDeptSlug}});
+      } else {
+        void navigate({to: '/centre'});
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Email verification failed';
       setError(msg);
@@ -1883,7 +1887,7 @@ export const RegisterPage: React.FC = () => {
           user && !linkedOwnSignedInAccount
             ? user.role === 'admin' || user.role === 'manager'
               ? '/admin'
-              : '/channels/general'
+              : '/centre'
             : undefined;
         if (linkedOwnSignedInAccount) {
           logout();
@@ -1927,7 +1931,7 @@ export const RegisterPage: React.FC = () => {
           user && !linkedOwnSignedInAccount
             ? user.role === 'admin' || user.role === 'manager'
               ? '/admin'
-              : '/channels/general'
+              : '/centre'
             : undefined;
 
         if (linkedOwnSignedInAccount) {
@@ -1951,7 +1955,7 @@ export const RegisterPage: React.FC = () => {
           if (staySignedInTarget === '/admin') {
             void navigate({to: '/admin'});
           } else {
-            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+            void navigate({to: '/centre'});
           }
         } else {
           void navigate({to: '/login', search: {pendingDept: createdDeptName}});
@@ -1969,10 +1973,13 @@ export const RegisterPage: React.FC = () => {
         });
       } else {
         signInWithSession(res.token, linkedOfficer);
-        void navigate({
-          to: '/channels/$channelId',
-          params: {channelId: createdDeptSlug || 'general'},
-        });
+        if (linkedOfficer.role === 'department') {
+          void navigate({to: '/department-settings'});
+        } else if (createdDeptSlug && createdDeptSlug !== 'general') {
+          void navigate({to: '/departments/$slug', params: {slug: createdDeptSlug}});
+        } else {
+          void navigate({to: '/centre'});
+        }
       }
     } catch (err) {
       if (err instanceof FaceTwoFactorChallengeError) {
@@ -2074,7 +2081,7 @@ export const RegisterPage: React.FC = () => {
         if (staySignedInReturnTo === '/admin') {
           void navigate({to: '/admin'});
         } else {
-          void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+          void navigate({to: '/centre'});
         }
         return;
       }
@@ -2094,7 +2101,15 @@ export const RegisterPage: React.FC = () => {
       return;
     }
     signInWithSession(token, createdUser);
-    void navigate({to: '/channels/$channelId', params: {channelId: targetChannel}});
+    if (createdUser.role === 'admin' || createdUser.role === 'manager') {
+      void navigate({to: '/admin'});
+    } else if (createdUser.role === 'department') {
+      void navigate({to: '/department-settings'});
+    } else if (targetChannel && targetChannel !== 'general') {
+      void navigate({to: '/departments/$slug', params: {slug: targetChannel}});
+    } else {
+      void navigate({to: '/centre'});
+    }
   };
 
   const onboardingFilteredDepts = liveDepts.filter((d) => {

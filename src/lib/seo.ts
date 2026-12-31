@@ -180,7 +180,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
         name: centreName,
         description:
           branding?.centerDescription?.trim() ||
-          `Real-time citizen service rooms and department desks at ${centreName}.`,
+          `Service directory, document checklists, turnaround timelines, and statutory fees at ${centreName}.`,
         url: resolveSeoUrl('/centre', '/centre'),
         image: resolveSeoUrl(heroOrLogo, DEFAULT_OG_IMAGE_PATH),
         ...(branding?.centerLocation ? {address: branding.centerLocation} : {}),
@@ -193,12 +193,12 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/info') {
     return {
-      title: 'About Huduma Hub — Real-Time Citizen Service & Department Hub',
+      title: 'About Huduma Hub — Service & Requirements Directory',
       description:
-        'See how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, centre events, local partners, privacy-gated desk triage, live guides, and 1-to-1 DMs.',
+        'See how Huduma Hub helps Kenyan citizens check required documents, turnaround times, statutory fees, counter locations, and outreach events before visiting a Huduma Centre.',
       path: '/info',
       image: DEFAULT_OG_IMAGE_PATH,
-      imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
+      imageAlt: 'Huduma Hub — Service & Requirements Directory',
       siteName: 'Huduma Hub',
       jsonLd: {
         '@context': 'https://schema.org',
@@ -252,7 +252,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     const slug = pathname.slice('/departments/'.length).split('/')[0] || 'department';
     return {
       title: `${slug.toUpperCase()} Desk — ${centreName} | Huduma Hub`,
-      description: `View services, counter location, service hours, and room guidelines for ${slug} at ${centreName}.`,
+      description: `View required documents, turnaround timelines, statutory fees, counter location, and service hours for ${slug} at ${centreName}.`,
       path: pathname,
       siteName: 'Huduma Hub',
     };
@@ -260,8 +260,8 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
 
   if (pathname === '/departments') {
     return {
-      title: `Department Desks Directory — ${centreName} | Huduma Hub`,
-      description: `Browse and join active Huduma Centre department service desks at ${centreName}.`,
+      title: `Service Desks Directory — ${centreName} | Huduma Hub`,
+      description: `Browse active Huduma Centre department counters and Service Charter requirements at ${centreName}.`,
       path: '/departments',
       noindex: true,
       siteName: 'Huduma Hub',
@@ -414,7 +414,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
   if (pathname === '/admin/broadcasts/new') {
     return {
       title: `New Announcement — ${centreName} Admin | Huduma Hub`,
-      description: `Send a centre-wide announcement to #general, push subscribers, and email recipients at ${centreName}.`,
+      description: `Send a centre-wide announcement to push subscribers and email recipients at ${centreName}.`,
       path: pathname,
       noindex: true,
       siteName: 'Huduma Hub',

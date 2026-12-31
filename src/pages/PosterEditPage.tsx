@@ -91,8 +91,7 @@ export const PosterEditPage: React.FC = () => {
     }
     if (user.role === 'citizen' || (!canEditCentrePoster && !canEditDeptPoster)) {
       void navigate({
-        to: user.role === 'manager' ? '/poster' : '/channels/$channelId',
-        ...(user.role === 'manager' ? {} : {params: {channelId: 'general'}}),
+        to: user.role === 'manager' ? '/poster' : '/centre',
       });
     }
   }, [user, isAuthLoading, canEditCentrePoster, canEditDeptPoster, navigate]);

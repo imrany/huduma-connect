@@ -614,21 +614,18 @@ export const LoginPage: React.FC = () => {
     }
     const joinSlug = searchParams?.join?.trim();
     if (joinSlug) {
-      if (user.role === 'citizen') {
-        void api
-          .joinDepartment(joinSlug)
-          .catch(() => {})
-          .finally(() => {
-            void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
-          });
-        return;
-      }
-      if (user.role === 'admin' || user.role === 'manager') {
-        void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
-        return;
-      }
+      void navigate({to: '/departments/$slug', params: {slug: joinSlug}});
+      return;
     }
-    void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+    if (user.role === 'admin' || user.role === 'manager') {
+      void navigate({to: '/admin'});
+      return;
+    }
+    if (user.role === 'department') {
+      void navigate({to: '/department-settings'});
+      return;
+    }
+    void navigate({to: '/centre'});
   }, [user, submitting, pendingRecoveryGate, searchParams?.join, searchParams?.returnTo, navigate]);
 
   if (
@@ -1004,7 +1001,7 @@ export const LoginPage: React.FC = () => {
         });
       } else {
         signInWithSession(res.token, res.user);
-        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+        void navigate({to: '/admin'});
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Initial setup failed';
@@ -1015,20 +1012,10 @@ export const LoginPage: React.FC = () => {
   };
 
   const finishSignIn = async (token: string, loggedUser: UserProfile) => {
-    let targetSlug = 'general';
-    if (searchParams?.join && searchParams?.returnTo !== 'register-department') {
-      if (loggedUser.role === 'citizen') {
-        try {
-          setAuthToken(token);
-          await api.joinDepartment(searchParams.join);
-          targetSlug = searchParams.join;
-        } catch {
-          targetSlug = 'general';
-        }
-      } else if (loggedUser.role === 'admin' || loggedUser.role === 'manager') {
-        targetSlug = searchParams.join;
-      }
-    }
+    const joinSlug =
+      searchParams?.join && searchParams?.returnTo !== 'register-department'
+        ? searchParams.join.trim()
+        : '';
 
     setDeviceChallenge(null);
     setFace2faChallenge(null);
@@ -1052,7 +1039,19 @@ export const LoginPage: React.FC = () => {
       });
       return;
     }
-    void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
+    if (joinSlug) {
+      void navigate({to: '/departments/$slug', params: {slug: joinSlug}});
+      return;
+    }
+    if (loggedUser.role === 'admin' || loggedUser.role === 'manager') {
+      void navigate({to: '/admin'});
+      return;
+    }
+    if (loggedUser.role === 'department') {
+      void navigate({to: '/department-settings'});
+      return;
+    }
+    void navigate({to: '/centre'});
   };
 
   const launchLoginFaceCapture = (
@@ -1740,7 +1739,15 @@ export const LoginPage: React.FC = () => {
     signInWithSession(token, createdUser);
     void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
     void queryClient.invalidateQueries({queryKey: ['channels']});
-    void navigate({to: '/channels/$channelId', params: {channelId: targetChannel}});
+    if (createdUser.role === 'admin' || createdUser.role === 'manager') {
+      void navigate({to: '/admin'});
+    } else if (createdUser.role === 'department') {
+      void navigate({to: '/department-settings'});
+    } else if (targetChannel && targetChannel !== 'general') {
+      void navigate({to: '/departments/$slug', params: {slug: targetChannel}});
+    } else {
+      void navigate({to: '/centre'});
+    }
   };
 
   const isCompactLoginView = !isFirstRunSetup && !pendingRecoveryGate;

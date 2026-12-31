@@ -81,9 +81,8 @@ export const DepartmentSettingsPage: React.FC = () => {
   }, [channelsData?.channels, user, canManageAllDepts]);
 
   const [selectedSlug, setSelectedSlug] = useState<string>('');
-  const backNav = useGoBack(`/channels/${selectedSlug || 'general'}`, 'Room', {
+  const backNav = useGoBack(selectedSlug ? `/departments/${selectedSlug}` : '/centre', 'Desk page', {
     isAuthenticated: Boolean(user),
-    ignorePathnames: selectedSlug ? [`/channels/${selectedSlug}/rules`] : [],
   });
 
   useEffect(() => {
@@ -97,7 +96,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       return;
     }
     if (user.role === 'citizen') {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      void navigate({to: '/centre'});
     }
   }, [user, isAuthLoading, canManageAllDepts, navigate]);
 
@@ -717,12 +716,12 @@ export const DepartmentSettingsPage: React.FC = () => {
                 </div>
                 {dept && (
                   <Link
-                    to="/channels/$channelId/rules"
-                    params={{channelId: dept.slug}}
+                    to="/departments/$slug"
+                    params={{slug: dept.slug}}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 hover:text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 dark:hover:text-white"
                   >
                     <ScrollText className="h-3.5 w-3.5" />
-                    <span>Edit room rules &amp; description</span>
+                    <span>View public desk page</span>
                   </Link>
                 )}
               </div>
