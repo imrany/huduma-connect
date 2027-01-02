@@ -7,8 +7,6 @@ import {
   summarizeChecklistFeedback,
   type ChecklistFeedbackRating,
 } from '../lib/directoryLocalState.ts';
-import {Button} from './ui/button.tsx';
-import {Input} from './ui/input.tsx';
 
 export const DepartmentChecklistFeedback: React.FC<{
   scopeKey: string;
@@ -105,7 +103,8 @@ export const DepartmentChecklistFeedback: React.FC<{
 
       {(selected === 'missing' || selected === 'outdated') && !submitted && (
         <form onSubmit={handleNoteSubmit} className="flex flex-wrap items-center gap-2">
-          <Input
+          <input
+            type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={
@@ -114,12 +113,15 @@ export const DepartmentChecklistFeedback: React.FC<{
                 : t('What fee or timeline changed? (optional)', 'Ni ada au muda gani ulibadilika? (hiari)')
             }
             aria-label="Feedback detail"
-            className="h-8 max-w-md flex-1 text-xs"
+            className="h-8 max-w-md flex-1 rounded-md border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500"
           />
-          <Button type="submit" size="sm" className="h-8">
+          <button
+            type="submit"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-neutral-950 px-3 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+          >
             <Send className="h-3 w-3" aria-hidden />
             <span>{t('Send', 'Tuma')}</span>
-          </Button>
+          </button>
         </form>
       )}
 

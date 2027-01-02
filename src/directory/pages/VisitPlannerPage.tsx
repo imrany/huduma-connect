@@ -1,0 +1,573 @@
+import {Link} from '@tanstack/react-router';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bookmark,
+  Check,
+  Copy,
+  FileWarning,
+  Plus,
+  Printer,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import React, {useMemo, useState} from 'react';
+import {useLanguage} from '../../context/LanguageContext.tsx';
+import {useToast} from '../../context/ToastContext.tsx';
+import {
+  DIRECTORY_SERVICES,
+  LIFE_EVENT_BUNDLES,
+  buildCombinedVisitPlan,
+  formatVisitChecklistText,
+} from '../catalog.ts';
+import {useDirectoryState} from '../store.ts';
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
+const MASTER_SCOPE = 'visit-master';
+
+export const VisitPlannerPage: React.FC = () => {
+  const {lang, t} = useLanguage();
+  const toast = useToast();
+  const {
+    state,
+    toggleBagService,
+    addBagServices,
+    setBagServices,
+    clearBag,
+    toggleDocChecked,
+    clearCheckedScope,
+    saveTrip,
+    deleteTrip,
+  } = useDirectoryState();
+
+  const [tripName, setTripName] = useState('');
+  const [quickPickId, setQuickPickId] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const plan = useMemo(
+    () => buildCombinedVisitPlan(state.visitBag, state.counterOverrides),
+    [state.visitBag, state.counterOverrides],
+  );
+
+  const checkedList = state.checkedDocs[MASTER_SCOPE] ?? [];
+  const checkedCount = plan.mergedDocs.filter((d) => checkedList.includes(d.key)).length;
+  const totalDocs = plan.mergedDocs.length;
+  const progressPct = totalDocs > 0 ? Math.round((checkedCount / totalDocs) * 100) : 0;
+
+  const remainingServices = useMemo(
+    () =>
+      DIRECTORY_SERVICES.filter((s) => !state.visitBag.includes(s.id)).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    [state.visitBag],
+  );
+
+  const handleCopyWhatsApp = async () => {
+    const text = formatVisitChecklistText(plan, state.centreProfile.centerName);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast.success(t('Visit checklist copied for WhatsApp.', 'Orodha ya ziara imenakiliwa.'));
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error(t('Could not copy to clipboard.', 'Imeshindwa kunakili.'));
+    }
+  };
+
+  const handleSaveTrip = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (plan.services.length === 0) return;
+    const saved = saveTrip(tripName, state.visitBag);
+    setTripName('');
+    toast.success(
+      t(`Saved trip "${saved.label}".`, `Ziara "${saved.label}" imehifadhiwa.`),
+    );
+  };
+
+  const handleQuickAdd = () => {
+    if (!quickPickId) return;
+    addBagServices([quickPickId]);
+    setQuickPickId('');
+  };
+
+  return (
+    <div className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      {/* Header */}
+      <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end sm:justify-between dark:border-neutral-800">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            {state.centreProfile.centerName}
+            <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+              ·
+            </span>
+            {t('Smart Visit Planner', 'Mpango wa Ziara')}
+          </p>
+          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl dark:text-white">
+            {t('One Visit, One Master Checklist', 'Ziara Moja, Orodha Moja')}
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+            {t(
+              'Combine multiple government services into a single Huduma Centre trip. Duplicate documents are merged automatically and counters are ordered to save you queue time.',
+              'Unganisha huduma nyingi za serikali kwenye ziara moja. Nyaraka zinazojirudia zinaunganishwa na kaunta zinapangwa kukupunguzia muda wa foleni.',
+            )}
+          </p>
+        </div>
+
+        {plan.services.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => void handleCopyWhatsApp()}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copied ? t('Copied', 'Imenakiliwa') : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>{t('Print Trip Sheet', 'Chapisha Orodha')}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Empty state with 1-click bundles */}
+      {plan.services.length === 0 ? (
+        <div className="py-10">
+          <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50/70 p-8 text-center dark:border-neutral-700 dark:bg-neutral-900/40">
+            <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
+              {t('Your Visit Bag is empty', 'Mfuko wako wa ziara hauna huduma')}
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-sm text-neutral-600 dark:text-neutral-400">
+              {t(
+                'Pick services from the Directory, or start with a common multi-service starter pack below.',
+                'Chagua huduma kutoka kwenye Orodha, au anza na kifurushi cha huduma hapa chini.',
+              )}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to="/"
+                className={`inline-flex h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              >
+                <span>{t('Browse Service Directory', 'Vinjari Orodha ya Huduma')}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-10">
+            <h3 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+              {t('Quick-start bundles', 'Vifurushi vya kuanzia haraka')}
+            </h3>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {LIFE_EVENT_BUNDLES.map((bundle) => (
+                <button
+                  key={bundle.id}
+                  type="button"
+                  onClick={() => {
+                    addBagServices(bundle.serviceIds);
+                    toast.success(
+                      t(
+                        `Loaded ${bundle.serviceIds.length} services.`,
+                        `Huduma ${bundle.serviceIds.length} zimewekwa.`,
+                      ),
+                    );
+                  }}
+                  className={`flex flex-col items-start rounded-xl border border-neutral-200 bg-white p-4 text-left transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:hover:border-neutral-600 ${FOCUS}`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                      {lang === 'sw' ? bundle.titleSw : bundle.titleEn}
+                    </span>
+                    <span className="font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {bundle.serviceIds.length}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {lang === 'sw' ? bundle.subtitleSw : bundle.subtitleEn}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Active Visit Plan */
+        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+          {/* Left column: Services, Counter Order, Cost */}
+          <div className="space-y-8 lg:col-span-5">
+            {/* Selected services */}
+            <section>
+              <div className="flex items-center justify-between border-b border-neutral-200 pb-2 dark:border-neutral-800">
+                <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+                  {t('Selected Services', 'Huduma Zilizochaguliwa')}{' '}
+                  <span className="font-mono text-sm font-normal tabular-nums text-neutral-500">
+                    ({plan.services.length})
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBag();
+                    toast.info(t('Cleared Visit Bag.', 'Mfuko wa ziara umefutwa.'));
+                  }}
+                  className="text-xs font-medium text-neutral-500 hover:text-red-600 print:hidden dark:text-neutral-400 dark:hover:text-red-400"
+                >
+                  {t('Clear bag', 'Futa zote')}
+                </button>
+              </div>
+
+              <ul className="divide-y divide-neutral-200 border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                {plan.services.map((svc) => (
+                  <li key={svc.id} className="flex items-start justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                        {svc.agencyCode}
+                        <span className="mx-1.5 text-neutral-300 dark:text-neutral-700" aria-hidden>
+                          ·
+                        </span>
+                        <span className="font-sans font-normal">{svc.timeline}</span>
+                      </div>
+                      <Link
+                        to="/"
+                        search={{service: svc.id}}
+                        className="mt-0.5 block text-sm font-semibold text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+                      >
+                        {svc.name}
+                      </Link>
+                      <div className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                        {svc.fee}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleBagService(svc.id)}
+                      aria-label={`Remove ${svc.name}`}
+                      className="mt-1 shrink-0 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-red-600 print:hidden dark:hover:bg-neutral-800 dark:hover:text-red-400"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Quick add another service */}
+              {remainingServices.length > 0 && (
+                <div className="mt-3 flex items-center gap-2 print:hidden">
+                  <select
+                    value={quickPickId}
+                    onChange={(e) => setQuickPickId(e.target.value)}
+                    aria-label={t('Add another service', 'Ongeza huduma nyingine')}
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-neutral-400"
+                  >
+                    <option value="">{t('+ Add another service…', '+ Ongeza huduma nyingine…')}</option>
+                    {remainingServices.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.agencyCode} — {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleQuickAdd}
+                    disabled={!quickPickId}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t('Add', 'Ongeza')}</span>
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Recommended Counter Sequence */}
+            <section>
+              <h2 className="border-b border-neutral-200 pb-2 font-display text-base font-bold text-neutral-950 dark:border-neutral-800 dark:text-white">
+                {t('Recommended Counter Sequence', 'Mpangilio Bora wa Kaunta')}
+              </h2>
+              <ol className="mt-3 space-y-2.5">
+                {plan.orderedStops.map((stop, idx) => (
+                  <li
+                    key={stop.agencyId}
+                    className="flex items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-900/50"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-xs font-bold tabular-nums text-white dark:bg-white dark:text-neutral-950">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                        <span className="font-mono font-semibold text-neutral-950 dark:text-white">
+                          {stop.agencyCode}
+                        </span>
+                        <span className="text-neutral-400" aria-hidden>
+                          ·
+                        </span>
+                        <span className="text-neutral-600 dark:text-neutral-400">
+                          {stop.stageLabel}
+                        </span>
+                        {(stop.counterLabel || stop.floorWing) && (
+                          <>
+                            <span className="text-neutral-400" aria-hidden>
+                              ·
+                            </span>
+                            <span className="font-mono font-semibold text-green-700 dark:text-green-400">
+                              {stop.counterLabel ? `Counter ${stop.counterLabel}` : ''}
+                              {stop.counterLabel && stop.floorWing ? ', ' : ''}
+                              {stop.floorWing}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
+                        {stop.agencyName}
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                        {stop.services.map((s) => s.name).join(' · ')}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            {/* Estimated Official Cost */}
+            <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  {t('Official Fee Subtotal', 'Jumla ya Ada Rasmi')}
+                </h2>
+                <span className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
+                  {plan.knownTotalKsh > 0
+                    ? `Ksh ${plan.knownTotalKsh.toLocaleString()}`
+                    : t('Free', 'Bure')}
+                </span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                {plan.hasVariableFees
+                  ? t(
+                      'Some selected services use variable eCitizen schedules (e.g., passport pages, logbook type, or statutory fees). Verify the exact invoice on eCitizen before visiting.',
+                      'Baadhi ya huduma zina ada zinazobadilika kulingana na aina ya maombi kwenye eCitizen. Hakiki ankara kabla ya kufika kituoni.',
+                    )
+                  : t(
+                      'Based on published Huduma Kenya Service Delivery Charter fees. All government payments are strictly cashless via eCitizen.',
+                      'Kulingana na Mkataba wa Huduma wa Huduma Kenya. Malipo yote ni ya mtandao kupitia eCitizen.',
+                    )}
+              </p>
+            </section>
+          </div>
+
+          {/* Right column: Master Document Checklist & Save */}
+          <div className="space-y-6 lg:col-span-7">
+            {/* Smart readiness alerts */}
+            {(plan.requiresPoliceAbstract || plan.requiresEcitizenFirst || plan.photocopyDocCount > 0) && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {plan.requiresPoliceAbstract && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/70 p-3.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+                    <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <div>
+                      <p className="font-semibold">
+                        {t('Get Police Abstract first', 'Pata Police Abstract kwanza')}
+                      </p>
+                      <p className="mt-0.5 text-red-800/90 dark:text-red-200/80">
+                        {t(
+                          'Required for lost document replacements before queuing at the counter.',
+                          'Inahitajika kwa ubadilishaji wa nyaraka zilizopotea kabla ya kupanga foleni.',
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {plan.requiresEcitizenFirst && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-400" />
+                    <div>
+                      <p className="font-semibold">
+                        {t('Cashless eCitizen payments only', 'Malipo ni ya eCitizen pekee')}
+                      </p>
+                      <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                        {t(
+                          'Do not pay cash at counters. Carry your M-Pesa phone or printed eCitizen receipt.',
+                          'Usilipe pesa taslimu kaunta. Beba simu yenye M-Pesa au risiti ya eCitizen.',
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Deduplicated checklist card */}
+            <section className="rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/60">
+              <div className="border-b border-neutral-200 p-5 dark:border-neutral-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
+                      {t('Master Document Checklist', 'Orodha Kuu ya Nyaraka')}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      {t(
+                        `${totalDocs} unique items merged across ${plan.services.length} services`,
+                        `Nyaraka ${totalDocs} zimeunganishwa kwa huduma ${plan.services.length}`,
+                      )}
+                      {plan.photocopyDocCount > 0 && (
+                        <>
+                          <span className="mx-1.5 text-neutral-300 dark:text-neutral-700" aria-hidden>
+                            ·
+                          </span>
+                          <span>
+                            {plan.photocopyDocCount}{' '}
+                            {t('need photocopies', 'zinahitaji fotokopi')}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-sm font-bold tabular-nums text-neutral-950 dark:text-white">
+                      {checkedCount}/{totalDocs}
+                    </span>
+                    {checkedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => clearCheckedScope(MASTER_SCOPE)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-neutral-950 print:hidden dark:text-neutral-400 dark:hover:text-white"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>{t('Reset', 'Weka upya')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Hairline progress bar */}
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
+                  <div
+                    className="h-full bg-green-700 transition-all duration-200 dark:bg-green-500"
+                    style={{width: `${progressPct}%`}}
+                  />
+                </div>
+              </div>
+
+              <ul className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                {plan.mergedDocs.map((doc) => {
+                  const checked = checkedList.includes(doc.key);
+                  return (
+                    <li key={doc.key}>
+                      <label className="flex cursor-pointer items-start gap-3 px-5 py-3.5 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/40">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDocChecked(MASTER_SCOPE, doc.key)}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-green-700 dark:border-neutral-600"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={`block text-sm font-medium leading-snug ${
+                              checked
+                                ? 'text-neutral-400 line-through dark:text-neutral-500'
+                                : 'text-neutral-900 dark:text-neutral-100'
+                            }`}
+                          >
+                            {doc.label}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
+                            {doc.services.length > 1
+                              ? `${t('Needed for', 'Inahitajika kwa')} ${doc.services.length} ${t('services', 'huduma')}: `
+                              : ''}
+                            {doc.services.map((s) => s.agencyCode).join(' · ')}
+                          </span>
+                        </div>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+
+            {/* Save trip form */}
+            <form
+              onSubmit={handleSaveTrip}
+              className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 sm:flex-row sm:items-center print:hidden dark:border-neutral-800 dark:bg-neutral-900/40"
+            >
+              <input
+                type="text"
+                value={tripName}
+                onChange={(e) => setTripName(e.target.value)}
+                placeholder={t(
+                  'Name this trip (e.g., Monday Nairobi visit)…',
+                  'Ipe ziara hii jina (k.m., Ziara ya Jumatatu)…',
+                )}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
+              />
+              <button
+                type="submit"
+                className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-neutral-950 px-4 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              >
+                <Bookmark className="h-3.5 w-3.5" />
+                <span>{t('Save Trip', 'Hifadhi Ziara')}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Trips (always visible if any exist) */}
+      {state.savedTrips.length > 0 && (
+        <section className="mt-12 border-t border-neutral-200 pt-8 print:hidden dark:border-neutral-800">
+          <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+            {t('Saved Trips on This Device', 'Ziara Zilizohifadhiwa Kwenye Kifaa Hiki')}
+          </h2>
+          <div className="mt-4 divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/60">
+            {state.savedTrips.map((trip) => (
+              <div
+                key={trip.id}
+                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-neutral-950 dark:text-white">
+                    {trip.label}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                    {trip.serviceIds.length}{' '}
+                    {trip.serviceIds.length === 1 ? 'service' : 'services'}
+                    <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+                      ·
+                    </span>
+                    {new Date(trip.savedAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBagServices(trip.serviceIds);
+                      toast.success(
+                        t(`Loaded "${trip.label}".`, `"${trip.label}" imepakiwa.`),
+                      );
+                    }}
+                    className={`rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                  >
+                    {t('Load into Bag', 'Weka kwenye Mfuko')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteTrip(trip.id)}
+                    aria-label={`Delete ${trip.label}`}
+                    className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-red-600 dark:hover:bg-neutral-800 dark:hover:text-red-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

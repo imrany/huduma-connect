@@ -1,0 +1,212 @@
+import {Link, useRouterState} from '@tanstack/react-router';
+import {Briefcase, Menu, X} from 'lucide-react';
+import React, {useState} from 'react';
+import {HudumaLogoMark, HudumaWordmark} from '../../components/HudumaLogo.tsx';
+import {useLanguage} from '../../context/LanguageContext.tsx';
+import {HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
+import {useDirectoryState} from '../store.ts';
+
+interface DirectoryShellProps {
+  children: React.ReactNode;
+}
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
+
+export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
+  const pathname = useRouterState({select: (s) => s.location.pathname});
+  const {t} = useLanguage();
+  const {state} = useDirectoryState();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const bagCount = state.visitBag.length;
+  const year = new Date().getFullYear();
+
+  const navLinks = [
+    {to: '/' as const, label: t('Directory', 'Orodha'), match: (p: string) => p === '/'},
+    {
+      to: '/agencies' as const,
+      label: t('Agencies', 'Mashirika'),
+      match: (p: string) => p.startsWith('/agencies'),
+    },
+    {
+      to: '/visit' as const,
+      label: t('Visit Planner', 'Mpango wa Ziara'),
+      match: (p: string) => p.startsWith('/visit'),
+    },
+    {
+      to: '/charter' as const,
+      label: t('Charter', 'Mkataba'),
+      match: (p: string) => p.startsWith('/charter'),
+    },
+    {
+      to: '/qr' as const,
+      label: t('QR Pack', 'Misimbo ya QR'),
+      match: (p: string) => p.startsWith('/qr'),
+    },
+  ];
+
+  return (
+    <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-100">
+      {/* Strict 3-zone top bar: Brand — 5 single-line nav links — 1 primary CTA */}
+      <header className="sticky top-0 z-40 h-16 border-b border-neutral-200 bg-white/90 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/90 print:hidden">
+        <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+          {/* Zone 1: Brand wordmark */}
+          <Link
+            to="/"
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md ${FOCUS}`}
+          >
+            <HudumaLogoMark className="h-7 w-7 shrink-0" />
+            <HudumaWordmark className="text-lg" />
+          </Link>
+
+          {/* Zone 2: Primary nav (desktop) */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden items-center gap-6 md:flex"
+          >
+            {navLinks.map((item) => {
+              const active = item.match(pathname);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  aria-current={active ? 'page' : undefined}
+                  className={`shrink-0 whitespace-nowrap py-1 text-sm font-medium transition-colors ${FOCUS} ${
+                    active
+                      ? 'border-b-2 border-red-600 text-neutral-950 dark:text-white'
+                      : 'border-b-2 border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-950 dark:text-neutral-400 dark:hover:border-neutral-700 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 primary action (+ mobile menu toggle) */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              to="/visit"
+              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-neutral-950 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+            >
+              <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                {bagCount > 0
+                  ? t(`Visit Bag (${bagCount})`, `Mfuko (${bagCount})`)
+                  : t('Plan Visit', 'Panga Ziara')}
+              </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 md:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile navigation sheet */}
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="border-b border-neutral-200 bg-white px-4 py-3 shadow-sm md:hidden dark:border-neutral-800 dark:bg-neutral-950"
+          >
+            <div className="flex flex-col divide-y divide-neutral-100 dark:divide-neutral-800">
+              {navLinks.map((item) => {
+                const active = item.match(pathname);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex min-h-[44px] items-center justify-between text-sm font-medium ${
+                      active
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-neutral-700 dark:text-neutral-300'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.to === '/visit' && bagCount > 0 && (
+                      <span className="font-mono text-xs tabular-nums text-neutral-500">
+                        {bagCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+              <Link
+                to="/manage"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] items-center text-sm font-medium text-neutral-600 dark:text-neutral-400"
+              >
+                {t('Manage Centre', 'Simamia Kituo')}
+              </Link>
+            </div>
+          </nav>
+        )}
+      </header>
+
+      <main className="flex-1">{children}</main>
+
+      <footer className="border-t border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-950 print:hidden">
+        <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            <span className="font-semibold text-neutral-950 dark:text-white">Huduma Guide</span>
+            <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+              ·
+            </span>
+            <span>{state.centreProfile.centerName}</span>
+            <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+              ·
+            </span>
+            <span>
+              {t('Helpline', 'Namba ya Msaada')}{' '}
+              <a
+                href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline}`}
+                className="font-mono tabular-nums font-medium text-neutral-900 hover:underline dark:text-neutral-200"
+              >
+                {HUDUMA_CONTACT_CHANNELS.helpline}
+              </a>
+            </span>
+            <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+              ·
+            </span>
+            <span>&copy; {year}</span>
+          </div>
+
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-neutral-600 dark:text-neutral-400"
+          >
+            <Link to="/" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
+              {t('Directory', 'Orodha')}
+            </Link>
+            <Link to="/agencies" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
+              {t('Agencies', 'Mashirika')}
+            </Link>
+            <Link to="/charter" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
+              {t('Service Charter', 'Mkataba')}
+            </Link>
+            <Link to="/qr" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
+              {t('QR Pack', 'Misimbo ya QR')}
+            </Link>
+            <Link to="/manage" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
+              {t('Manage Centre', 'Simamia Kituo')}
+            </Link>
+            <a
+              href={HUDUMA_CONTACT_CHANNELS.portal}
+              target="_blank"
+              rel="noreferrer"
+              className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white"
+            >
+              eCitizen
+            </a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+};

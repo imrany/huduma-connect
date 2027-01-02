@@ -1,0 +1,1014 @@
+import {useNavigate, useSearch} from '@tanstack/react-router';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Briefcase,
+  Check,
+  Info,
+  LayoutGrid,
+  List,
+  Moon,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from 'lucide-react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {useLanguage} from '../../context/LanguageContext.tsx';
+import {useToast} from '../../context/ToastContext.tsx';
+import {
+  readCentreAdvisories,
+  subscribeCentreAdvisories,
+  type CentreAdvisory,
+} from '../../lib/directoryLocalState.ts';
+import {
+  ALL_DOC_TAGS,
+  DIRECTORY_AGENCIES,
+  DIRECTORY_SERVICES,
+  HUDUMA_CONTACT_CHANNELS,
+  LIFE_EVENT_BUNDLES,
+  getServiceById,
+  type DocTag,
+  type FeeKind,
+  type SpeedBucket,
+} from '../catalog.ts';
+import {ServiceDetailDrawer} from '../components/ServiceDetailDrawer.tsx';
+import {useDirectoryState} from '../store.ts';
+
+type SortMode = 'popular' | 'fastest' | 'lowest-fee' | 'fewest-docs' | 'agency';
+type ViewMode = 'table' | 'cards';
+
+const QUICK_LOOKUPS = [
+  'National ID',
+  'Good Conduct',
+  'KRA PIN',
+  'Passport',
+  'Birth Certificate',
+  'Driving Licence',
+] as const;
+
+export const DirectoryHomePage: React.FC = () => {
+  const {lang, setLang, t} = useLanguage();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const search = useSearch({strict: false}) as {
+    q?: string;
+    agency?: string;
+    service?: string;
+    fee?: string;
+  };
+  const {
+    state,
+    toggleBagService,
+    addBagServices,
+    recordSearch,
+    setThemeMode,
+  } = useDirectoryState();
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [query, setQuery] = useState(search.q ?? '');
+  const [selectedAgency, setSelectedAgency] = useState<string>(search.agency ?? 'all');
+  const [selectedFee, setSelectedFee] = useState<'all' | FeeKind>(
+    search.fee === 'free' || search.fee === 'cashless' || search.fee === 'statutory'
+      ? search.fee
+      : 'all',
+  );
+  const [selectedSpeed, setSelectedSpeed] = useState<'all' | SpeedBucket>('all');
+  const [selectedDocs, setSelectedDocs] = useState<DocTag[]>([]);
+  const [sortBy, setSortBy] = useState<SortMode>('popular');
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [activeServiceId, setActiveServiceId] = useState<string | null>(search.service ?? null);
+  const [advisories, setAdvisories] = useState<CentreAdvisory[]>(() => readCentreAdvisories());
+
+  useEffect(() => {
+    return subscribeCentreAdvisories(() => setAdvisories(readCentreAdvisories()));
+  }, []);
+
+  // Sync URL query params if navigated from Agencies / QR code
+  useEffect(() => {
+    if (search.agency !== undefined) setSelectedAgency(search.agency || 'all');
+    if (search.q !== undefined) setQuery(search.q);
+    if (search.service !== undefined) setActiveServiceId(search.service || null);
+    if (search.fee === 'free' || search.fee === 'cashless' || search.fee === 'statutory') {
+      setSelectedFee(search.fee);
+    }
+  }, [search.agency, search.q, search.service, search.fee]);
+
+  // Global "/" and Cmd/Ctrl+K keyboard shortcut to focus search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === '/' && !inField && !activeServiceId) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeServiceId]);
+
+  const activeService = useMemo(
+    () => getServiceById(activeServiceId) ?? null,
+    [activeServiceId],
+  );
+
+  const openService = (id: string) => {
+    setActiveServiceId(id);
+    if (query.trim().length >= 2) recordSearch(query);
+    void navigate({
+      to: '/',
+      search: (prev) => ({...prev, service: id}),
+      replace: true,
+    });
+  };
+
+  const closeService = () => {
+    setActiveServiceId(null);
+    void navigate({
+      to: '/',
+      search: (prev) => {
+        const next = {...(prev as Record<string, unknown>)};
+        delete next.service;
+        return next;
+      },
+      replace: true,
+    });
+  };
+
+  const toggleDocFilter = (tag: DocTag) => {
+    setSelectedDocs((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
+
+  const clearAllFilters = () => {
+    setQuery('');
+    setSelectedAgency('all');
+    setSelectedFee('all');
+    setSelectedSpeed('all');
+    setSelectedDocs([]);
+  };
+
+  const filtered = useMemo(() => {
+    const tokens = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const list = DIRECTORY_SERVICES.filter((svc) => {
+      if (selectedAgency !== 'all' && svc.agencyId !== selectedAgency && svc.agencyCode.toLowerCase() !== selectedAgency.toLowerCase()) {
+        return false;
+      }
+      if (selectedFee !== 'all' && svc.feeKind !== selectedFee) return false;
+      if (selectedSpeed !== 'all' && svc.speedBucket !== selectedSpeed) return false;
+      if (selectedDocs.length > 0 && !selectedDocs.every((d) => svc.docTags.includes(d))) {
+        return false;
+      }
+      if (tokens.length > 0 && !tokens.every((tok) => svc.searchText.includes(tok))) {
+        return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'fastest') return a.minDays - b.minDays || a.popularityRank - b.popularityRank;
+      if (sortBy === 'lowest-fee') {
+        const fa = a.feeMinKsh ?? 999999;
+        const fb = b.feeMinKsh ?? 999999;
+        return fa - fb || a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'fewest-docs') {
+        return a.requirements.length - b.requirements.length || a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'agency') {
+        return a.agencyName.localeCompare(b.agencyName) || a.name.localeCompare(b.name);
+      }
+      return a.popularityRank - b.popularityRank || a.name.localeCompare(b.name);
+    });
+  }, [query, selectedAgency, selectedFee, selectedSpeed, selectedDocs, sortBy]);
+
+  const activeFilterCount =
+    (selectedAgency !== 'all' ? 1 : 0) +
+    (selectedFee !== 'all' ? 1 : 0) +
+    (selectedSpeed !== 'all' ? 1 : 0) +
+    selectedDocs.length;
+
+  const freeTotal = useMemo(
+    () => DIRECTORY_SERVICES.filter((s) => s.feeKind === 'free').length,
+    [],
+  );
+
+  const isDark =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+
+  const handleApplyBundle = (bundleId: string) => {
+    const bundle = LIFE_EVENT_BUNDLES.find((b) => b.id === bundleId);
+    if (!bundle) return;
+    addBagServices(bundle.serviceIds);
+    toast.success(
+      t(
+        `Added ${bundle.serviceIds.length} services to your Visit Bag.`,
+        `Huduma ${bundle.serviceIds.length} zimeongezwa kwenye Mfuko wa Ziara.`,
+      ),
+    );
+    void navigate({to: '/visit'});
+  };
+
+  const renderFiltersContent = () => (
+    <div className="space-y-6">
+      {/* Fee filter */}
+      <div>
+        <h3 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+          {t('Official Fee', 'Ada Rasmi')}
+        </h3>
+        <div className="mt-2.5 flex flex-col gap-1">
+          {(
+            [
+              {id: 'all', label: t('All services', 'Huduma zote')},
+              {id: 'free', label: t('Free only', 'Bure pekee')},
+              {id: 'cashless', label: t('Cashless (eCitizen)', 'eCitizen (Mtandao)')},
+              {id: 'statutory', label: t('Statutory fee', 'Ada ya kisheria')},
+            ] as const
+          ).map((opt) => {
+            const active = selectedFee === opt.id;
+            const count =
+              opt.id === 'all'
+                ? DIRECTORY_SERVICES.length
+                : DIRECTORY_SERVICES.filter((s) => s.feeKind === opt.id).length;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedFee(opt.id)}
+                className={`flex min-h-[36px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                  active
+                    ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span className={`font-mono tabular-nums ${active ? 'opacity-80' : 'text-neutral-400'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Turnaround speed */}
+      <div className="border-t border-neutral-200 pt-5 dark:border-neutral-800">
+        <h3 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+          {t('Charter Turnaround', 'Muda wa Huduma')}
+        </h3>
+        <div className="mt-2.5 flex flex-col gap-1">
+          {(
+            [
+              {id: 'all', label: t('Any timeline', 'Muda wowote')},
+              {id: 'instant', label: t('Same day / instant', 'Siku hiyo hiyo')},
+              {id: 'days', label: t('1 – 5 working days', 'Siku 1 – 5 za kazi')},
+              {id: 'weeks', label: t('1 – 3+ weeks', 'Wiki 1 – 3+')},
+            ] as const
+          ).map((opt) => {
+            const active = selectedSpeed === opt.id;
+            const count =
+              opt.id === 'all'
+                ? DIRECTORY_SERVICES.length
+                : DIRECTORY_SERVICES.filter((s) => s.speedBucket === opt.id).length;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedSpeed(opt.id)}
+                className={`flex min-h-[36px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                  active
+                    ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span className={`font-mono tabular-nums ${active ? 'opacity-80' : 'text-neutral-400'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Required documents filter */}
+      <div className="border-t border-neutral-200 pt-5 dark:border-neutral-800">
+        <h3 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+          {t('Document required', 'Nyaraka inayohitajika')}
+        </h3>
+        <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+          {t('Match services requiring these items', 'Chuja huduma zinazohitaji hizi')}
+        </p>
+        <div className="mt-2.5 flex flex-col gap-1">
+          {ALL_DOC_TAGS.map((tag) => {
+            const active = selectedDocs.includes(tag);
+            const count = DIRECTORY_SERVICES.filter((s) => s.docTags.includes(tag)).length;
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleDocFilter(tag)}
+                className={`flex min-h-[34px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                  active
+                    ? 'bg-red-600 font-semibold text-white'
+                    : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
+                }`}
+              >
+                <span className="truncate">{tag}</span>
+                <span className={`font-mono tabular-nums ${active ? 'opacity-85' : 'text-neutral-400'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Agencies */}
+      <div className="border-t border-neutral-200 pt-5 dark:border-neutral-800">
+        <h3 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+          {t('Government Agency', 'Shirika la Serikali')}
+        </h3>
+        <div className="mt-2.5 flex flex-col gap-1">
+          <button
+            type="button"
+            aria-pressed={selectedAgency === 'all'}
+            onClick={() => setSelectedAgency('all')}
+            className={`flex min-h-[34px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+              selectedAgency === 'all'
+                ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
+                : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
+            }`}
+          >
+            <span>{t('All agencies', 'Mashirika yote')}</span>
+            <span className="font-mono tabular-nums opacity-70">{DIRECTORY_AGENCIES.length}</span>
+          </button>
+          {DIRECTORY_AGENCIES.map((ag) => {
+            const active =
+              selectedAgency === ag.id ||
+              selectedAgency.toLowerCase() === ag.code.toLowerCase();
+            return (
+              <button
+                key={ag.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedAgency(ag.id)}
+                className={`flex min-h-[34px] items-center justify-between gap-2 rounded-md px-2.5 text-left text-xs transition-colors ${
+                  active
+                    ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
+                }`}
+              >
+                <span className="truncate">
+                  <span className="font-mono font-semibold">{ag.code}</span>
+                  <span className={active ? 'opacity-80' : 'text-neutral-500 dark:text-neutral-400'}>
+                    {' · '}
+                    {ag.name}
+                  </span>
+                </span>
+                <span className={`shrink-0 font-mono tabular-nums ${active ? 'opacity-80' : 'text-neutral-400'}`}>
+                  {ag.serviceCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-[1360px] px-4 pb-16 pt-8 sm:px-6 lg:px-8 lg:pt-10">
+      {/* Masthead with single dominant anchor: global live search */}
+      <section className="border-b border-neutral-200 pb-8 dark:border-neutral-800">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+              {state.centreProfile.centerName}
+              {state.centreProfile.centerLocation
+                ? ` · ${state.centreProfile.centerLocation}`
+                : ''}
+              {' · '}
+              {t('No sign-in required', 'Hakuna usajili unaohitajika')}
+            </p>
+            <h1
+              className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12] dark:text-white"
+              style={{textWrap: 'balance'}}
+            >
+              {t(
+                'Find every Huduma service and document requirement.',
+                'Pata kila huduma ya Huduma na nyaraka zinazohitajika.',
+              )}
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-neutral-600 sm:text-base dark:text-neutral-400">
+              {t(
+                'Search across Kenyan government agencies, inspect exact Service Charter timelines and official cashless fees, and combine multiple services into one visit checklist.',
+                'Tafuta huduma za mashirika ya serikali, angalia muda wa Mkataba wa Huduma na ada rasmi, kisha unganisha huduma kadhaa kwenye orodha moja ya ziara.',
+              )}
+            </p>
+          </div>
+
+          {/* Workspace utility controls (outside the strict 3-zone header!) */}
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label="Language"
+              className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 font-mono text-xs font-semibold dark:border-neutral-800 dark:bg-neutral-900"
+            >
+              {(['en', 'sw'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  aria-pressed={lang === code}
+                  onClick={() => setLang(code)}
+                  className={`rounded-md px-2.5 py-1 uppercase transition-colors ${
+                    lang === code
+                      ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                      : 'text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setThemeMode(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Primary search bar */}
+        <div className="mt-6 max-w-3xl">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+              aria-hidden
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && query.trim().length >= 2) {
+                  recordSearch(query);
+                }
+              }}
+              placeholder={t(
+                'Search services, documents, agencies, or Swahili terms (e.g. kitambulisho, Good Conduct, KRA PIN)...',
+                'Tafuta huduma, nyaraka, au mashirika (mf. kitambulisho, pasipoti, KRA PIN, leseni)...',
+              )}
+              aria-label="Search Huduma services and document requirements"
+              className="h-12 w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-20 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-600/20 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
+            />
+            <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="rounded p-1 text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+              <kbd className="hidden rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 font-mono text-[11px] text-neutral-500 sm:inline dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
+                /
+              </kbd>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <span className="text-neutral-500 dark:text-neutral-400">
+              {t('Common:', 'Maarufu:')}
+            </span>
+            {QUICK_LOOKUPS.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => {
+                  setQuery(term);
+                  recordSearch(term);
+                }}
+                className="font-medium text-neutral-700 underline-offset-4 transition-colors hover:text-red-600 hover:underline dark:text-neutral-300 dark:hover:text-red-400"
+              >
+                {term}
+              </button>
+            ))}
+            {state.recentSearches.length > 0 && (
+              <>
+                <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+                  |
+                </span>
+                <span className="text-neutral-500 dark:text-neutral-400">
+                  {t('Recent:', 'Ya karibuni:')}
+                </span>
+                {state.recentSearches.slice(0, 3).map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => setQuery(term)}
+                    className="text-neutral-600 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Computed 4-metric hairline strip (zero fabricated data) */}
+        <dl className="mt-8 grid grid-cols-2 gap-y-4 border-t border-neutral-200 pt-5 sm:grid-cols-4 sm:divide-x sm:divide-neutral-200 dark:border-neutral-800 dark:sm:divide-neutral-800">
+          <div className="pr-4">
+            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
+              {DIRECTORY_AGENCIES.length}
+            </dd>
+            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {t('Government agencies', 'Mashirika ya serikali')}
+            </dt>
+          </div>
+          <div className="sm:px-6">
+            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
+              {DIRECTORY_SERVICES.length}
+            </dd>
+            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {t('Chartered services', 'Huduma za mkataba')}
+            </dt>
+          </div>
+          <div className="pr-4 sm:px-6">
+            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
+              {freeTotal}
+            </dd>
+            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {t('Free services', 'Huduma za bure')}
+            </dt>
+          </div>
+          <div className="sm:pl-6">
+            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
+              {HUDUMA_CONTACT_CHANNELS.helpline}
+            </dd>
+            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {t('Huduma helpline', 'Namba ya Huduma')}
+            </dt>
+          </div>
+        </dl>
+      </section>
+
+      {/* Live advisories strip (hidden when empty) */}
+      {advisories.length > 0 && (
+        <section
+          aria-label={t('Today at this centre', 'Leo katika kituo hiki')}
+          className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/60"
+        >
+          <ul className="divide-y divide-neutral-200/70 dark:divide-neutral-800">
+            {advisories.map((item) => {
+              const Icon = item.severity === 'info' ? Info : AlertTriangle;
+              const tone =
+                item.severity === 'urgent'
+                  ? 'text-red-600 dark:text-red-400'
+                  : item.severity === 'warning'
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-emerald-700 dark:text-emerald-400';
+              return (
+                <li key={item.id} className="flex items-start gap-3 px-4 py-3 text-xs">
+                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} aria-hidden />
+                  <div>
+                    <span className="font-semibold text-neutral-950 dark:text-white">
+                      {item.title}
+                    </span>
+                    {item.detail && (
+                      <span className="ml-2 text-neutral-600 dark:text-neutral-400">
+                        {item.detail}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {/* 1-click Life-Event Bundles */}
+      <section className="mt-8 border-b border-neutral-200 pb-8 dark:border-neutral-800">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+              {t('Common visit bundles', 'Vifurushi vya kawaida vya ziara')}
+            </h2>
+            <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {t(
+                'Load a curated group of services into your Visit Planner for one merged checklist.',
+                'Pakia huduma zinazofanana kwenye Mpango wa Ziara kwa orodha moja iliyounganishwa.',
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {LIFE_EVENT_BUNDLES.map((bundle) => (
+            <button
+              key={bundle.id}
+              type="button"
+              onClick={() => handleApplyBundle(bundle.id)}
+              className="group flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-left transition-colors hover:border-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-500"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                    {lang === 'sw' ? bundle.titleSw : bundle.titleEn}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                    {bundle.serviceIds.length} {t('services', 'huduma')}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {lang === 'sw' ? bundle.subtitleSw : bundle.subtitleEn}
+                </p>
+              </div>
+              <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400">
+                <span>{t('Open bundle checklist', 'Fungua orodha')}</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Main 2-column faceted directory workspace */}
+      <section className="mt-8 grid gap-8 lg:grid-cols-[260px_1fr]">
+        {/* Desktop sticky sidebar */}
+        <aside
+          aria-label="Filter services"
+          className="hidden lg:block"
+        >
+          <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                {t('Filters', 'Vichujio')}
+              </h2>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
+                >
+                  {t('Clear all', 'Futa vyote')}
+                </button>
+              )}
+            </div>
+            {renderFiltersContent()}
+          </div>
+        </aside>
+
+        {/* Results column */}
+        <div className="min-w-0">
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(true)}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 lg:hidden dark:border-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-900"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>
+                  {t('Filters', 'Vichujio')}
+                  {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                </span>
+              </button>
+              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                <span className="font-mono font-bold tabular-nums text-neutral-950 dark:text-white">
+                  {filtered.length}
+                </span>{' '}
+                {filtered.length === 1 ? t('service', 'huduma') : t('services', 'huduma')}
+              </span>
+              {(activeFilterCount > 0 || query.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
+                >
+                  {t('Reset', 'Futa vichujio')}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Sort services"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortMode)}
+                className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-800 focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+              >
+                <option value="popular">{t('Sort: Most used', 'Panga: Maarufu')}</option>
+                <option value="fastest">{t('Sort: Fastest', 'Panga: Haraka zaidi')}</option>
+                <option value="lowest-fee">{t('Sort: Lowest fee', 'Panga: Ada ndogo')}</option>
+                <option value="fewest-docs">{t('Sort: Fewest documents', 'Panga: Nyaraka chache')}</option>
+                <option value="agency">{t('Sort: Agency A–Z', 'Panga: Shirika A–Z')}</option>
+              </select>
+
+              <div
+                role="group"
+                aria-label="View mode"
+                className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  aria-pressed={viewMode === 'table'}
+                  aria-label="Table view"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                    viewMode === 'table'
+                      ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                      : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  aria-pressed={viewMode === 'cards'}
+                  aria-label="Cards view"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                    viewMode === 'cards'
+                      ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                      : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Empty state */}
+          {filtered.length === 0 ? (
+            <div className="mt-8 rounded-xl border border-neutral-200 px-6 py-12 text-center dark:border-neutral-800">
+              <p className="text-sm font-semibold text-neutral-950 dark:text-white">
+                {t('No services matched your filters.', 'Hakuna huduma iliyopatikana.')}
+              </p>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                {t(
+                  'Try clearing one or more document or agency filters.',
+                  'Jaribu kufuta baadhi ya vichujio au neno la utafutaji.',
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="mt-4 inline-flex items-center rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+              >
+                {t('Reset all filters', 'Futa vichujio vyote')}
+              </button>
+            </div>
+          ) : viewMode === 'table' ? (
+            /* High-density aligned ledger table */
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-neutral-200 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                    <th className="py-3 pr-4">{t('Service & Agency', 'Huduma na Shirika')}</th>
+                    <th className="w-16 py-3 px-2 text-right">{t('Docs', 'Nyaraka')}</th>
+                    <th className="w-48 py-3 px-3">{t('Charter Timeline', 'Muda')}</th>
+                    <th className="w-40 py-3 px-3 text-right">{t('Official Fee', 'Ada')}</th>
+                    <th className="w-24 py-3 pl-2 text-right">{t('Bag', 'Mfuko')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200/80 dark:divide-neutral-800">
+                  {filtered.map((svc) => {
+                    const inBag = state.visitBag.includes(svc.id);
+                    const counter = state.counterOverrides[svc.agencyId]?.counterNumber?.trim();
+                    return (
+                      <tr
+                        key={svc.id}
+                        className="group transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-900/50"
+                      >
+                        <td className="py-3.5 pr-4">
+                          <button
+                            type="button"
+                            onClick={() => openService(svc.id)}
+                            className="block w-full text-left"
+                          >
+                            <div className="font-display text-sm font-semibold text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
+                              {svc.name}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                              <span className="font-mono font-semibold text-neutral-700 dark:text-neutral-300">
+                                {svc.agencyCode}
+                              </span>
+                              <span aria-hidden>·</span>
+                              <span>{svc.agencyName}</span>
+                              {counter && (
+                                <>
+                                  <span aria-hidden>·</span>
+                                  <span>
+                                    {t('Counter', 'Kaunta')} {counter}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </button>
+                        </td>
+                        <td className="py-3.5 px-2 text-right font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
+                          {svc.requirements.length}
+                        </td>
+                        <td className="py-3.5 px-3 text-xs text-neutral-700 dark:text-neutral-300">
+                          {svc.timeline}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-mono text-xs font-semibold tabular-nums text-neutral-950 dark:text-white">
+                          {svc.fee}
+                        </td>
+                        <td className="py-3.5 pl-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => toggleBagService(svc.id)}
+                            aria-label={
+                              inBag
+                                ? `Remove ${svc.name} from visit bag`
+                                : `Add ${svc.name} to visit bag`
+                            }
+                            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors ${
+                              inBag
+                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                : 'border border-neutral-200 text-neutral-700 hover:border-neutral-950 hover:text-neutral-950 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-white dark:hover:text-white'
+                            }`}
+                          >
+                            {inBag ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                <span>{t('Added', 'Ndio')}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-3 w-3" />
+                                <span>{t('Add', 'Ongeza')}</span>
+                              </>
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            /* Airy 2-column typographic cards */
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              {filtered.map((svc) => {
+                const inBag = state.visitBag.includes(svc.id);
+                return (
+                  <article
+                    key={svc.id}
+                    className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-200">
+                          {svc.agencyCode}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span className="truncate">{svc.agencyCategory}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openService(svc.id)}
+                        className="mt-1.5 block text-left font-display text-base font-bold text-neutral-950 transition-colors hover:text-red-600 dark:text-white dark:hover:text-red-400"
+                      >
+                        {svc.name}
+                      </button>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        {svc.summary}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <span className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
+                          {svc.fee}
+                        </span>
+                        <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+                          ·
+                        </span>
+                        <span className="text-neutral-600 dark:text-neutral-400">
+                          {svc.timeline}
+                        </span>
+                        <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+                          ·
+                        </span>
+                        <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
+                          {svc.requirements.length} {t('docs', 'nyaraka')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-neutral-100 pt-3.5 dark:border-neutral-800/80">
+                      <button
+                        type="button"
+                        onClick={() => openService(svc.id)}
+                        className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                      >
+                        {t('View checklist', 'Angalia nyaraka')} &rarr;
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleBagService(svc.id)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors ${
+                          inBag
+                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            : 'border border-neutral-200 text-neutral-700 hover:border-neutral-950 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-white'
+                        }`}
+                      >
+                        {inBag ? <Check className="h-3 w-3" /> : <Briefcase className="h-3 w-3" />}
+                        <span>{inBag ? t('In bag', 'Imepakiwa') : t('Add to bag', 'Ongeza')}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Mobile Filter Drawer */}
+      {mobileFiltersOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filter services"
+        >
+          <button
+            type="button"
+            aria-label="Close filters"
+            onClick={() => setMobileFiltersOpen(false)}
+            className="fixed inset-0 bg-neutral-950/45"
+          />
+          <div className="relative z-10 flex h-full w-full max-w-xs flex-col bg-white shadow-xl dark:bg-neutral-950">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3 dark:border-neutral-800">
+              <h2 className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                {t('Filters', 'Vichujio')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 py-4">{renderFiltersContent()}</div>
+            <div className="flex items-center gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800">
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="h-10 flex-1 rounded-lg border border-neutral-200 text-xs font-semibold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+              >
+                {t('Clear', 'Futa')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="h-10 flex-1 rounded-lg bg-neutral-950 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950"
+              >
+                {t(`Show ${filtered.length}`, `Onyesha ${filtered.length}`)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Service Detail Slide-over Drawer */}
+      <ServiceDetailDrawer
+        service={activeService}
+        onClose={closeService}
+        onSelectService={openService}
+      />
+    </div>
+  );
+};

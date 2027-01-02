@@ -1,7 +1,6 @@
 import {Building2} from 'lucide-react';
 import React from 'react';
 import {cn} from '../lib/utils.ts';
-import {MediaImage} from './MediaPlaceholder.tsx';
 
 interface HudumaLogoMarkProps {
   className?: string;
@@ -199,19 +198,20 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
 
   if (logoUrl) {
     return (
-      <MediaImage
-        src={logoUrl}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        wrapperClassName={cn(
-          'shrink-0 border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
+      <div
+        className={cn(
+          'shrink-0 overflow-hidden border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
           CONTAINER_SIZES[size],
           className,
         )}
-        placeholderContent={<HudumaLogoMark className="h-3/4 w-3/4 opacity-50" />}
-        fallback={markFallback}
-        className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
-      />
+      >
+        <img
+          src={logoUrl}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
+        />
+      </div>
     );
   }
 
@@ -253,19 +253,20 @@ export const CentreLogo: React.FC<CentreLogoProps> = ({
 
   if (logoUrl) {
     return (
-      <MediaImage
-        src={logoUrl}
-        alt={label}
-        referrerPolicy="no-referrer"
-        wrapperClassName={cn(
-          'shrink-0 border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
+      <div
+        className={cn(
+          'shrink-0 overflow-hidden border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
           CONTAINER_SIZES[size],
           className,
         )}
-        placeholderContent={<Building2 className={cn(CENTRE_ICON_SIZES[size], 'opacity-45')} />}
-        fallback={crestFallback}
-        className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
-      />
+      >
+        <img
+          src={logoUrl}
+          alt={label}
+          referrerPolicy="no-referrer"
+          className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
+        />
+      </div>
     );
   }
 

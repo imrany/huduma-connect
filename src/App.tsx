@@ -1,800 +1,287 @@
-import {QueryClient, QueryClientProvider, useQuery} from '@tanstack/react-query';
 import {
+  Link,
+  Outlet,
+  RouterProvider,
   createRootRoute,
   createRoute,
   createRouter,
-  type ErrorComponentProps,
-  Navigate,
-  Outlet,
   redirect,
-  RouterProvider,
-  useRouterState,
 } from '@tanstack/react-router';
-import {motion, MotionConfig} from 'motion/react';
-import {useEffect, useRef} from 'react';
+import React from 'react';
 import {Toaster} from './components/Toaster.tsx';
-import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
-import {AdminShell} from './components/AdminLayout.tsx';
-import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
-import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
-import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
-import {PushNotificationReminder} from './components/PushNotificationReminder.tsx';
-import {VerificationReminder} from './components/VerificationReminder.tsx';
-import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {LanguageProvider} from './context/LanguageContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
-import {api} from './lib/api.ts';
-import {PAGE_TRANSITION} from './lib/motion.ts';
-import {recordVisitedRoute} from './lib/navigationHistory.ts';
-import {
-  hydrateQueryClientFromPwaCache,
-  readCachedBootstrap,
-  writeCachedBootstrap,
-} from './lib/pwaCache.ts';
-import {applyDocumentSeo, getDefaultRouteSeo, hasRegisteredPageSeo} from './lib/seo.ts';
-import {AdminAuditLogPage} from './pages/AdminAuditLogPage.tsx';
-import {AdminBroadcastCreatePage} from './pages/AdminBroadcastCreatePage.tsx';
-import {AdminBroadcastsPage} from './pages/AdminBroadcastsPage.tsx';
-import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
-import {AdminDepartmentCreatePage} from './pages/AdminDepartmentCreatePage.tsx';
-import {AdminDepartmentsPage} from './pages/AdminDepartmentsPage.tsx';
-import {AdminEventCreatePage} from './pages/AdminEventCreatePage.tsx';
-import {AdminEventRsvpsPage} from './pages/AdminEventRsvpsPage.tsx';
-import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
-import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
-import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
-import {AdminSettingsDatabasePage} from './pages/AdminSettingsDatabasePage.tsx';
-import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
-import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
-import {AdminSponsorCampaignDeletePage} from './pages/AdminSponsorCampaignDeletePage.tsx';
-import {AdminSponsorCampaignFormPage} from './pages/AdminSponsorCampaignFormPage.tsx';
-import {AdminSponsorCreatePage} from './pages/AdminSponsorCreatePage.tsx';
-import {AdminSponsorDeletePage} from './pages/AdminSponsorDeletePage.tsx';
-import {AdminSponsorEditPage} from './pages/AdminSponsorEditPage.tsx';
-import {AdminSponsorsPage} from './pages/AdminSponsorsPage.tsx';
-import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
-import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
-import {AdminUsersPage} from './pages/AdminUsersPage.tsx';
-import {AdminVerificationsPage} from './pages/AdminVerificationsPage.tsx';
-import {CentreEventDetailPage} from './pages/CentreEventDetailPage.tsx';
-import {CentreEventsPage} from './pages/CentreEventsPage.tsx';
-import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
-import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
-import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
-import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
-import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
-import {InfoPage} from './pages/InfoPage.tsx';
-import {LoginPage} from './pages/LoginPage.tsx';
-import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
-import {PartnerPortalPage} from './pages/PartnerPortalPage.tsx';
-import {PartnerPublicPage} from './pages/PartnerPublicPage.tsx';
-import {PitchProposalPage} from './pages/PitchProposalPage.tsx';
-import {PosterEditPage} from './pages/PosterEditPage.tsx';
-import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
-import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
-import {RegisterPage} from './pages/RegisterPage.tsx';
-import {ServiceCharterPage} from './pages/ServiceCharterPage.tsx';
-import {SettingsPage} from './pages/SettingsPage.tsx';
-import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
-import {TermsPage} from './pages/TermsPage.tsx';
-import {CustomErrorPage} from './pages/ErrorPage.tsx';
-import {CustomNotFoundPage} from './pages/NotFoundPage.tsx';
+import {DirectoryShell} from './directory/components/DirectoryShell.tsx';
+import {AgenciesPage} from './directory/pages/AgenciesPage.tsx';
+import {CharterPage} from './directory/pages/CharterPage.tsx';
+import {DirectoryHomePage} from './directory/pages/DirectoryHomePage.tsx';
+import {ManageCentrePage} from './directory/pages/ManageCentrePage.tsx';
+import {QrPackPage} from './directory/pages/QrPackPage.tsx';
+import {VisitPlannerPage} from './directory/pages/VisitPlannerPage.tsx';
+import {applyThemeToDocument, readDirectoryState} from './directory/store.ts';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      networkMode: 'offlineFirst',
-      staleTime: 1000 * 30,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
-
-hydrateQueryClientFromPwaCache(queryClient);
-
-function IndexRedirect() {
-  const {user, isAuthLoading} = useHuduma();
-  const {data: bootstrap, isLoading: isBootstrapLoading} = useQuery({
-    queryKey: ['bootstrap-status'],
-    initialData: () => readCachedBootstrap(),
-    initialDataUpdatedAt: 0,
-    queryFn: async () => {
-      const res = await api.getBootstrapStatus();
-      writeCachedBootstrap(res);
-      return res;
-    },
-    retry: 1,
-  });
-
-  if (isAuthLoading || (!user && isBootstrapLoading)) {
-    return null;
-  }
-  if (bootstrap && !bootstrap.hasAdmin) {
-    return <Navigate to="/login" />;
-  }
-  return <Navigate to="/centre" />;
+// Apply saved theme immediately before first paint of the route tree
+if (typeof window !== 'undefined') {
+  applyThemeToDocument(readDirectoryState().themeMode);
 }
 
-function AnimatedRootShell() {
-  const pathname = useRouterState({select: (s) => s.location.pathname});
-  const href = useRouterState({select: (s) => s.location.href});
-  const hasMountedRef = useRef(false);
-  useEffect(() => {
-    hasMountedRef.current = true;
-  }, []);
-  const {data: bootstrap} = useQuery({
-    queryKey: ['bootstrap-status'],
-    initialData: () => readCachedBootstrap(),
-    initialDataUpdatedAt: 0,
-    queryFn: async () => {
-      const res = await api.getBootstrapStatus();
-      writeCachedBootstrap(res);
-      return res;
-    },
-    staleTime: 1000 * 60,
-    retry: 1,
-  });
-  useEffect(() => {
-    if (!hasRegisteredPageSeo(pathname)) {
-      applyDocumentSeo(getDefaultRouteSeo(pathname, bootstrap?.branding));
+class DirectoryErrorBoundary extends React.Component<
+  {children: React.ReactNode},
+  {hasError: boolean; message: string}
+> {
+  constructor(props: {children: React.ReactNode}) {
+    super(props);
+    this.state = {hasError: false, message: ''};
+  }
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : 'Something went wrong.',
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6 text-center text-neutral-950 dark:bg-neutral-950 dark:text-neutral-100">
+          <h1 className="font-display text-2xl font-bold">Unable to load Huduma Guide</h1>
+          <p className="mt-2 max-w-md text-sm text-neutral-600 dark:text-neutral-400">
+            {this.state.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.assign('/')}
+            className="mt-6 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950"
+          >
+            Return to Directory
+          </button>
+        </div>
+      );
     }
-  }, [pathname, bootstrap?.branding]);
-  const lastRecordedHrefRef = useRef<string | null>(null);
-  if (lastRecordedHrefRef.current !== href) {
-    recordVisitedRoute(href);
-    lastRecordedHrefRef.current = href;
+    return this.props.children;
   }
-  const topRouteKey = pathname.endsWith('/rules')
-    ? pathname
-    : pathname.startsWith('/channels/')
-      ? '/channels'
-      : pathname === '/dm' || pathname.startsWith('/dm/')
-        ? '/dm'
-        : pathname === '/admin' || pathname.startsWith('/admin/')
-          ? '/admin'
-          : pathname;
-
-  return (
-    <>
-      {hasMountedRef.current && (
-        <motion.div
-          key={`route-bar-${topRouteKey}`}
-          initial={{scaleX: 0, opacity: 0.9}}
-          animate={{scaleX: 1, opacity: 0}}
-          transition={{duration: 0.32, ease: [0.16, 1, 0.3, 1]}}
-          style={{transformOrigin: 'left center'}}
-          className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-0.5 bg-red-600 print:hidden"
-        />
-      )}
-      <motion.div
-        key={topRouteKey}
-        initial={hasMountedRef.current ? {opacity: 0, y: 10} : false}
-        animate={{opacity: 1, y: 0}}
-        transition={PAGE_TRANSITION}
-        className="relative z-10 print:transform-none print:opacity-100"
-      >
-        <Outlet />
-      </motion.div>
-      <AdminAttentionReminder />
-      <VerificationReminder />
-      <PushNotificationReminder />
-    </>
-  );
 }
 
-function RouterErrorPage({error, reset, info}: ErrorComponentProps) {
-  return (
-    <CustomErrorPage
-      error={error}
-      info={info}
-      reset={() => {
-        reset();
-        void router.invalidate();
-      }}
-    />
-  );
-}
+const NotFoundView: React.FC = () => (
+  <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-20 text-center">
+    <p className="font-mono text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+      404 · Page not found
+    </p>
+    <h1 className="mt-2 font-display text-2xl font-bold text-neutral-950 dark:text-white">
+      We could not find that page
+    </h1>
+    <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+      Use the service directory to search requirements, official fees, and turnaround timelines.
+    </p>
+    <Link
+      to="/"
+      className="mt-6 rounded-lg bg-neutral-950 px-4 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+    >
+      Back to Service Directory
+    </Link>
+  </div>
+);
 
 const rootRoute = createRootRoute({
-  component: AnimatedRootShell,
-  errorComponent: RouterErrorPage,
+  component: () => (
+    <DirectoryShell>
+      <Outlet />
+    </DirectoryShell>
+  ),
+  notFoundComponent: NotFoundView,
 });
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: IndexRedirect,
-});
-
-const loginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/login',
   validateSearch: (
-    search: Record<string, unknown>,
+    raw: Record<string, unknown>,
   ): {
-    mode?: 'login' | 'citizen' | 'department';
-    join?: string;
-    pendingDept?: string;
-    returnTo?: 'register-department' | 'share-target';
+    q?: string;
+    agency?: string;
+    service?: string;
+    fee?: 'free' | 'cashless' | 'statutory';
   } => {
     const out: {
-      mode?: 'login' | 'citizen' | 'department';
-      join?: string;
-      pendingDept?: string;
-      returnTo?: 'register-department' | 'share-target';
+      q?: string;
+      agency?: string;
+      service?: string;
+      fee?: 'free' | 'cashless' | 'statutory';
     } = {};
-    if (search.mode === 'citizen' || search.mode === 'department' || search.mode === 'login') {
-      out.mode = search.mode;
-    }
-    if (typeof search.join === 'string' && search.join.trim()) {
-      out.join = search.join.trim();
-    }
-    if (typeof search.pendingDept === 'string' && search.pendingDept.trim()) {
-      out.pendingDept = search.pendingDept.trim();
-    }
-    if (search.returnTo === 'register-department' || search.returnTo === 'share-target') {
-      out.returnTo = search.returnTo;
+    if (typeof raw.q === 'string' && raw.q) out.q = raw.q;
+    if (typeof raw.agency === 'string' && raw.agency) out.agency = raw.agency;
+    if (typeof raw.service === 'string' && raw.service) out.service = raw.service;
+    if (raw.fee === 'free' || raw.fee === 'cashless' || raw.fee === 'statutory') {
+      out.fee = raw.fee;
     }
     return out;
   },
-  component: LoginPage,
+  component: DirectoryHomePage,
 });
 
-const registerRoute = createRoute({
+const agenciesRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/register',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {mode?: 'citizen' | 'department'; join?: string} => {
-    const out: {mode?: 'citizen' | 'department'; join?: string} = {};
-    if (search.mode === 'citizen' || search.mode === 'department') {
-      out.mode = search.mode;
-    }
-    if (typeof search.join === 'string' && search.join.trim()) {
-      out.join = search.join.trim();
-    }
-    return out;
-  },
-  component: RegisterPage,
+  path: '/agencies',
+  component: AgenciesPage,
 });
 
-const infoRoute = createRoute({
+const visitRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/info',
-  component: InfoPage,
-});
-
-const centreRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/centre',
-  component: CentrePublicPage,
-});
-
-const privacyRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/privacy',
-  component: PrivacyPolicyPage,
-});
-
-const termsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/terms',
-  component: TermsPage,
-});
-
-const departmentPublicRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/departments/$slug',
-  component: DepartmentPublicPage,
-});
-
-const partnerPublicRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/partners/$slug',
-  component: PartnerPublicPage,
-});
-
-const partnerPortalRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/partner',
-  component: PartnerPortalPage,
-});
-
-// Legacy chat/DM URLs redirect cleanly into the Service Directory
-const channelRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/channels/$channelId',
-  beforeLoad: ({params}) => {
-    const slug = params.channelId?.trim();
-    if (!slug || slug.toLowerCase() === 'general') {
-      throw redirect({to: '/centre', replace: true});
-    }
-    throw redirect({to: '/departments/$slug', params: {slug}, replace: true});
-  },
-  component: () => null,
-});
-
-const dmIndexRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/dm',
-  beforeLoad: () => {
-    throw redirect({to: '/centre', replace: true});
-  },
-  component: () => null,
-});
-
-const dmConversationRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/dm/$conversationId',
-  beforeLoad: () => {
-    throw redirect({to: '/centre', replace: true});
-  },
-  component: () => null,
-});
-
-const channelRulesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/channels/$channelId/rules',
-  beforeLoad: ({params}) => {
-    const slug = params.channelId?.trim();
-    if (!slug || slug.toLowerCase() === 'general') {
-      throw redirect({to: '/charter', replace: true});
-    }
-    throw redirect({to: '/departments/$slug', params: {slug}, replace: true});
-  },
-  component: () => null,
-});
-
-const chatroomMembersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/chatrooms/$roomId/members',
-  beforeLoad: () => {
-    throw redirect({to: '/centre', replace: true});
-  },
-  component: () => null,
-});
-
-const eventsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/events',
-  validateSearch: (search: Record<string, unknown>): {event?: number; returnTo?: string} => {
-    const out: {event?: number; returnTo?: string} = {};
-    const parsedEvent =
-      typeof search.event === 'number'
-        ? search.event
-        : typeof search.event === 'string'
-          ? Number(search.event)
-          : NaN;
-    if (Number.isFinite(parsedEvent) && parsedEvent > 0) {
-      out.event = parsedEvent;
-    }
-    if (typeof search.returnTo === 'string' && search.returnTo.trim()) {
-      out.returnTo = search.returnTo.trim();
-    }
-    return out;
-  },
-  beforeLoad: ({search}) => {
-    if (search.event) {
-      throw redirect({
-        to: '/events/$eventId',
-        params: {eventId: String(search.event)},
-        search: search.returnTo ? {returnTo: search.returnTo} : {},
-        replace: true,
-      });
-    }
-  },
-  component: CentreEventsPage,
-});
-
-const eventDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/events/$eventId',
-  validateSearch: (search: Record<string, unknown>): {returnTo?: string} => {
-    if (typeof search.returnTo === 'string' && search.returnTo.trim()) {
-      return {returnTo: search.returnTo.trim()};
-    }
-    return {};
-  },
-  component: CentreEventDetailPage,
-});
-
-const departmentsDirectoryRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/departments',
-  component: DepartmentsDirectoryPage,
-});
-
-const adminShellRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: 'admin-shell',
-  component: AdminShell,
-});
-
-const adminRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {
-    tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'posters' | 'settings';
-    create?: 'department' | 'user';
-  } => {
-    const out: {
-      tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'posters' | 'settings';
-      create?: 'department' | 'user';
-    } = {};
-    if (
-      search.tab === 'communications' ||
-      search.tab === 'departments' ||
-      search.tab === 'users' ||
-      search.tab === 'broadcasts' ||
-      search.tab === 'posters' ||
-      search.tab === 'settings'
-    ) {
-      out.tab = search.tab;
-    }
-    if (search.create === 'department' || search.create === 'user') {
-      out.create = search.create;
-    }
-    return out;
-  },
-  component: AdminDashboardPage,
-});
-
-const adminMessagesRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/messages',
-  beforeLoad: () => {
-    throw redirect({to: '/admin', replace: true});
-  },
-  component: () => null,
-});
-
-const adminDepartmentsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/departments',
-  component: AdminDepartmentsPage,
-});
-
-const adminDepartmentCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/departments/new',
-  component: AdminDepartmentCreatePage,
-});
-
-const adminBroadcastsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/broadcasts',
-  component: AdminBroadcastsPage,
-});
-
-const adminBroadcastCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/broadcasts/new',
-  component: AdminBroadcastCreatePage,
-});
-
-const adminPostersRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/posters',
-  component: AdminPostersPage,
-});
-
-const adminUsersRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/users',
-  component: AdminUsersPage,
-});
-
-const adminUserCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/users/new',
-  component: AdminUserCreatePage,
-});
-
-const adminVerificationsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/verifications',
-  component: AdminVerificationsPage,
-});
-
-const adminAuditLogRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/audit-log',
-  component: AdminAuditLogPage,
-});
-
-const adminSettingsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/settings',
-  component: AdminSettingsCentrePage,
-});
-
-const adminSettingsDeliveryRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/settings/delivery',
-  component: AdminSettingsDeliveryPage,
-});
-
-const adminSettingsPrivacyRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/settings/privacy',
-  component: AdminSettingsPrivacyPage,
-});
-
-const adminSettingsDatabaseRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/settings/database',
-  component: AdminSettingsDatabasePage,
-});
-
-const adminChatroomsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/chatrooms',
-  beforeLoad: () => {
-    throw redirect({to: '/admin/departments', replace: true});
-  },
-  component: () => null,
-});
-
-const adminChatroomCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/chatrooms/new',
-  beforeLoad: () => {
-    throw redirect({to: '/admin/departments/new', replace: true});
-  },
-  component: () => null,
-});
-
-const adminEventsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/events',
-  validateSearch: (search: Record<string, unknown>): {edit?: number} => {
-    const parsed =
-      typeof search.edit === 'number'
-        ? search.edit
-        : typeof search.edit === 'string'
-          ? Number(search.edit)
-          : NaN;
-    return Number.isFinite(parsed) && parsed > 0 ? {edit: parsed} : {};
-  },
-  component: AdminEventsPage,
-});
-
-const adminEventCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/events/new',
-  component: AdminEventCreatePage,
-});
-
-const adminEventRsvpsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/events/$eventId/rsvps',
-  component: AdminEventRsvpsPage,
-});
-
-const adminUserEditRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/users/$userId/edit',
-  component: AdminUserEditPage,
-});
-
-const adminSponsorsRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {tab?: 'partners' | 'campaigns' | 'simulator'} => {
-    const tab = search.tab;
-    if (tab === 'partners' || tab === 'campaigns' || tab === 'simulator') {
-      return {tab};
-    }
-    return {};
-  },
-  component: AdminSponsorsPage,
-});
-
-const adminSponsorCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/new',
-  component: AdminSponsorCreatePage,
-});
-
-const adminSponsorEditRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/$sponsorId/edit',
-  component: AdminSponsorEditPage,
-});
-
-const adminSponsorDeleteRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/$sponsorId/delete',
-  component: AdminSponsorDeletePage,
-});
-
-const adminSponsorCampaignCreateRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/campaigns/new',
-  validateSearch: (search: Record<string, unknown>): {sponsorId?: number} => {
-    const raw = Number(search.sponsorId);
-    return Number.isInteger(raw) && raw > 0 ? {sponsorId: raw} : {};
-  },
-  component: AdminSponsorCampaignFormPage,
-});
-
-const adminSponsorCampaignEditRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/campaigns/$campaignId/edit',
-  component: AdminSponsorCampaignFormPage,
-});
-
-const adminSponsorCampaignDeleteRoute = createRoute({
-  getParentRoute: () => adminShellRoute,
-  path: '/admin/sponsors/campaigns/$campaignId/delete',
-  component: AdminSponsorCampaignDeletePage,
-});
-
-const adminInfoRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/info',
-  beforeLoad: () => {
-    throw redirect({to: '/info', replace: true});
-  },
-  component: InfoPage,
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: SettingsPage,
-});
-
-const nationalIdVerificationRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/national-id',
-  component: NationalIdVerificationPage,
-});
-
-const deleteAccountRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/delete-account',
-  component: DeleteAccountPage,
-});
-
-const departmentSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/department-settings',
-  component: DepartmentSettingsPage,
-});
-
-const posterRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/poster',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {type?: 'centre' | 'department' | 'pack'; dept?: string} => {
-    const out: {type?: 'centre' | 'department' | 'pack'; dept?: string} = {};
-    if (search.type === 'centre' || search.type === 'department' || search.type === 'pack') {
-      out.type = search.type;
-    }
-    if (typeof search.dept === 'string' && search.dept.trim()) {
-      out.dept = search.dept.trim();
-    }
-    return out;
-  },
-  component: PosterStudioPage,
-});
-
-const posterEditRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/poster/edit',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {type?: 'centre' | 'department'; dept?: string} => {
-    const out: {type?: 'centre' | 'department'; dept?: string} = {};
-    if (search.type === 'centre' || search.type === 'department') {
-      out.type = search.type;
-    }
-    if (typeof search.dept === 'string' && search.dept.trim()) {
-      out.dept = search.dept.trim();
-    }
-    return out;
-  },
-  component: PosterEditPage,
-});
-
-const shareTargetRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/share-target',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {swFallback?: string; error?: string} => {
-    const out: {swFallback?: string; error?: string} = {};
-    if (search.swFallback === '1') out.swFallback = '1';
-    if (search.error === '1') out.error = '1';
-    return out;
-  },
-  component: ShareTargetPage,
+  path: '/visit',
+  component: VisitPlannerPage,
 });
 
 const charterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/charter',
-  component: ServiceCharterPage,
+  component: CharterPage,
 });
 
-const proposalRoute = createRoute({
+const qrRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/proposal',
-  component: PitchProposalPage,
+  path: '/qr',
+  component: QrPackPage,
 });
+
+const manageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/manage',
+  validateSearch: (raw: Record<string, unknown>): {tab?: string} =>
+    typeof raw.tab === 'string' ? {tab: raw.tab} : {},
+  component: ManageCentrePage,
+});
+
+// Legacy URL redirects so old QR posters and bookmarks never break
+const legacyRedirects = [
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/centre',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/departments',
+    beforeLoad: () => {
+      throw redirect({to: '/agencies', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/departments/$slug',
+    beforeLoad: ({params}) => {
+      throw redirect({to: '/', search: {q: params.slug}, replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/poster',
+    beforeLoad: () => {
+      throw redirect({to: '/qr', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/poster/edit',
+    beforeLoad: () => {
+      throw redirect({to: '/qr', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/admin',
+    beforeLoad: () => {
+      throw redirect({to: '/manage', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/admin/$',
+    beforeLoad: () => {
+      throw redirect({to: '/manage', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/info',
+    beforeLoad: () => {
+      throw redirect({to: '/charter', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/proposal',
+    beforeLoad: () => {
+      throw redirect({to: '/charter', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/events',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/channels/$channelId',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/dm',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/dm/$conversationId',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login',
+    beforeLoad: () => {
+      throw redirect({to: '/manage', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/register',
+    beforeLoad: () => {
+      throw redirect({to: '/', replace: true});
+    },
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings',
+    beforeLoad: () => {
+      throw redirect({to: '/manage', replace: true});
+    },
+  }),
+];
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  loginRoute,
-  registerRoute,
-  infoRoute,
-  centreRoute,
+  agenciesRoute,
+  visitRoute,
   charterRoute,
-  proposalRoute,
-  privacyRoute,
-  termsRoute,
-  departmentPublicRoute,
-  partnerPublicRoute,
-  partnerPortalRoute,
-  departmentsDirectoryRoute,
-  eventsRoute,
-  eventDetailRoute,
-  channelRoute,
-  dmIndexRoute,
-  dmConversationRoute,
-  channelRulesRoute,
-  chatroomMembersRoute,
-  adminShellRoute.addChildren([
-    adminRoute,
-    adminMessagesRoute,
-    adminDepartmentsRoute,
-    adminDepartmentCreateRoute,
-    adminChatroomsRoute,
-    adminChatroomCreateRoute,
-    adminEventsRoute,
-    adminEventCreateRoute,
-    adminEventRsvpsRoute,
-    adminBroadcastsRoute,
-    adminBroadcastCreateRoute,
-    adminPostersRoute,
-    adminSponsorsRoute,
-    adminSponsorCreateRoute,
-    adminSponsorEditRoute,
-    adminSponsorDeleteRoute,
-    adminSponsorCampaignCreateRoute,
-    adminSponsorCampaignEditRoute,
-    adminSponsorCampaignDeleteRoute,
-    adminUsersRoute,
-    adminUserCreateRoute,
-    adminUserEditRoute,
-    adminVerificationsRoute,
-    adminAuditLogRoute,
-    adminSettingsRoute,
-    adminSettingsDeliveryRoute,
-    adminSettingsPrivacyRoute,
-    adminSettingsDatabaseRoute,
-  ]),
-  adminInfoRoute,
-  settingsRoute,
-  nationalIdVerificationRoute,
-  deleteAccountRoute,
-  departmentSettingsRoute,
-  posterRoute,
-  posterEditRoute,
-  shareTargetRoute,
+  qrRoute,
+  manageRoute,
+  ...legacyRedirects,
 ]);
 
 const router = createRouter({
   routeTree,
-  defaultNotFoundComponent: CustomNotFoundPage,
-  defaultErrorComponent: RouterErrorPage,
+  defaultPreload: 'intent',
+  scrollRestoration: true,
 });
 
 declare module '@tanstack/react-router' {
@@ -804,34 +291,14 @@ declare module '@tanstack/react-router' {
 }
 
 export default function App() {
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    const handleSwMessage = (event: MessageEvent) => {
-      const data = event.data as {type?: string; url?: string} | undefined;
-      if (data?.type === 'HUDUMA_NAVIGATE' && typeof data.url === 'string' && data.url.startsWith('/')) {
-        void router.navigate({href: data.url});
-      }
-    };
-    navigator.serviceWorker.addEventListener('message', handleSwMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
-  }, []);
-
   return (
-    <AppErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <MotionConfig reducedMotion="user">
-          <LanguageProvider>
-            <ToastProvider>
-              <HudumaProvider>
-                <RouterProvider router={router} />
-                <FaceCaptureModal />
-                <OfflineNoticeDialog />
-                <Toaster />
-              </HudumaProvider>
-            </ToastProvider>
-          </LanguageProvider>
-        </MotionConfig>
-      </QueryClientProvider>
-    </AppErrorBoundary>
+    <DirectoryErrorBoundary>
+      <LanguageProvider>
+        <ToastProvider>
+          <RouterProvider router={router} />
+          <Toaster />
+        </ToastProvider>
+      </LanguageProvider>
+    </DirectoryErrorBoundary>
   );
 }
