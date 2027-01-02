@@ -1,24 +1,398 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@keyframes fade-up-rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --background: #f6f6f3;
+    --foreground: #0a0a0a;
+    --card: #ffffff;
+    --card-foreground: #0a0a0a;
+    --primary: #dc2626;
+    --primary-foreground: #ffffff;
+    --secondary: #efefe9;
+    --secondary-foreground: #0a0a0a;
+    --muted: #efefe9;
+    --muted-foreground: #525252;
+    --border: #e5e5e0;
+    --input: #d4d4ce;
+    --ring: #dc2626;
+    --radius: 0.75rem;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+
+  .dark {
+    --background: #0b0b0d;
+    --foreground: #f5f5f5;
+    --card: #141417;
+    --card-foreground: #f5f5f5;
+    --secondary: #1e1e23;
+    --secondary-foreground: #f5f5f5;
+    --muted: #1e1e23;
+    --muted-foreground: #a3a3a8;
+    --border: #26262b;
+    --input: #3a3a42;
+  }
+
+  /* Multi-theme surface, border, and ink palettes (light & dark adaptive) */
+  :root[data-ui-theme="paper"] {
+    --color-white: #fdfcf8;
+    --color-neutral-50: #f9f7f1;
+    --color-neutral-100: #f3efe6;
+    --color-neutral-200: #e7e2d6;
+    --color-neutral-300: #d7d0c1;
+    --color-neutral-400: #a6a092;
+    --color-neutral-500: #767064;
+    --color-neutral-600: #575248;
+    --color-neutral-700: #403c34;
+    --color-neutral-800: #2c2923;
+    --color-neutral-900: #1a1814;
+    --color-neutral-950: #11100d;
+    --color-black: #0c0b09;
+
+    --background: #fdfcf8;
+    --foreground: #171511;
+    --card: #f9f7f1;
+    --card-foreground: #171511;
+    --secondary: #f3efe6;
+    --secondary-foreground: #171511;
+    --muted: #f3efe6;
+    --muted-foreground: #575248;
+    --border: #e7e2d6;
+    --input: #d7d0c1;
+  }
+
+  :root.dark[data-ui-theme="paper"] {
+    --background: #11100d;
+    --foreground: #faf8f3;
+    --card: #1a1814;
+    --card-foreground: #faf8f3;
+    --secondary: #23201b;
+    --secondary-foreground: #faf8f3;
+    --muted: #23201b;
+    --muted-foreground: #a8a295;
+    --border: #2c2923;
+    --input: #403c34;
+  }
+
+  :root[data-ui-theme="sage"] {
+    --color-white: #fafcfa;
+    --color-neutral-50: #f4f8f5;
+    --color-neutral-100: #ecf2ed;
+    --color-neutral-200: #dde6df;
+    --color-neutral-300: #c9d6cc;
+    --color-neutral-400: #94a698;
+    --color-neutral-500: #657769;
+    --color-neutral-600: #4a594d;
+    --color-neutral-700: #364239;
+    --color-neutral-800: #242d26;
+    --color-neutral-900: #151c17;
+    --color-neutral-950: #0c110d;
+    --color-black: #080b09;
+
+    --background: #fafcfa;
+    --foreground: #111a14;
+    --card: #f4f8f5;
+    --card-foreground: #111a14;
+    --secondary: #ecf2ed;
+    --secondary-foreground: #111a14;
+    --muted: #ecf2ed;
+    --muted-foreground: #4a594d;
+    --border: #dde6df;
+    --input: #c9d6cc;
+  }
+
+  :root.dark[data-ui-theme="sage"] {
+    --background: #0c110d;
+    --foreground: #f5f9f6;
+    --card: #151c17;
+    --card-foreground: #f5f9f6;
+    --secondary: #1d261f;
+    --secondary-foreground: #f5f9f6;
+    --muted: #1d261f;
+    --muted-foreground: #99aba0;
+    --border: #242d26;
+    --input: #364239;
+  }
+
+  :root[data-ui-theme="slate"] {
+    --color-white: #fafbfd;
+    --color-neutral-50: #f4f7fa;
+    --color-neutral-100: #ecf0f6;
+    --color-neutral-200: #dfe5ee;
+    --color-neutral-300: #cbd4e1;
+    --color-neutral-400: #94a0b2;
+    --color-neutral-500: #647082;
+    --color-neutral-600: #495466;
+    --color-neutral-700: #353f4f;
+    --color-neutral-800: #232a36;
+    --color-neutral-900: #141922;
+    --color-neutral-950: #0b0e14;
+    --color-black: #07090e;
+
+    --background: #fafbfd;
+    --foreground: #0f141c;
+    --card: #f4f7fa;
+    --card-foreground: #0f141c;
+    --secondary: #ecf0f6;
+    --secondary-foreground: #0f141c;
+    --muted: #ecf0f6;
+    --muted-foreground: #495466;
+    --border: #dfe5ee;
+    --input: #cbd4e1;
+  }
+
+  :root.dark[data-ui-theme="slate"] {
+    --background: #0b0e14;
+    --foreground: #f5f8fc;
+    --card: #141922;
+    --card-foreground: #f5f8fc;
+    --secondary: #1c2330;
+    --secondary-foreground: #f5f8fc;
+    --muted: #1c2330;
+    --muted-foreground: #98a4b8;
+    --border: #232a36;
+    --input: #353f4f;
+  }
+
+  :root[data-ui-theme="sand"] {
+    --color-white: #fdfbfa;
+    --color-neutral-50: #f9f5f2;
+    --color-neutral-100: #f3ede9;
+    --color-neutral-200: #e8dfda;
+    --color-neutral-300: #d8cbc5;
+    --color-neutral-400: #a89992;
+    --color-neutral-500: #7a6b65;
+    --color-neutral-600: #5b4f4a;
+    --color-neutral-700: #443a36;
+    --color-neutral-800: #2e2623;
+    --color-neutral-900: #1c1614;
+    --color-neutral-950: #110d0c;
+    --color-black: #0c0908;
+
+    --background: #fdfbfa;
+    --foreground: #1a1412;
+    --card: #f9f5f2;
+    --card-foreground: #1a1412;
+    --secondary: #f3ede9;
+    --secondary-foreground: #1a1412;
+    --muted: #f3ede9;
+    --muted-foreground: #5b4f4a;
+    --border: #e8dfda;
+    --input: #d8cbc5;
+  }
+
+  :root.dark[data-ui-theme="sand"] {
+    --background: #110d0c;
+    --foreground: #fbf8f6;
+    --card: #1c1614;
+    --card-foreground: #fbf8f6;
+    --secondary: #251e1b;
+    --secondary-foreground: #fbf8f6;
+    --muted: #251e1b;
+    --muted-foreground: #ac9d97;
+    --border: #2e2623;
+    --input: #443a36;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #ffffff;
+    background-color: var(--background);
+    color: #0a0a0a;
+    color: var(--foreground);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.fade-up-rise {
-  opacity: 0;
-  animation: fade-up-rise 0.6s ease-out forwards;
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.3);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fade-up-rise {
-    animation: none;
-    opacity: 1;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  :root,
+  html,
+  body {
+    --color-white: #ffffff !important;
+    --color-black: #000000 !important;
+    --background: #ffffff !important;
+    --foreground: #000000 !important;
+    background: #ffffff !important;
+  }
+}
+
+/* Flexbox gap fallback for older browsers (Safari 13–14.0, iOS < 14.5, Android WebView < 84).
+   Activated only when the boot check in index.html adds .no-flex-gap to <html>. */
+.no-flex-gap .flex.gap-1 > * + *,
+.no-flex-gap .inline-flex.gap-1 > * + * {
+  margin-left: 0.25rem;
+}
+.no-flex-gap .flex.gap-1\.5 > * + *,
+.no-flex-gap .inline-flex.gap-1\.5 > * + * {
+  margin-left: 0.375rem;
+}
+.no-flex-gap .flex.gap-2 > * + *,
+.no-flex-gap .inline-flex.gap-2 > * + * {
+  margin-left: 0.5rem;
+}
+.no-flex-gap .flex.gap-2\.5 > * + *,
+.no-flex-gap .inline-flex.gap-2\.5 > * + * {
+  margin-left: 0.625rem;
+}
+.no-flex-gap .flex.gap-3 > * + *,
+.no-flex-gap .inline-flex.gap-3 > * + * {
+  margin-left: 0.75rem;
+}
+.no-flex-gap .flex.gap-4 > * + *,
+.no-flex-gap .inline-flex.gap-4 > * + * {
+  margin-left: 1rem;
+}
+.no-flex-gap .flex.gap-6 > * + * {
+  margin-left: 1.5rem;
+}
+.no-flex-gap .flex.gap-8 > * + * {
+  margin-left: 2rem;
+}
+
+.no-flex-gap .flex.flex-col.gap-1 > * + * {
+  margin-left: 0;
+  margin-top: 0.25rem;
+}
+.no-flex-gap .flex.flex-col.gap-1\.5 > * + * {
+  margin-left: 0;
+  margin-top: 0.375rem;
+}
+.no-flex-gap .flex.flex-col.gap-2 > * + * {
+  margin-left: 0;
+  margin-top: 0.5rem;
+}
+.no-flex-gap .flex.flex-col.gap-2\.5 > * + * {
+  margin-left: 0;
+  margin-top: 0.625rem;
+}
+.no-flex-gap .flex.flex-col.gap-3 > * + * {
+  margin-left: 0;
+  margin-top: 0.75rem;
+}
+.no-flex-gap .flex.flex-col.gap-4 > * + * {
+  margin-left: 0;
+  margin-top: 1rem;
+}
+.no-flex-gap .flex.flex-col.gap-6 > * + * {
+  margin-left: 0;
+  margin-top: 1.5rem;
+}
+.no-flex-gap .flex.flex-col.gap-8 > * + * {
+  margin-left: 0;
+  margin-top: 2rem;
+}
+
+.no-flex-gap .flex.flex-wrap.gap-1\.5 {
+  margin-top: -0.375rem;
+  margin-left: -0.375rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2 {
+  margin-top: -0.5rem;
+  margin-left: -0.5rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2\.5 {
+  margin-top: -0.625rem;
+  margin-left: -0.625rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-3 {
+  margin-top: -0.75rem;
+  margin-left: -0.75rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-1\.5 > * {
+  margin-top: 0.375rem;
+  margin-left: 0.375rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2 > * {
+  margin-top: 0.5rem;
+  margin-left: 0.5rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2\.5 > * {
+  margin-top: 0.625rem;
+  margin-left: 0.625rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-3 > * {
+  margin-top: 0.75rem;
+  margin-left: 0.75rem;
+}
+
+.agency-ink {
+  color: var(--agency-light);
+}
+
+.dark .agency-ink {
+  color: var(--agency-dark);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
