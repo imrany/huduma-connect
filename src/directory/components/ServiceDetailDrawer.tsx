@@ -4,6 +4,8 @@ import {
   CheckSquare,
   Copy,
   Link2,
+  MessageCircle,
+  MessageSquare,
   Plus,
   Printer,
   Square,
@@ -18,6 +20,11 @@ import {
   formatServiceChecklistText,
   type DirectoryService,
 } from '../catalog.ts';
+import {
+  buildSmsShareUrl,
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
+} from '../clipboard.ts';
 import {localizePaymentChannel, localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 import {ReadAloudButton} from './ReadAloudButton.tsx';
@@ -96,26 +103,33 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
       ? Math.round((checkedCount / service.requirements.length) * 100)
       : 0;
 
+  const shareChecklistText = formatServiceChecklistText(
+    service,
+    state.centreProfile.centerName,
+    counterLabel,
+  );
+  const whatsappShareUrl = buildWhatsAppShareUrl(shareChecklistText);
+  const smsShareUrl = buildSmsShareUrl(shareChecklistText);
+
   const handleCopyChecklist = async () => {
-    const text = formatServiceChecklistText(service, state.centreProfile.centerName, counterLabel);
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(shareChecklistText);
+    if (ok) {
       setCopiedKey('checklist');
       toast.success(t('Checklist copied for WhatsApp.', 'Orodha imenakiliwa.'));
       window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
+    } else {
       toast.error(t('Could not copy checklist.', 'Imeshindwa kunakili.'));
     }
   };
 
   const handleCopyLink = async () => {
     const url = `${window.location.origin}/?service=${encodeURIComponent(service.id)}`;
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
       setCopiedKey('link');
       toast.success(t('Direct link copied.', 'Kiungo kimenakiliwa.'));
       window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
+    } else {
       toast.error(t('Could not copy link.', 'Imeshindwa kunakili kiungo.'));
     }
   };
@@ -291,6 +305,22 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               )}
               <span>{t('Share link', 'Kiungo')}</span>
             </button>
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+              <span>WhatsApp</span>
+            </a>
+            <a
+              href={smsShareUrl}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+              <span>SMS</span>
+            </a>
             <ReadAloudButton text={readAloudText} className="min-h-[40px]" />
           </div>
 

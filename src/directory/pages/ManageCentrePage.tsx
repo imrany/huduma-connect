@@ -150,7 +150,7 @@ export const ManageCentrePage: React.FC = () => {
         f.rating,
         f.note ?? '',
       ]
-        .map((cell) => `"${String(cell).replaceAll('"', '""')}"`)
+        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
         .join(',');
     });
     const csv = [header.join(','), ...rows].join('\n');

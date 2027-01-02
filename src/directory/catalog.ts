@@ -178,7 +178,7 @@ function parseFee(fee: string, channel: CharterServiceItem['paymentChannel']): {
   const lower = fee.toLowerCase();
   const isFree = channel === 'Free' || lower.startsWith('free');
   const kshMatches = [...fee.matchAll(/ksh\s*([\d,]+)/gi)].map((m) =>
-    Number(m[1].replaceAll(',', '')),
+    Number(m[1].replace(/,/g, '')),
   );
   const feeMinKsh = kshMatches.length > 0 ? Math.min(...kshMatches) : isFree ? 0 : null;
   const feeIsVariable =

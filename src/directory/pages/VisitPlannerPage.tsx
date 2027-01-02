@@ -7,6 +7,8 @@ import {
   Copy,
   FileWarning,
   Link2,
+  MessageCircle,
+  MessageSquare,
   Plus,
   Printer,
   RotateCcw,
@@ -24,6 +26,11 @@ import {
   formatVisitChecklistText,
   parseSharedServiceIds,
 } from '../catalog.ts';
+import {
+  buildSmsShareUrl,
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
+} from '../clipboard.ts';
 import {ReadAloudButton} from '../components/ReadAloudButton.tsx';
 import {ReadinessCheck} from '../components/ReadinessCheck.tsx';
 import {localizeService} from '../localize.ts';
@@ -73,28 +80,40 @@ export const VisitPlannerPage: React.FC = () => {
     [state.visitBag],
   );
 
+  const checklistShareText = useMemo(
+    () => formatVisitChecklistText(plan, state.centreProfile.centerName),
+    [plan, state.centreProfile.centerName],
+  );
+  const whatsappShareUrl = useMemo(
+    () => buildWhatsAppShareUrl(checklistShareText),
+    [checklistShareText],
+  );
+  const smsShareUrl = useMemo(
+    () => buildSmsShareUrl(checklistShareText),
+    [checklistShareText],
+  );
+
   const handleCopyWhatsApp = async () => {
-    const text = formatVisitChecklistText(plan, state.centreProfile.centerName);
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(checklistShareText);
+    if (ok) {
       setCopied('wa');
       toast.success(t('Visit checklist copied for WhatsApp.', 'Orodha ya ziara imenakiliwa.'));
       setTimeout(() => setCopied(null), 2000);
-    } catch {
+    } else {
       toast.error(t('Could not copy to clipboard.', 'Imeshindwa kunakili.'));
     }
   };
 
   const handleCopyShareLink = async () => {
     const url = buildVisitShareUrl(state.visitBag);
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
       setCopied('link');
       toast.success(
         t('Shareable Visit Plan link copied.', 'Kiungo cha mpango wa ziara kimenakiliwa.'),
       );
       setTimeout(() => setCopied(null), 2000);
-    } catch {
+    } else {
       toast.error(t('Could not copy share link.', 'Imeshindwa kunakili kiungo.'));
     }
   };
@@ -184,6 +203,22 @@ export const VisitPlannerPage: React.FC = () => {
                   : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}
               </span>
             </button>
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+              <span>WhatsApp</span>
+            </a>
+            <a
+              href={smsShareUrl}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+              <span>SMS</span>
+            </a>
             <button
               type="button"
               onClick={() => window.print()}

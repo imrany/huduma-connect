@@ -275,3 +275,103 @@
     background: #ffffff !important;
   }
 }
+
+/* Flexbox gap fallback for older browsers (Safari 13–14.0, iOS < 14.5, Android WebView < 84).
+   Activated only when the boot check in index.html adds .no-flex-gap to <html>. */
+.no-flex-gap .flex.gap-1 > * + *,
+.no-flex-gap .inline-flex.gap-1 > * + * {
+  margin-left: 0.25rem;
+}
+.no-flex-gap .flex.gap-1\.5 > * + *,
+.no-flex-gap .inline-flex.gap-1\.5 > * + * {
+  margin-left: 0.375rem;
+}
+.no-flex-gap .flex.gap-2 > * + *,
+.no-flex-gap .inline-flex.gap-2 > * + * {
+  margin-left: 0.5rem;
+}
+.no-flex-gap .flex.gap-2\.5 > * + *,
+.no-flex-gap .inline-flex.gap-2\.5 > * + * {
+  margin-left: 0.625rem;
+}
+.no-flex-gap .flex.gap-3 > * + *,
+.no-flex-gap .inline-flex.gap-3 > * + * {
+  margin-left: 0.75rem;
+}
+.no-flex-gap .flex.gap-4 > * + *,
+.no-flex-gap .inline-flex.gap-4 > * + * {
+  margin-left: 1rem;
+}
+.no-flex-gap .flex.gap-6 > * + * {
+  margin-left: 1.5rem;
+}
+.no-flex-gap .flex.gap-8 > * + * {
+  margin-left: 2rem;
+}
+
+.no-flex-gap .flex.flex-col.gap-1 > * + * {
+  margin-left: 0;
+  margin-top: 0.25rem;
+}
+.no-flex-gap .flex.flex-col.gap-1\.5 > * + * {
+  margin-left: 0;
+  margin-top: 0.375rem;
+}
+.no-flex-gap .flex.flex-col.gap-2 > * + * {
+  margin-left: 0;
+  margin-top: 0.5rem;
+}
+.no-flex-gap .flex.flex-col.gap-2\.5 > * + * {
+  margin-left: 0;
+  margin-top: 0.625rem;
+}
+.no-flex-gap .flex.flex-col.gap-3 > * + * {
+  margin-left: 0;
+  margin-top: 0.75rem;
+}
+.no-flex-gap .flex.flex-col.gap-4 > * + * {
+  margin-left: 0;
+  margin-top: 1rem;
+}
+.no-flex-gap .flex.flex-col.gap-6 > * + * {
+  margin-left: 0;
+  margin-top: 1.5rem;
+}
+.no-flex-gap .flex.flex-col.gap-8 > * + * {
+  margin-left: 0;
+  margin-top: 2rem;
+}
+
+.no-flex-gap .flex.flex-wrap.gap-1\.5 {
+  margin-top: -0.375rem;
+  margin-left: -0.375rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2 {
+  margin-top: -0.5rem;
+  margin-left: -0.5rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2\.5 {
+  margin-top: -0.625rem;
+  margin-left: -0.625rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-3 {
+  margin-top: -0.75rem;
+  margin-left: -0.75rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-1\.5 > * {
+  margin-top: 0.375rem;
+  margin-left: 0.375rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2 > * {
+  margin-top: 0.5rem;
+  margin-left: 0.5rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-2\.5 > * {
+  margin-top: 0.625rem;
+  margin-left: 0.625rem;
+}
+.no-flex-gap .flex.flex-wrap.gap-3 > * {
+  margin-top: 0.75rem;
+  margin-left: 0.75rem;
+}
+
