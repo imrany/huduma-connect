@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Briefcase,
   Check,
+  HelpCircle,
   Info,
   LayoutGrid,
   List,
@@ -37,7 +38,8 @@ import {
 import {HUDUMA_CENTRE_PRESETS, findCentrePresetById} from '../centres.ts';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {ServiceDetailDrawer} from '../components/ServiceDetailDrawer.tsx';
-import {localizeCategory, localizeService} from '../localize.ts';
+import {SituationFinder} from '../components/SituationFinder.tsx';
+import {localizeCategory, localizeDeskStatus, localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 type SortMode = 'popular' | 'fastest' | 'lowest-fee' | 'fewest-docs' | 'agency';
@@ -75,6 +77,27 @@ export const DirectoryHomePage: React.FC = () => {
 
   const [query, setQuery] = useState(search.q ?? '');
   const [selectedAgency, setSelectedAgency] = useState<string>(search.agency ?? 'all');
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('huduma-guide-hide-intro:v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const toggleIntro = (visible: boolean) => {
+    setShowIntro(visible);
+    if (typeof window === 'undefined') return;
+    try {
+      if (visible) {
+        window.localStorage.removeItem('huduma-guide-hide-intro:v1');
+      } else {
+        window.localStorage.setItem('huduma-guide-hide-intro:v1', '1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [selectedFee, setSelectedFee] = useState<'all' | FeeKind>(
     search.fee === 'free' || search.fee === 'cashless' || search.fee === 'statutory'
       ? search.fee
@@ -570,6 +593,21 @@ export const DirectoryHomePage: React.FC = () => {
                 ))}
               </>
             )}
+            {!showIntro && (
+              <>
+                <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+                  |
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleIntro(true)}
+                  className="inline-flex items-center gap-1 font-medium text-neutral-600 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+                  <span>{t('How it works', 'Jinsi inavyofanya kazi')}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -610,6 +648,94 @@ export const DirectoryHomePage: React.FC = () => {
         </dl>
       </section>
 
+      {/* Dismissible 3-step first-time visitor guide */}
+      {showIntro && (
+        <section
+          aria-label={t('How to prepare for your visit', 'Jinsi ya kujiandaa kwa ziara yako')}
+          className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/70 px-5 py-4 dark:border-neutral-800 dark:bg-neutral-900/50"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
+              <HelpCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
+              <span>{t('New here? 3 quick steps before you queue', 'Mgeni hapa? Hatua 3 kabla ya foleni')}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => toggleIntro(false)}
+              aria-label={t('Hide guide', 'Ficha mwongozo')}
+              className="rounded p-1 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+            <li className="flex items-start gap-2.5 text-xs">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
+                1
+              </span>
+              <div>
+                <p className="font-semibold text-neutral-950 dark:text-white">
+                  {t('Find your service', 'Tafuta huduma yako')}
+                </p>
+                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {t(
+                    'Search in English or Swahili, or tap a visit bundle below to start fast.',
+                    'Tafuta kwa Kiingereza au Kiswahili, au chagua kifurushi cha ziara hapa chini.',
+                  )}
+                </p>
+              </div>
+            </li>
+            <li className="flex items-start gap-2.5 text-xs">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
+                2
+              </span>
+              <div>
+                <p className="font-semibold text-neutral-950 dark:text-white">
+                  {t('Check docs & steps', 'Hakiki nyaraka na hatua')}
+                </p>
+                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {t(
+                    'Tick each required paper, read the step-by-step walkthrough, and confirm readiness.',
+                    'Weka alama kila waraka, soma hatua za ziara, na uhakiki uko tayari.',
+                  )}
+                </p>
+              </div>
+            </li>
+            <li className="flex items-start gap-2.5 text-xs">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
+                3
+              </span>
+              <div>
+                <p className="font-semibold text-neutral-950 dark:text-white">
+                  {t('Combine & share', 'Unganisha na ushiriki')}
+                </p>
+                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {t(
+                    'Add services to your Visit Bag to merge duplicates and share via WhatsApp or print.',
+                    'Ongeza huduma kwenye Mfuko wa Ziara kuunganisha nyaraka na kushiriki WhatsApp au kuchapisha.',
+                  )}
+                </p>
+              </div>
+            </li>
+          </ol>
+        </section>
+      )}
+
+      {/* Interactive "Help Me Find It" situation finder */}
+      <SituationFinder
+        onOpenService={openService}
+        onAddBundleServices={(ids) => {
+          addBagServices(ids);
+          toast.success(
+            t(
+              `Added ${ids.length} services to your Visit Bag.`,
+              `Huduma ${ids.length} zimeongezwa kwenye Mfuko wa Ziara.`,
+            ),
+          );
+          void navigate({to: '/visit'});
+        }}
+      />
+
       {/* Live advisories strip (hidden when empty) */}
       {advisories.length > 0 && (
         <section
@@ -644,6 +770,49 @@ export const DirectoryHomePage: React.FC = () => {
           </ul>
         </section>
       )}
+
+      {/* Live desk status alert strip (when any desk is busy or temporarily unavailable) */}
+      {(() => {
+        const disrupted = DIRECTORY_AGENCIES.map((ag) => {
+          const ov = state.counterOverrides[ag.id];
+          const st =
+            ov?.status === 'busy' || ov?.status === 'unavailable' ? ov.status : 'open';
+          return st !== 'open' ? {ag, status: st, counter: ov?.counterNumber?.trim()} : null;
+        }).filter((x): x is NonNullable<typeof x> => Boolean(x));
+        if (disrupted.length === 0) return null;
+        return (
+          <section
+            aria-label={t('Live desk status updates', 'Hali ya kaunta kwa sasa')}
+            className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs dark:border-amber-900/60 dark:bg-amber-950/30"
+          >
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{t('Desk status:', 'Hali ya kaunta:')}</span>
+            </span>
+            {disrupted.map(({ag, status, counter}) => (
+              <button
+                key={ag.id}
+                type="button"
+                onClick={() => {
+                  setSelectedAgency(ag.id);
+                  document
+                    .getElementById('services-ledger')
+                    ?.scrollIntoView({behavior: 'smooth'});
+                }}
+                className={`inline-flex items-center gap-1.5 font-medium hover:underline ${
+                  status === 'unavailable'
+                    ? 'text-red-700 dark:text-red-300'
+                    : 'text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                <span className="font-mono font-bold">{ag.code}</span>
+                {counter ? <span>({t('Counter', 'Kaunta')} {counter})</span> : null}
+                <span>— {localizeDeskStatus(status, lang)}</span>
+              </button>
+            ))}
+          </section>
+        );
+      })()}
 
       {/* 1-click Life-Event Bundles */}
       <section className="mt-8 border-b border-neutral-200 pb-8 dark:border-neutral-800">
@@ -692,7 +861,7 @@ export const DirectoryHomePage: React.FC = () => {
       </section>
 
       {/* Main 2-column faceted directory workspace */}
-      <section className="mt-8 grid gap-8 lg:grid-cols-[260px_1fr]">
+      <section id="services-ledger" className="mt-8 grid gap-8 lg:grid-cols-[260px_1fr]">
         {/* Desktop sticky sidebar */}
         <aside
           aria-label="Filter services"
@@ -836,7 +1005,12 @@ export const DirectoryHomePage: React.FC = () => {
                   {filtered.map((rawSvc) => {
                     const svc = localizeService(rawSvc, lang);
                     const inBag = state.visitBag.includes(svc.id);
-                    const counter = state.counterOverrides[svc.agencyId]?.counterNumber?.trim();
+                    const override = state.counterOverrides[svc.agencyId];
+                    const counter = override?.counterNumber?.trim();
+                    const deskStatus =
+                      override?.status === 'busy' || override?.status === 'unavailable'
+                        ? override.status
+                        : 'open';
                     return (
                       <tr
                         key={svc.id}
@@ -862,6 +1036,20 @@ export const DirectoryHomePage: React.FC = () => {
                                   <span aria-hidden>·</span>
                                   <span>
                                     {t('Counter', 'Kaunta')} {counter}
+                                  </span>
+                                </>
+                              )}
+                              {deskStatus !== 'open' && (
+                                <>
+                                  <span aria-hidden>·</span>
+                                  <span
+                                    className={`font-semibold ${
+                                      deskStatus === 'unavailable'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    {localizeDeskStatus(deskStatus, lang)}
                                   </span>
                                 </>
                               )}
@@ -917,6 +1105,12 @@ export const DirectoryHomePage: React.FC = () => {
               {filtered.map((rawSvc) => {
                 const svc = localizeService(rawSvc, lang);
                 const inBag = state.visitBag.includes(svc.id);
+                const override = state.counterOverrides[svc.agencyId];
+                const counter = override?.counterNumber?.trim();
+                const deskStatus =
+                  override?.status === 'busy' || override?.status === 'unavailable'
+                    ? override.status
+                    : 'open';
                 return (
                   <article
                     key={svc.id}
@@ -929,6 +1123,28 @@ export const DirectoryHomePage: React.FC = () => {
                         </span>
                         <span aria-hidden>·</span>
                         <span className="truncate">{localizeCategory(svc.agencyCategory, lang)}</span>
+                        {counter && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span>
+                              {t('Counter', 'Kaunta')} {counter}
+                            </span>
+                          </>
+                        )}
+                        {deskStatus !== 'open' && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span
+                              className={`font-semibold ${
+                                deskStatus === 'unavailable'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {localizeDeskStatus(deskStatus, lang)}
+                            </span>
+                          </>
+                        )}
                       </div>
                       <button
                         type="button"

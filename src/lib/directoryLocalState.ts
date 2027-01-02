@@ -88,6 +88,16 @@ export function appendChecklistFeedback(
   return created;
 }
 
+export function clearChecklistFeedback(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(FEEDBACK_KEY, '[]');
+    window.dispatchEvent(new CustomEvent(FEEDBACK_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function summarizeChecklistFeedback(scopeKey?: string): {
   total: number;
   accurate: number;

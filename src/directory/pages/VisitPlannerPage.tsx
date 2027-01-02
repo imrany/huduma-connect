@@ -7,8 +7,10 @@ import {
   Copy,
   FileWarning,
   Link2,
+  Maximize2,
   MessageCircle,
   MessageSquare,
+  Minimize2,
   Plus,
   Printer,
   RotateCcw,
@@ -23,7 +25,6 @@ import {
   LIFE_EVENT_BUNDLES,
   buildCombinedVisitPlan,
   buildVisitShareUrl,
-  formatVisitChecklistText,
   parseSharedServiceIds,
 } from '../catalog.ts';
 import {
@@ -33,7 +34,13 @@ import {
 } from '../clipboard.ts';
 import {ReadAloudButton} from '../components/ReadAloudButton.tsx';
 import {ReadinessCheck} from '../components/ReadinessCheck.tsx';
-import {localizeService} from '../localize.ts';
+import {
+  formatLocalizedVisitChecklistText,
+  localizeDeskStatus,
+  localizeService,
+  localizeStageLabel,
+} from '../localize.ts';
+import {AGENCIES_SW} from '../translationsSw.ts';
 import {useDirectoryState} from '../store.ts';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -59,6 +66,7 @@ export const VisitPlannerPage: React.FC = () => {
   const [tripName, setTripName] = useState('');
   const [quickPickId, setQuickPickId] = useState('');
   const [copied, setCopied] = useState<'wa' | 'link' | null>(null);
+  const [compactView, setCompactView] = useState(false);
 
   const sharedItemIds = useMemo(() => parseSharedServiceIds(search.items), [search.items]);
 
@@ -81,8 +89,8 @@ export const VisitPlannerPage: React.FC = () => {
   );
 
   const checklistShareText = useMemo(
-    () => formatVisitChecklistText(plan, state.centreProfile.centerName),
-    [plan, state.centreProfile.centerName],
+    () => formatLocalizedVisitChecklistText(plan, state.centreProfile.centerName, lang),
+    [plan, state.centreProfile.centerName, lang],
   );
   const whatsappShareUrl = useMemo(
     () => buildWhatsAppShareUrl(checklistShareText),
@@ -170,6 +178,27 @@ export const VisitPlannerPage: React.FC = () => {
 
         {plan.services.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              aria-pressed={compactView}
+              onClick={() => setCompactView((v) => !v)}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                compactView
+                  ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
+                  : 'border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800'
+              } ${FOCUS}`}
+            >
+              {compactView ? (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden />
+              )}
+              <span>
+                {compactView
+                  ? t('Full view', 'Mwonekano kamili')
+                  : t('Compact summary', 'Muhtasari mfupi')}
+              </span>
+            </button>
             <ReadAloudButton text={readAloudVisitText} className="h-10" />
             <button
               type="button"
@@ -342,6 +371,130 @@ export const VisitPlannerPage: React.FC = () => {
             </div>
           </div>
         </div>
+      ) : compactView ? (
+        /* Compact screenshot / single-sheet summary mode */
+        <section className="mx-auto mt-6 max-w-2xl rounded-xl border border-neutral-300 bg-white p-5 sm:p-6 dark:border-neutral-700 dark:bg-neutral-950">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+            <div>
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                {new Date().toLocaleDateString()} · {plan.services.length}{' '}
+                {plan.services.length === 1 ? t('service', 'huduma') : t('services', 'huduma')}
+              </p>
+              <h2 className="mt-1 font-display text-xl font-bold text-neutral-950 dark:text-white">
+                {state.centreProfile.centerName}
+              </h2>
+            </div>
+            <div className="text-right">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                {t('Fee Subtotal', 'Jumla ya Ada')}
+              </p>
+              <p className="font-mono text-xl font-bold tabular-nums text-neutral-950 dark:text-white">
+                {plan.knownTotalKsh > 0
+                  ? `Ksh ${plan.knownTotalKsh.toLocaleString()}`
+                  : t('Free', 'Bure')}
+              </p>
+              {plan.hasVariableFees && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {t('+ variable eCitizen fee', '+ ada ya eCitizen')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Counter stops */}
+          <div className="mt-4 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              {t('Counter Stops (in order)', 'Mpangilio wa Kaunta')}
+            </h3>
+            <ol className="mt-2.5 space-y-1.5">
+              {plan.orderedStops.map((stop, idx) => (
+                <li
+                  key={stop.agencyId}
+                  className="flex flex-wrap items-baseline justify-between gap-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <span className="mr-2 font-mono text-xs font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {idx + 1}.
+                    </span>
+                    <span className="font-mono text-xs font-bold text-neutral-950 dark:text-white">
+                      {stop.agencyCode}
+                    </span>
+                    <span className="ml-2 text-xs text-neutral-600 dark:text-neutral-400">
+                      {stop.services.map((s) => localizeService(s, lang).name).join(' · ')}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 font-mono text-xs">
+                    {(stop.counterLabel || stop.floorWing) && (
+                      <span className="font-semibold text-green-700 dark:text-green-400">
+                        {stop.counterLabel
+                          ? `${t('Counter', 'Kaunta')} ${stop.counterLabel}`
+                          : ''}
+                        {stop.counterLabel && stop.floorWing ? ', ' : ''}
+                        {stop.floorWing}
+                      </span>
+                    )}
+                    {stop.status !== 'open' && (
+                      <span
+                        className={`font-sans text-[11px] font-semibold ${
+                          stop.status === 'unavailable'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {localizeDeskStatus(stop.status, lang)}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {/* Master tick-boxes */}
+          <div className="mt-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                {t('Documents to Carry', 'Nyaraka za Kubeba')}
+              </h3>
+              <span className="font-mono text-xs font-bold tabular-nums text-neutral-950 dark:text-white">
+                {checkedCount}/{totalDocs}
+              </span>
+            </div>
+            <ul className="mt-2.5 divide-y divide-neutral-100 dark:divide-neutral-800/80">
+              {plan.mergedDocs.map((doc) => {
+                const checked = checkedList.includes(doc.key);
+                return (
+                  <li key={doc.key}>
+                    <label className="flex cursor-pointer items-start gap-2.5 py-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDocChecked(MASTER_SCOPE, doc.key)}
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-green-700 dark:border-neutral-600"
+                      />
+                      <span
+                        className={`text-sm leading-snug ${
+                          checked
+                            ? 'text-neutral-400 line-through dark:text-neutral-500'
+                            : 'font-medium text-neutral-900 dark:text-neutral-100'
+                        }`}
+                      >
+                        {doc.label}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <p className="mt-4 border-t border-neutral-200 pt-3 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+            {t(
+              'Pay statutory fees cashless inside ecitizen.go.ke only · Helpline: 1919',
+              'Lipa ada rasmi kupitia ecitizen.go.ke pekee · Msaada: 1919',
+            )}
+          </p>
+        </section>
       ) : (
         /* Active Visit Plan */
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -457,7 +610,7 @@ export const VisitPlannerPage: React.FC = () => {
                           ·
                         </span>
                         <span className="text-neutral-600 dark:text-neutral-400">
-                          {stop.stageLabel}
+                          {localizeStageLabel(stop.stageOrder, lang)}
                         </span>
                         {(stop.counterLabel || stop.floorWing) && (
                           <>
@@ -465,18 +618,38 @@ export const VisitPlannerPage: React.FC = () => {
                               ·
                             </span>
                             <span className="font-mono font-semibold text-green-700 dark:text-green-400">
-                              {stop.counterLabel ? `Counter ${stop.counterLabel}` : ''}
+                              {stop.counterLabel
+                                ? `${t('Counter', 'Kaunta')} ${stop.counterLabel}`
+                                : ''}
                               {stop.counterLabel && stop.floorWing ? ', ' : ''}
                               {stop.floorWing}
                             </span>
                           </>
                         )}
+                        {stop.status !== 'open' && (
+                          <>
+                            <span className="text-neutral-400" aria-hidden>
+                              ·
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                stop.status === 'unavailable'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {localizeDeskStatus(stop.status, lang)}
+                            </span>
+                          </>
+                        )}
                       </div>
                       <p className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
-                        {stop.agencyName}
+                        {lang === 'sw'
+                          ? AGENCIES_SW[stop.agencyId]?.name ?? stop.agencyName
+                          : stop.agencyName}
                       </p>
                       <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                        {stop.services.map((s) => s.name).join(' · ')}
+                        {stop.services.map((s) => localizeService(s, lang).name).join(' · ')}
                       </p>
                     </div>
                   </li>
@@ -507,6 +680,47 @@ export const VisitPlannerPage: React.FC = () => {
                       'Kulingana na Mkataba wa Huduma wa Huduma Kenya. Malipo yote ni ya mtandao kupitia eCitizen.',
                     )}
               </p>
+            </section>
+
+            {/* Day-of-Visit Coach */}
+            <section className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 dark:border-neutral-800 dark:bg-neutral-900/40">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+                {t('Day-of-Visit Coach', 'Mwongozo wa Siku ya Ziara')}
+              </h2>
+              <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                <li>
+                  <span className="font-semibold text-neutral-950 dark:text-white">
+                    {t('Arrive early:', 'Fika mapema:')}{' '}
+                  </span>
+                  {plan.services.some((s) => s.flags.needsBiometrics)
+                    ? t(
+                        'Your plan includes a biometrics/photo desk — arriving before 9:00 AM helps avoid long intake queues.',
+                        'Mpango wako una kaunta ya alama za vidole / picha — kufika kabla ya saa 3 asubuhi kunakusaidia kuepuka foleni ndefu.',
+                      )
+                    : t(
+                        'Standard weekday hours are Mon–Fri, 8:00 AM – 5:00 PM. Mid-morning is usually steadier after the opening rush.',
+                        'Saa za kazi ni Jumatatu–Ijumaa, saa 2 asubuhi – saa 11 jioni. Katikati ya asubuhi mara nyingi kuna nafuu kidogo.',
+                      )}
+                </li>
+                <li>
+                  <span className="font-semibold text-neutral-950 dark:text-white">
+                    {t('Follow stop order:', 'Fuata mpangilio wa kaunta:')}{' '}
+                  </span>
+                  {t(
+                    'Finish quick receipt/verification desks first, then move to longer or biometric counters.',
+                    'Maliza kaunta za haraka kwanza, kisha nenda kwenye kaunta za alama za vidole au huduma ndefu.',
+                  )}
+                </li>
+                <li>
+                  <span className="font-semibold text-neutral-950 dark:text-white">
+                    {t('Avoid brokers & cash:', 'Epuka madalali na pesa taslimu:')}{' '}
+                  </span>
+                  {t(
+                    'Pay official fees only inside ecitizen.go.ke via M-Pesa/bank. Never pay anyone outside a counter — report issues to 1919.',
+                    'Lipa ada rasmi pekee kupitia ecitizen.go.ke (M-Pesa/benki). Usilipe mtu yeyote nje ya kaunta — piga 1919 ukihitaji msaada.',
+                  )}
+                </li>
+              </ul>
             </section>
           </div>
 

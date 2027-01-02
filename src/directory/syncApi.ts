@@ -256,3 +256,50 @@ export async function fetchCmFeedback(): Promise<ChecklistFeedbackEntry[] | null
     return null;
   }
 }
+
+export async function clearCmFeedback(): Promise<
+  {ok: true} | {ok: false; error: string; unauthorized?: boolean}
+> {
+  try {
+    const res = await fetch('/api/directory/cm/feedback', {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const data = await safeJson<{error?: string}>(res);
+    if (res.status === 401) {
+      setCmToken(null);
+      return {ok: false, error: 'Session expired. Please sign in again.', unauthorized: true};
+    }
+    if (!res.ok) {
+      return {ok: false, error: data?.error || 'Could not clear server feedback.'};
+    }
+    return {ok: true};
+  } catch {
+    return {ok: false, error: 'Network error while clearing feedback.'};
+  }
+}
+
+export async function rotateCmPasscode(
+  currentPasscode: string,
+  newPasscode: string,
+): Promise<{ok: true} | {ok: false; error: string; unauthorized?: boolean}> {
+  try {
+    const res = await fetch('/api/directory/cm/passcode', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({currentPasscode, newPasscode}),
+    });
+    const data = await safeJson<{token?: string; error?: string}>(res);
+    if (res.status === 401 && !data?.error?.toLowerCase().includes('current passcode')) {
+      setCmToken(null);
+      return {ok: false, error: 'Session expired. Please sign in again.', unauthorized: true};
+    }
+    if (!res.ok) {
+      return {ok: false, error: data?.error || 'Could not update passcode.'};
+    }
+    if (data?.token) setCmToken(data.token);
+    return {ok: true};
+  } catch {
+    return {ok: false, error: 'Network error while updating passcode.'};
+  }
+}

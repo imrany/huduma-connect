@@ -8,7 +8,7 @@ import {
   DIRECTORY_SERVICES,
   type AgencyCategory,
 } from '../catalog.ts';
-import {localizeAgency, localizeCategory} from '../localize.ts';
+import {localizeAgency, localizeCategory, localizeDeskStatus} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -206,6 +206,10 @@ export const AgenciesPage: React.FC = () => {
                   const override = state.counterOverrides[ag.id];
                   const counterLabel = override?.counterNumber?.trim();
                   const floorLabel = override?.floorWing?.trim();
+                  const deskStatus =
+                    override?.status === 'busy' || override?.status === 'unavailable'
+                      ? override.status
+                      : 'open';
                   return (
                     <Link
                       key={ag.id}
@@ -226,6 +230,20 @@ export const AgenciesPage: React.FC = () => {
                                   {counterLabel ? `Counter ${counterLabel}` : ''}
                                   {counterLabel && floorLabel ? ', ' : ''}
                                   {floorLabel}
+                                </span>
+                              </>
+                            )}
+                            {deskStatus !== 'open' && (
+                              <>
+                                <span aria-hidden>·</span>
+                                <span
+                                  className={`font-semibold ${
+                                    deskStatus === 'unavailable'
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-amber-700 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {localizeDeskStatus(deskStatus, lang)}
                                 </span>
                               </>
                             )}

@@ -34,6 +34,7 @@ interface StoredCentreProfile {
 interface StoredCounterOverride {
   counterNumber: string;
   floorWing: string;
+  status?: 'open' | 'busy' | 'unavailable';
 }
 
 interface StoredPasscodeHash {
@@ -334,9 +335,12 @@ export function registerDirectoryRoutes(app: Express): void {
         if (!/^[a-z0-9_-]{1,40}$/i.test(agencyId)) continue;
         if (!value || typeof value !== 'object') continue;
         const v = value as Record<string, unknown>;
+        const status =
+          v.status === 'busy' || v.status === 'unavailable' ? v.status : 'open';
         sanitized[agencyId] = {
           counterNumber: cleanText(v.counterNumber, 30),
           floorWing: cleanText(v.floorWing, 80),
+          status,
         };
       }
       await setAppConfigValue(KEY_COUNTERS, JSON.stringify(sanitized));
@@ -414,4 +418,46 @@ export function registerDirectoryRoutes(app: Express): void {
       res.status(500).json({error: 'Could not clear feedback.'});
     }
   });
+
+  app.put(
+    '/api/directory/cm/passcode',
+    authLimiter,
+    requireCmAuth,
+    async (req: Request, res: Response) => {
+      try {
+        const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+        if (envPasscode) {
+          res.status(409).json({
+            error:
+              'Passcode is managed by the ADMIN_PASSCODE environment variable on the server.',
+          });
+          return;
+        }
+        const currentPasscode =
+          typeof req.body?.currentPasscode === 'string'
+            ? req.body.currentPasscode.trim()
+            : '';
+        const newPasscode =
+          typeof req.body?.newPasscode === 'string' ? req.body.newPasscode.trim() : '';
+        if (newPasscode.length < 6 || newPasscode.length > 128) {
+          res.status(400).json({error: 'New passcode must be between 6 and 128 characters.'});
+          return;
+        }
+        const cfg = await getAppConfigMap();
+        const claimed = safeParseJson<StoredPasscodeHash | null>(
+          cfg[KEY_CM_PASSCODE_HASH],
+          null,
+        );
+        if (claimed?.hash && !verifyPasscodeHash(currentPasscode, claimed)) {
+          res.status(401).json({error: 'Current passcode is incorrect.'});
+          return;
+        }
+        const hashed = hashPasscode(newPasscode);
+        await setAppConfigValue(KEY_CM_PASSCODE_HASH, JSON.stringify(hashed));
+        res.json({ok: true, token: signCmToken(), expiresInMs: TOKEN_TTL_MS});
+      } catch {
+        res.status(500).json({error: 'Could not update passcode.'});
+      }
+    },
+  );
 }

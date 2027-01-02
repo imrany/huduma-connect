@@ -17,7 +17,6 @@ import {useLanguage} from '../../context/LanguageContext.tsx';
 import {useToast} from '../../context/ToastContext.tsx';
 import {
   DIRECTORY_SERVICES,
-  formatServiceChecklistText,
   type DirectoryService,
 } from '../catalog.ts';
 import {
@@ -25,10 +24,16 @@ import {
   buildWhatsAppShareUrl,
   copyTextToClipboard,
 } from '../clipboard.ts';
-import {localizePaymentChannel, localizeService} from '../localize.ts';
+import {
+  formatLocalizedServiceChecklistText,
+  localizeDeskStatus,
+  localizePaymentChannel,
+  localizeService,
+} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 import {ReadAloudButton} from './ReadAloudButton.tsx';
 import {ReadinessCheck} from './ReadinessCheck.tsx';
+import {VisitWalkthrough} from './VisitWalkthrough.tsx';
 
 interface ServiceDetailDrawerProps {
   service: DirectoryService | null;
@@ -95,6 +100,10 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   const override = state.counterOverrides[service.agencyId];
   const counterLabel = override?.counterNumber?.trim() || '';
   const floorLabel = override?.floorWing?.trim() || '';
+  const deskStatus =
+    override?.status === 'busy' || override?.status === 'unavailable'
+      ? override.status
+      : 'open';
   const checkedCount = localized.requirements.filter((_, i) =>
     checkedList.includes(`r:${i}`),
   ).length;
@@ -103,10 +112,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
       ? Math.round((checkedCount / service.requirements.length) * 100)
       : 0;
 
-  const shareChecklistText = formatServiceChecklistText(
+  const shareChecklistText = formatLocalizedServiceChecklistText(
     service,
     state.centreProfile.centerName,
     counterLabel,
+    lang,
+    deskStatus,
   );
   const whatsappShareUrl = buildWhatsAppShareUrl(shareChecklistText);
   const smsShareUrl = buildSmsShareUrl(shareChecklistText);
@@ -200,6 +211,20 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                   <span className="font-medium text-neutral-800 dark:text-neutral-200">
                     {t('Counter', 'Kaunta')} {counterLabel}
                     {floorLabel ? ` (${floorLabel})` : ''}
+                  </span>
+                </>
+              )}
+              {deskStatus !== 'open' && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span
+                    className={`font-semibold ${
+                      deskStatus === 'unavailable'
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {localizeDeskStatus(deskStatus, lang)}
                   </span>
                 </>
               )}
@@ -411,6 +436,13 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               }}
             />
           </div>
+
+          {/* Step-by-step walkthrough & common pitfalls */}
+          <VisitWalkthrough
+            service={service}
+            counterLabel={counterLabel}
+            floorLabel={floorLabel}
+          />
 
           {/* Practical notes & readiness warnings */}
           {(localized.notes || notices.length > 0) && (

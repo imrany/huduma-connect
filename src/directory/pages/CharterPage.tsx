@@ -1,5 +1,5 @@
 import {Link} from '@tanstack/react-router';
-import {AlertTriangle, ExternalLink, Info, Phone, ShieldCheck} from 'lucide-react';
+import {AlertTriangle, ChevronDown, ExternalLink, Info, Phone, ShieldCheck} from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {
@@ -8,6 +8,9 @@ import {
   type CentreAdvisory,
 } from '../../lib/directoryLocalState.ts';
 import {HUDUMA_CHARTER_STANDARDS, HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
+import {EscalationHelper} from '../components/EscalationHelper.tsx';
+import {PaymentGuideCard} from '../components/PaymentGuideCard.tsx';
+import {CHARTER_FAQS} from '../guidance.ts';
 import {localizeCharterStandard} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
@@ -194,6 +197,11 @@ export const CharterPage: React.FC = () => {
         </section>
       </div>
 
+      {/* Step-by-step cashless eCitizen payment guide */}
+      <div id="ecitizen-payment" className="scroll-mt-24">
+        <PaymentGuideCard />
+      </div>
+
       {/* Today at this centre */}
       <section className="mt-10 border-t border-neutral-200 pt-8 dark:border-neutral-800">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -273,6 +281,41 @@ export const CharterPage: React.FC = () => {
             })}
           </div>
         )}
+      </section>
+
+      {/* Client-side Follow-Up & Escalation Note helper */}
+      <EscalationHelper />
+
+      {/* Common citizen questions (native <details> works even on older browsers) */}
+      <section className="mt-12 border-t border-neutral-200 pt-8 dark:border-neutral-800">
+        <div className="max-w-3xl">
+          <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
+            {t('Common Questions Before You Visit', 'Maswali ya Kawaida Kabla ya Ziara')}
+          </h2>
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+            {t(
+              'Straightforward answers to help you avoid wasted trips, delays, or unauthorized fees.',
+              'Majibu mafupi na ya moja kwa moja kukusaidia kuepuka safari zisizo na tija, ucheleweshaji, au ada zisizo rasmi.',
+            )}
+          </p>
+
+          <div className="mt-4 divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/60">
+            {CHARTER_FAQS.map((faq) => (
+              <details key={faq.id} className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-semibold text-neutral-950 hover:bg-neutral-50 dark:text-white dark:hover:bg-neutral-800/40">
+                  <span>{lang === 'sw' ? faq.qSw : faq.qEn}</span>
+                  <ChevronDown
+                    className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                    aria-hidden
+                  />
+                </summary>
+                <div className="px-5 pb-4 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  {lang === 'sw' ? faq.aSw : faq.aEn}
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
       </section>
     </div>
   );

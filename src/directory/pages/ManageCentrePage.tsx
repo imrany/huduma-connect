@@ -1,9 +1,10 @@
 import {useNavigate, useSearch} from '@tanstack/react-router';
-import {Download, Plus, RotateCcw, Trash2, Upload} from 'lucide-react';
+import {Download, KeyRound, Plus, RotateCcw, Trash2, Upload} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {useToast} from '../../context/ToastContext.tsx';
 import {
+  clearChecklistFeedback,
   readCentreAdvisories,
   readChecklistFeedback,
   subscribeCentreAdvisories,
@@ -18,7 +19,14 @@ import {DIRECTORY_AGENCIES, getServiceById} from '../catalog.ts';
 import {HUDUMA_CENTRE_PRESETS, findCentrePresetById} from '../centres.ts';
 import {CmSyncBar} from '../components/CmSyncBar.tsx';
 import {type DirectoryStateSnapshot, useDirectoryState} from '../store.ts';
-import {deleteCmAdvisory, getCmToken, pushCmAdvisory} from '../syncApi.ts';
+import {
+  clearCmFeedback,
+  deleteCmAdvisory,
+  getCmToken,
+  pushCmAdvisory,
+  rotateCmPasscode,
+  subscribeCmToken,
+} from '../syncApi.ts';
 
 type ManageTab = 'profile' | 'counters' | 'advisories' | 'feedback' | 'backup';
 
@@ -73,15 +81,66 @@ export const ManageCentrePage: React.FC = () => {
   // Reset confirmation (no window.confirm)
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [confirmClearFeedback, setConfirmClearFeedback] = useState(false);
+  const [clearingFeedback, setClearingFeedback] = useState(false);
+  const [isCmSignedIn, setIsCmSignedIn] = useState(() => Boolean(getCmToken()));
+  const [currentPasscode, setCurrentPasscode] = useState('');
+  const [newPasscode, setNewPasscode] = useState('');
+  const [rotatingPasscode, setRotatingPasscode] = useState(false);
 
   useEffect(() => {
     const unsubA = subscribeCentreAdvisories(() => setAdvisories(readCentreAdvisories()));
     const unsubF = subscribeChecklistFeedback(() => setFeedback(readChecklistFeedback()));
+    const unsubAuth = subscribeCmToken(() => setIsCmSignedIn(Boolean(getCmToken())));
     return () => {
       unsubA();
       unsubF();
+      unsubAuth();
     };
   }, []);
+
+  const handleClearFeedback = async () => {
+    setClearingFeedback(true);
+    try {
+      if (getCmToken()) {
+        const res = await clearCmFeedback();
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+      }
+      clearChecklistFeedback();
+      setConfirmClearFeedback(false);
+      toast.info(t('Feedback reports cleared.', 'Maoni yote yamefutwa.'));
+    } finally {
+      setClearingFeedback(false);
+    }
+  };
+
+  const handleRotatePasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPasscode.trim().length < 6) {
+      toast.error(
+        t('New passcode must be at least 6 characters.', 'Nenosiri jipya lazima liwe na angalau herufi 6.'),
+      );
+      return;
+    }
+    setRotatingPasscode(true);
+    try {
+      const res = await rotateCmPasscode(currentPasscode.trim(), newPasscode.trim());
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setCurrentPasscode('');
+      setNewPasscode('');
+      toast.success(
+        t('Centre Manager passcode updated.', 'Nenosiri la msimamizi limebadilishwa.'),
+      );
+    } finally {
+      setRotatingPasscode(false);
+    }
+  };
 
   const feedbackSummary = useMemo(
     () => summarizeChecklistFeedback(),
@@ -368,13 +427,20 @@ export const ManageCentrePage: React.FC = () => {
                 <thead>
                   <tr className="border-b border-neutral-200 bg-neutral-50 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
                     <th className="px-4 py-3">{t('Agency', 'Shirika')}</th>
-                    <th className="w-40 px-4 py-3">{t('Counter #', 'Namba ya Kaunta')}</th>
-                    <th className="w-56 px-4 py-3">{t('Floor / Wing', 'Ghorofa / Upande')}</th>
+                    <th className="w-36 px-4 py-3">{t('Counter #', 'Namba ya Kaunta')}</th>
+                    <th className="w-52 px-4 py-3">{t('Floor / Wing', 'Ghorofa / Upande')}</th>
+                    <th className="w-48 px-4 py-3">{t('Desk Status', 'Hali ya Kaunta')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
                   {DIRECTORY_AGENCIES.map((ag) => {
-                    const ov = state.counterOverrides[ag.id] ?? {counterNumber: '', floorWing: ''};
+                    const ov = state.counterOverrides[ag.id] ?? {
+                      counterNumber: '',
+                      floorWing: '',
+                      status: 'open' as const,
+                    };
+                    const currentStatus =
+                      ov.status === 'busy' || ov.status === 'unavailable' ? ov.status : 'open';
                     return (
                       <tr key={ag.id}>
                         <td className="px-4 py-2.5">
@@ -414,6 +480,31 @@ export const ManageCentrePage: React.FC = () => {
                             aria-label={`${ag.name} floor or wing`}
                             className="h-9 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
                           />
+                        </td>
+                        <td className="px-4 py-2">
+                          <select
+                            value={currentStatus}
+                            onChange={(e) =>
+                              updateCounterOverride(ag.id, {
+                                ...ov,
+                                status: e.target.value as 'open' | 'busy' | 'unavailable',
+                              })
+                            }
+                            aria-label={`${ag.name} desk status`}
+                            className={`h-9 w-full rounded-md border bg-white px-2 text-xs font-medium focus:border-neutral-950 focus:outline-none dark:bg-neutral-900 ${
+                              currentStatus === 'unavailable'
+                                ? 'border-red-300 text-red-700 dark:border-red-800 dark:text-red-300'
+                                : currentStatus === 'busy'
+                                  ? 'border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300'
+                                  : 'border-neutral-300 text-neutral-900 dark:border-neutral-700 dark:text-white'
+                            }`}
+                          >
+                            <option value="open">{t('Open', 'Wazi')}</option>
+                            <option value="busy">{t('Busy', 'Foleni kubwa')}</option>
+                            <option value="unavailable">
+                              {t('Temporarily unavailable', 'Imesitishwa kwa muda')}
+                            </option>
+                          </select>
                         </td>
                       </tr>
                     );
@@ -566,15 +657,52 @@ export const ManageCentrePage: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={feedback.length === 0}
-                onClick={handleExportFeedbackCsv}
-                className={`inline-flex h-9 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{t('Export CSV', 'Pakua CSV')}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={feedback.length === 0}
+                  onClick={handleExportFeedbackCsv}
+                  className={`inline-flex h-9 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t('Export CSV', 'Pakua CSV')}</span>
+                </button>
+
+                {feedback.length > 0 && !confirmClearFeedback && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearFeedback(true)}
+                    className={`inline-flex h-9 items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/40 ${FOCUS}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{t('Clear feedback', 'Futa maoni')}</span>
+                  </button>
+                )}
+
+                {confirmClearFeedback && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={clearingFeedback}
+                      onClick={() => void handleClearFeedback()}
+                      className={`inline-flex h-9 items-center gap-2 rounded-lg bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 ${FOCUS}`}
+                    >
+                      <span>
+                        {clearingFeedback
+                          ? t('Clearing…', 'Inafuta…')
+                          : t('Confirm clear', 'Thibitisha kufuta')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearFeedback(false)}
+                      className="h-9 rounded-lg px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                    >
+                      {t('Cancel', 'Ghairi')}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {feedback.length === 0 ? (
@@ -655,6 +783,67 @@ export const ManageCentrePage: React.FC = () => {
                 />
               </div>
             </div>
+
+            {isCmSignedIn && (
+              <form
+                onSubmit={(e) => void handleRotatePasscode(e)}
+                className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900/60"
+              >
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-neutral-600 dark:text-neutral-400" aria-hidden />
+                  <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+                    {t('Change Centre Manager Passcode', 'Badilisha Nenosiri la Msimamizi')}
+                  </h2>
+                </div>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  {t(
+                    'Rotate the shared server passcode used to publish live counter numbers, statuses, and notices.',
+                    'Badilisha nenosiri linalotumika kuchapisha namba za kaunta, hali, na matangazo.',
+                  )}
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      {t('Current passcode', 'Nenosiri la sasa')}
+                    </span>
+                    <input
+                      type="password"
+                      required
+                      value={currentPasscode}
+                      onChange={(e) => setCurrentPasscode(e.target.value)}
+                      autoComplete="current-password"
+                      className="mt-1 h-9 w-full rounded-lg border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      {t('New passcode (min 6 chars)', 'Nenosiri jipya (angalau herufi 6)')}
+                    </span>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newPasscode}
+                      onChange={(e) => setNewPasscode(e.target.value)}
+                      autoComplete="new-password"
+                      className="mt-1 h-9 w-full rounded-lg border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={rotatingPasscode}
+                  className={`inline-flex h-9 items-center gap-2 rounded-lg bg-neutral-950 px-4 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>
+                    {rotatingPasscode
+                      ? t('Updating…', 'Inasasisha…')
+                      : t('Update Passcode', 'Sasisha Nenosiri')}
+                  </span>
+                </button>
+              </form>
+            )}
 
             <div className="rounded-xl border border-red-200 bg-red-50/50 p-5 dark:border-red-900/60 dark:bg-red-950/20">
               <h2 className="font-display text-base font-bold text-red-900 dark:text-red-200">

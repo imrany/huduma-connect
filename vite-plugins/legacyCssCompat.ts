@@ -374,14 +374,37 @@ export async function transformCssForLegacyBrowsers(rawCss: string, from?: strin
 }
 
 export function legacyCssCompatPlugin(): VitePlugin {
+  let isBuild = true;
   return {
     name: 'huduma-legacy-css-compat',
-    apply: 'build',
     enforce: 'post',
+    configResolved(config) {
+      isBuild = config.command === 'build';
+    },
+    async transform(code, id) {
+      if (isBuild) return null;
+      const cleanId = id.split('?')[0];
+      if (!cleanId.endsWith('.css')) return null;
+      // Only transform raw CSS; skip Vite JS-wrapped CSS modules.
+      const trimmed = code.trimStart();
+      if (
+        !trimmed ||
+        trimmed.includes('__vite__css') ||
+        trimmed.startsWith('import ') ||
+        trimmed.startsWith('export ')
+      ) {
+        return null;
+      }
+      const transformed = await transformCssForLegacyBrowsers(code, cleanId);
+      return {code: transformed, map: null};
+    },
     async generateBundle(_options, bundle) {
       for (const [fileName, asset] of Object.entries(bundle)) {
         if (asset.type !== 'asset' || !fileName.endsWith('.css')) continue;
-        const source = typeof asset.source === 'string' ? asset.source : Buffer.from(asset.source).toString('utf8');
+        const source =
+          typeof asset.source === 'string'
+            ? asset.source
+            : Buffer.from(asset.source).toString('utf8');
         const transformed = await transformCssForLegacyBrowsers(source, fileName);
         asset.source = transformed;
       }

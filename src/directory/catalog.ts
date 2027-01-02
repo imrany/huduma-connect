@@ -82,9 +82,12 @@ export interface LifeEventBundle {
   serviceIds: string[];
 }
 
+export type DeskStatus = 'open' | 'busy' | 'unavailable';
+
 export interface CounterOverride {
   counterNumber: string;
   floorWing: string;
+  status?: DeskStatus;
 }
 
 export interface MergedDocumentItem {
@@ -102,6 +105,7 @@ export interface CombinedVisitPlan {
     agencyName: string;
     counterLabel: string;
     floorWing: string;
+    status: DeskStatus;
     stageLabel: string;
     stageOrder: number;
     services: DirectoryService[];
@@ -551,6 +555,9 @@ export function buildCombinedVisitPlan(
         agencyName: first.agencyName,
         counterLabel: override?.counterNumber?.trim() || '',
         floorWing: override?.floorWing?.trim() || '',
+        status: (override?.status === 'busy' || override?.status === 'unavailable'
+          ? override.status
+          : 'open') as DeskStatus,
         stageLabel,
         stageOrder,
         services: list,
