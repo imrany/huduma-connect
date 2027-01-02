@@ -136,17 +136,26 @@ export function formatLocalizedVisitChecklistText(
   centreName = 'Huduma Centre',
   lang: Language = 'en',
 ): string {
-  const subtotalText =
+  const feeSummary =
     plan.knownTotalKsh > 0
-      ? `Ksh ${plan.knownTotalKsh.toLocaleString()}`
-      : lang === 'sw'
-        ? 'Bure'
-        : 'Free';
-  const variableText = plan.hasVariableFees
-    ? lang === 'sw'
-      ? ' (+ ada zinazobadilika za eCitizen)'
-      : ' (+ variable eCitizen fees)'
-    : '';
+      ? `Ksh ${plan.knownTotalKsh.toLocaleString()}${
+          plan.hasVariableFees
+            ? lang === 'sw'
+              ? ' (+ ada za eCitizen)'
+              : ' (+ eCitizen schedule fees)'
+            : ''
+        }`
+      : plan.hasVariableFees
+        ? lang === 'sw'
+          ? 'Inabadilika (hakiki ankara kwenye eCitizen)'
+          : 'Varies (verify exact invoice on eCitizen)'
+        : lang === 'sw'
+          ? 'Bure'
+          : 'Free';
+
+  const mappedCounters = plan.orderedStops.filter(
+    (stop) => Boolean(stop.counterLabel) || stop.status !== 'open',
+  );
 
   const lines = [
     lang === 'sw'
@@ -158,9 +167,9 @@ export function formatLocalizedVisitChecklistText(
       return `• ${s.name} (${s.agencyCode}) — ${s.fee}`;
     }),
     '',
-    `${lang === 'sw' ? 'Jumla ya ada rasmi inayojulikana' : 'Known official fee subtotal'}: ${subtotalText}${variableText}`,
+    `${lang === 'sw' ? 'Makadirio ya ada rasmi' : 'Indicative official fee subtotal'}: ${feeSummary}`,
     '',
-    lang === 'sw' ? 'Nyaraka kuu za kubeba:' : 'Master documents to carry:',
+    lang === 'sw' ? 'Nyaraka za kubeba:' : 'Documents to carry:',
     ...plan.mergedDocs.map((d) => {
       const sharedNote =
         d.services.length > 1
@@ -170,25 +179,33 @@ export function formatLocalizedVisitChecklistText(
           : '';
       return `- [ ] ${d.label}${sharedNote}`;
     }),
-    '',
-    lang === 'sw' ? 'Mpangilio unaopendekezwa wa kaunta:' : 'Suggested counter order:',
-    ...plan.orderedStops.map((stop, idx) => {
-      const agSw = lang === 'sw' ? AGENCIES_SW[stop.agencyId]?.name : undefined;
-      const counterPart = stop.counterLabel
-        ? lang === 'sw'
-          ? ` — Kaunta ${stop.counterLabel}`
-          : ` — Counter ${stop.counterLabel}`
-        : '';
-      const statusPart =
-        stop.status && stop.status !== 'open'
-          ? ` [${localizeDeskStatus(stop.status, lang)}]`
+  ];
+
+  if (mappedCounters.length > 0) {
+    lines.push(
+      '',
+      lang === 'sw' ? 'Maelezo ya kaunta kituoni:' : 'Desk notes at this centre:',
+      ...mappedCounters.map((stop) => {
+        const agSw = lang === 'sw' ? AGENCIES_SW[stop.agencyId]?.name : undefined;
+        const counterPart = stop.counterLabel
+          ? lang === 'sw'
+            ? ` — Kaunta ${stop.counterLabel}`
+            : ` — Counter ${stop.counterLabel}`
           : '';
-      return `${idx + 1}. ${agSw ?? stop.agencyName}${counterPart}${statusPart}`;
-    }),
+        const statusPart =
+          stop.status && stop.status !== 'open'
+            ? ` [${localizeDeskStatus(stop.status, lang)}]`
+            : '';
+        return `• ${agSw ?? stop.agencyName}${counterPart}${statusPart}`;
+      }),
+    );
+  }
+
+  lines.push(
     '',
     lang === 'sw'
       ? 'Malipo ni ya mtandao pekee kupitia eCitizen. Msaada: 1919.'
       : 'Payments are cashless via eCitizen. Helpline: 1919.',
-  ];
+  );
   return lines.join('\n');
 }

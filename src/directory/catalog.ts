@@ -398,22 +398,6 @@ export const LIFE_EVENT_BUNDLES: readonly LifeEventBundle[] = [
     subtitleSw: 'Usajili wa biashara, KRA PIN na Tax Compliance',
     serviceIds: ['brs-name-search', 'kra-pin-new', 'kra-tcc'],
   },
-  {
-    id: 'family-health',
-    titleEn: 'Newborn & Family Pack',
-    titleSw: 'Familia na Mtoto Mchanga',
-    subtitleEn: 'Birth Certificate application & adding dependents on SHA',
-    subtitleSw: 'Cheti cha kuzaliwa na kuongeza tegemezi SHA',
-    serviceIds: ['crs-birth', 'sha-dependents'],
-  },
-  {
-    id: 'vehicle-travel',
-    titleEn: 'Vehicle & Travel Ready',
-    titleSw: 'Gari na Safari',
-    subtitleEn: 'e-Passport application, Smart DL renewal & motor vehicle search',
-    subtitleSw: 'Pasipoti, leseni mpya na ukaguzi wa gari',
-    serviceIds: ['imm-new-passport', 'ntsa-dl-renewal', 'ntsa-vehicle-search'],
-  },
 ];
 
 export function getServiceById(id: string | null | undefined): DirectoryService | undefined {
@@ -607,22 +591,23 @@ export function formatVisitChecklistText(
   plan: CombinedVisitPlan,
   centreName = 'Huduma Centre',
 ): string {
+  const feeSummary =
+    plan.knownTotalKsh > 0
+      ? `Ksh ${plan.knownTotalKsh.toLocaleString()}${plan.hasVariableFees ? ' + eCitizen schedule fees' : ''}`
+      : plan.hasVariableFees
+        ? 'Varies (verify exact invoice on eCitizen)'
+        : 'Free';
+
   const lines = [
     `*Huduma Guide — Visit Checklist (${centreName})*`,
     `Services (${plan.services.length}):`,
     ...plan.services.map((s) => `• ${s.name} (${s.agencyCode}) — ${s.fee}`),
     '',
-    `Known official fee subtotal: ${plan.knownTotalKsh > 0 ? `Ksh ${plan.knownTotalKsh.toLocaleString()}` : 'Free'}${plan.hasVariableFees ? ' (+ variable eCitizen fees)' : ''}`,
+    `Indicative official fee subtotal: ${feeSummary}`,
     '',
-    'Master documents to carry:',
+    'Documents to carry:',
     ...plan.mergedDocs.map(
       (d) => `- [ ] ${d.label}${d.services.length > 1 ? ` (for ${d.services.length} services)` : ''}`,
-    ),
-    '',
-    'Suggested counter order:',
-    ...plan.orderedStops.map(
-      (stop, idx) =>
-        `${idx + 1}. ${stop.agencyName}${stop.counterLabel ? ` — Counter ${stop.counterLabel}` : ''}`,
     ),
     '',
     'Payments are cashless via eCitizen. Helpline: 1919.',

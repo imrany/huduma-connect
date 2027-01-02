@@ -51,11 +51,11 @@ export const CHARTER_STANDARDS_SW: Record<string, TranslatedCharterRow> = {
     channel: 'Simu · 1919',
   },
   'digital-inquiry': {
-    category: 'Barua pepe, WhatsApp & mitandao',
-    requirement: 'Tuma swali kupitia barua pepe, WhatsApp, X, Facebook au Huduma Guide',
+    category: 'Barua pepe & mitandao rasmi',
+    requirement: 'Tuma swali kupitia barua pepe, WhatsApp au akaunti rasmi za Huduma Kenya',
     timeline: 'Ndani ya siku 1 ya kazi',
     fee: 'Bure',
-    channel: 'Dijitali · Huduma Guide',
+    channel: 'Njia rasmi za mtandao',
   },
   letters: {
     category: 'Barua rasmi',
@@ -69,7 +69,7 @@ export const CHARTER_STANDARDS_SW: Record<string, TranslatedCharterRow> = {
     requirement: 'Ripoti ya mdomo au maandishi (taja kaunta, tarehe na maelezo ya tatizo)',
     timeline: 'Kukiri: siku 3 · Kutatuliwa: siku 14 za kazi',
     fee: 'Bure',
-    channel: 'Sanduku la maoni / 1919 / Kituo',
+    channel: 'Dawati la Customer Care / 1919',
   },
   ati: {
     category: 'Maombi ya kupata taarifa',

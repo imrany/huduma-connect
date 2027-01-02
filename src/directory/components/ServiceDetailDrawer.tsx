@@ -35,8 +35,6 @@ import {
 } from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 import {ReadAloudButton} from './ReadAloudButton.tsx';
-import {ReadinessCheck} from './ReadinessCheck.tsx';
-import {VisitWalkthrough} from './VisitWalkthrough.tsx';
 
 interface ServiceDetailDrawerProps {
   service: DirectoryService | null;
@@ -452,83 +450,36 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </ul>
           </section>
 
-          {/* Collapsible secondary guidance sections (progressive disclosure) */}
+          {/* Single concise guidance block & collapsible extras */}
           <div className="mt-7 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-            {/* 1. Walkthrough & notes */}
-            <details className="group">
-              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
-                <span>
-                  {t(
-                    'Step-by-step visit guide & notes',
-                    'Mwongozo wa hatua kwa hatua na maelezo',
-                  )}
-                </span>
-                <ChevronDown
-                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+            {/* 1. Concise practical notes (no duplicate steps/quizzes) */}
+            <section className="py-4">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
+                <AlertCircle
+                  className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
                   aria-hidden
                 />
-              </summary>
-              <div className="pb-5">
-                <VisitWalkthrough
-                  service={service}
-                  counterLabel={counterLabel}
-                  floorLabel={floorLabel}
-                />
-                {(localized.notes || notices.length > 0) && (
-                  <section className="mt-5 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
-                      <AlertCircle
-                        className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
-                        aria-hidden
-                      />
-                      <span>{t('Before you leave home', 'Kabla ya kuondoka nyumbani')}</span>
-                    </div>
-                    <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                      {localized.notes && <li>· {localized.notes}</li>}
-                      {notices.map((n) => (
-                        <li key={n}>· {n}</li>
-                      ))}
-                      <li>
-                        · {t('Typical hours:', 'Saa za kazi:')} {localized.typicalHours}
-                      </li>
-                    </ul>
-                  </section>
+                <span>{t('Before you go', 'Kabla ya kuondoka')}</span>
+              </div>
+              <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                {counterLabel && (
+                  <li className="font-medium text-emerald-700 dark:text-emerald-400">
+                    · {t('Desk location:', 'Mahali pa kaunta:')}{' '}
+                    {t('Counter', 'Kaunta')} {counterLabel}
+                    {floorLabel ? ` (${floorLabel})` : ''}
+                  </li>
                 )}
-              </div>
-            </details>
+                {localized.notes && <li>· {localized.notes}</li>}
+                {notices.map((n) => (
+                  <li key={n}>· {n}</li>
+                ))}
+                <li>
+                  · {t('Typical agency hours:', 'Saa za kazi:')} {localized.typicalHours}
+                </li>
+              </ul>
+            </section>
 
-            {/* 2. Pre-queue readiness check */}
-            <details className="group">
-              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
-                <span>
-                  {t('Am I ready to queue? (self-check)', 'Niko tayari kwa foleni? (ukaguzi)')}
-                </span>
-                <ChevronDown
-                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
-                  aria-hidden
-                />
-              </summary>
-              <div className="pb-5">
-                <ReadinessCheck
-                  compact
-                  scopeKey={`svc:${service.id}`}
-                  input={{
-                    needsPoliceAbstract: service.docTags.includes('Police Abstract'),
-                    needsEcitizenFirst:
-                      service.flags.needsCashlessEcitizen || service.flags.needsPrebooking,
-                    needsOriginalId:
-                      service.docTags.includes('Original ID') ||
-                      service.docTags.includes('Birth Certificate'),
-                    needsPhotocopy: service.flags.needsPhotocopy,
-                    needsPhoneEmail: service.docTags.includes('Phone / Email'),
-                    needsBiometrics: service.flags.needsBiometrics,
-                    noDocsNeeded: service.id === 'care-inquiry',
-                  }}
-                />
-              </div>
-            </details>
-
-            {/* 3. Report missing item or outdated fee */}
+            {/* 2. Report missing item or outdated fee */}
             <details className="group print:hidden">
               <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
                 <span>

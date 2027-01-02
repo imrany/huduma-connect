@@ -1,5 +1,5 @@
 import {Link} from '@tanstack/react-router';
-import {AlertTriangle, ChevronDown, ExternalLink, Info, Phone, ShieldCheck} from 'lucide-react';
+import {AlertTriangle, ChevronDown, ExternalLink, Info, Phone} from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {
@@ -44,8 +44,8 @@ export const CharterPage: React.FC = () => {
         </h1>
         <p className="mt-2 max-w-2xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
           {t(
-            'Official Huduma Kenya response-time standards, cashless payment guidance, verified contact channels, and today’s centre notices.',
-            'Viwango rasmi vya muda wa huduma vya Huduma Kenya, mwongozo wa malipo ya mtandao, njia rasmi za mawasiliano, na taarifa za leo za kituo.',
+            'Official Huduma Kenya response-time standards, cashless eCitizen payment steps, contact channels, and centre notices.',
+            'Viwango rasmi vya muda wa huduma vya Huduma Kenya, hatua za malipo ya eCitizen, njia rasmi za mawasiliano, na taarifa za kituo.',
           )}
         </p>
       </div>
@@ -128,111 +128,74 @@ export const CharterPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Contact channels & Cashless rule */}
-      <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900/60">
-          <div className="flex items-center gap-2 text-neutral-950 dark:text-white">
-            <Phone className="h-4 w-4" aria-hidden />
-            <h2 className="font-display text-base font-bold">
-              {t('Official Contact Channels', 'Njia Rasmi za Mawasiliano')}
-            </h2>
+      {/* Official contact channels */}
+      <section className="mt-10 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900/60">
+        <div className="flex items-center gap-2 text-neutral-950 dark:text-white">
+          <Phone className="h-4 w-4" aria-hidden />
+          <h2 className="font-display text-base font-bold">
+            {t('Official Contact Channels', 'Njia Rasmi za Mawasiliano')}
+          </h2>
+        </div>
+        <dl className="mt-4 grid grid-cols-1 gap-x-8 divide-y divide-neutral-100 text-sm sm:grid-cols-2 sm:divide-y-0 dark:divide-neutral-800">
+          <div className="flex items-center justify-between gap-4 border-b border-neutral-100 py-2.5 dark:border-neutral-800">
+            <dt className="text-neutral-600 dark:text-neutral-400">
+              {t('National Helpline', 'Namba ya Msaada')}
+            </dt>
+            <dd>
+              <a
+                href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline}`}
+                className="font-mono font-bold tabular-nums text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+              >
+                {HUDUMA_CONTACT_CHANNELS.helpline}
+              </a>
+            </dd>
           </div>
-          <dl className="mt-4 divide-y divide-neutral-100 text-sm dark:divide-neutral-800">
-            <div className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-neutral-600 dark:text-neutral-400">
-                {t('National Helpline', 'Namba ya Msaada')}
-              </dt>
-              <dd>
-                <a
-                  href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline}`}
-                  className="font-mono font-bold tabular-nums text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
-                >
-                  {HUDUMA_CONTACT_CHANNELS.helpline}
-                </a>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-neutral-600 dark:text-neutral-400">WhatsApp</dt>
-              <dd className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
-                {HUDUMA_CONTACT_CHANNELS.whatsapp}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-neutral-600 dark:text-neutral-400">
-                {t('Official Payment Portal', 'Tovuti Rasmi ya Malipo')}
-              </dt>
-              <dd>
-                <a
-                  href={HUDUMA_CONTACT_CHANNELS.portal}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
-                >
-                  <span>ecitizen.go.ke</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                </a>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 py-2.5">
-              <dt className="text-neutral-600 dark:text-neutral-400">Huduma Kenya</dt>
-              <dd>
-                <a
-                  href={HUDUMA_CONTACT_CHANNELS.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
-                >
-                  <span>hudumakenya.go.ke</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                </a>
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <dt className="text-neutral-600 dark:text-neutral-400">
-                {t('Standard Hours', 'Saa za Kazi')}
-              </dt>
-              <dd className="text-xs font-medium text-neutral-900 dark:text-neutral-200">
-                {state.centreProfile.serviceHours || HUDUMA_CONTACT_CHANNELS.hours}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/40">
-          <div className="flex items-center gap-2 text-neutral-950 dark:text-white">
-            <ShieldCheck className="h-4 w-4 text-green-700 dark:text-green-400" aria-hidden />
-            <h2 className="font-display text-base font-bold">
-              {t('Cashless & Zero-Middlemen Policy', 'Sera ya Kutolipa Taslimu na Bila Madalali')}
-            </h2>
+          <div className="flex items-center justify-between gap-4 border-b border-neutral-100 py-2.5 dark:border-neutral-800">
+            <dt className="text-neutral-600 dark:text-neutral-400">WhatsApp</dt>
+            <dd className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
+              {HUDUMA_CONTACT_CHANNELS.whatsapp}
+            </dd>
           </div>
-          <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-            <li>
-              {t(
-                'All statutory fees are paid cashless through eCitizen (M-Pesa, card, or authorised bank slip). Never hand cash to any person at or outside a counter.',
-                'Ada zote za kiserikali zinalipwa kidijitali kupitia eCitizen (M-Pesa, kadi au benki). Usimpe mtu yeyote pesa taslimu.',
-              )}
-            </li>
-            <li>
-              {t(
-                'Huduma Centre guidance, reception inquiries, and Service Delivery Charter checklists are completely free.',
-                'Mwongozo wa mapokezi na orodha za mahitaji ya Huduma Kenya ni bure kabisa.',
-              )}
-            </li>
-            <li>
-              {t(
-                'Carry original identification documents plus clear photocopies whenever listed in the requirement checklist.',
-                'Beba nyaraka halisi pamoja na fotokopi safi kila zinapotajwa kwenye orodha ya mahitaji.',
-              )}
-            </li>
-            <li>
-              {t(
-                'Report delays, missing notices, or irregular requests to the Centre Manager desk or dial 1919.',
-                'Ripoti ucheleweshaji au maombi yasiyo rasmi kwa Meneja wa Kituo au piga 1919.',
-              )}
-            </li>
-          </ul>
-        </section>
-      </div>
+          <div className="flex items-center justify-between gap-4 border-b border-neutral-100 py-2.5 dark:border-neutral-800">
+            <dt className="text-neutral-600 dark:text-neutral-400">
+              {t('Official Payment Portal', 'Tovuti Rasmi ya Malipo')}
+            </dt>
+            <dd>
+              <a
+                href={HUDUMA_CONTACT_CHANNELS.portal}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+              >
+                <span>ecitizen.go.ke</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+              </a>
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 border-b border-neutral-100 py-2.5 dark:border-neutral-800">
+            <dt className="text-neutral-600 dark:text-neutral-400">Huduma Kenya</dt>
+            <dd>
+              <a
+                href={HUDUMA_CONTACT_CHANNELS.website}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+              >
+                <span>hudumakenya.go.ke</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+              </a>
+            </dd>
+          </div>
+          <div className="flex flex-col gap-1 py-2.5 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+            <dt className="text-neutral-600 dark:text-neutral-400">
+              {t('Standard Hours', 'Saa za Kazi')}
+            </dt>
+            <dd className="text-xs font-medium text-neutral-900 dark:text-neutral-200">
+              {state.centreProfile.serviceHours || HUDUMA_CONTACT_CHANNELS.hours}
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       {/* Step-by-step cashless eCitizen payment guide */}
       <div id="ecitizen-payment" className="scroll-mt-24">
@@ -320,8 +283,24 @@ export const CharterPage: React.FC = () => {
         )}
       </section>
 
-      {/* Client-side Follow-Up & Escalation Note helper */}
-      <EscalationHelper />
+      {/* Collapsible Follow-Up & Escalation Note helper */}
+      <details className="group mt-10 rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/60">
+        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-6 py-3.5 text-sm font-bold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+          <span>
+            {t(
+              'Need to report a delay or prepare a follow-up note?',
+              'Je, unahitaji kuripoti ucheleweshaji au kuandaa ujumbe wa ufuatiliaji?',
+            )}
+          </span>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </summary>
+        <div className="border-t border-neutral-100 px-6 pb-6 pt-2 dark:border-neutral-800 [&>section]:mt-2 [&>section]:border-0 [&>section]:p-0">
+          <EscalationHelper />
+        </div>
+      </details>
 
       {/* Common citizen questions (native <details> works even on older browsers) */}
       <section className="mt-12 border-t border-neutral-200 pt-8 dark:border-neutral-800">

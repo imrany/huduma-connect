@@ -34,7 +34,6 @@ import {
   ALL_DOC_TAGS,
   DIRECTORY_AGENCIES,
   DIRECTORY_SERVICES,
-  LIFE_EVENT_BUNDLES,
   getServiceById,
   searchDirectoryServices,
   type AgencyCategory,
@@ -80,7 +79,6 @@ export const DirectoryHomePage: React.FC = () => {
   const {
     state,
     toggleBagService,
-    addBagServices,
     recordSearch,
     updateCentreProfile,
     setThemeMode,
@@ -341,19 +339,6 @@ export const DirectoryHomePage: React.FC = () => {
         : null,
     [selectedAgency],
   );
-
-  const handleApplyBundle = (bundleId: string) => {
-    const bundle = LIFE_EVENT_BUNDLES.find((b) => b.id === bundleId);
-    if (!bundle) return;
-    addBagServices(bundle.serviceIds);
-    toast.success(
-      t(
-        `Added ${bundle.serviceIds.length} services to your Visit Bag.`,
-        `Huduma ${bundle.serviceIds.length} zimeongezwa kwenye Mfuko wa Ziara.`,
-      ),
-    );
-    void navigate({to: '/visit'});
-  };
 
   const handleHeroSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -693,8 +678,8 @@ export const DirectoryHomePage: React.FC = () => {
 
           <p className="mt-3.5 max-w-xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
             {t(
-              'Check required documents, official cashless eCitizen fees, and counter turnaround times across all 14 government agencies — zero guesswork.',
-              'Angalia nyaraka zinazohitajika, ada rasmi za eCitizen, na muda wa kaunta kwa mashirika yote 14 ya serikali.',
+              'Check required documents, indicative official fees, and typical timelines before you visit.',
+              'Angalia nyaraka zinazohitajika, makadirio ya ada rasmi, na muda wa huduma kabla ya safari.',
             )}
           </p>
 
@@ -861,11 +846,7 @@ export const DirectoryHomePage: React.FC = () => {
               className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"
             />
             <div className="absolute inset-x-0 bottom-0 p-6 text-white">
-              <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-white/80">
-                {DIRECTORY_SERVICES.length} {t('services', 'huduma')} · {DIRECTORY_AGENCIES.length}{' '}
-                {t('agencies', 'mashirika')} · {t('Cashless via eCitizen', 'Malipo ya eCitizen')}
-              </p>
-              <p className="mt-1 font-display text-lg font-bold text-white">
+              <p className="font-display text-lg font-bold text-white">
                 {state.centreProfile.centerName}
               </p>
               {state.centreProfile.serviceHours && (
@@ -922,12 +903,12 @@ export const DirectoryHomePage: React.FC = () => {
         if (disrupted.length === 0) return null;
         return (
           <section
-            aria-label={t('Live desk status updates', 'Hali ya kaunta kwa sasa')}
+            aria-label={t('Centre desk notices', 'Taarifa za kaunta')}
             className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30"
           >
             <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>{t('Desk status:', 'Hali ya kaunta:')}</span>
+              <span>{t('Desk notices:', 'Taarifa za kaunta:')}</span>
             </span>
             {disrupted.map(({ag, status, counter}) => (
               <button
@@ -1203,11 +1184,10 @@ export const DirectoryHomePage: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="mt-6">
-                    {/* Hairline unboxed Key Facts Row */}
-                    <div className="flex items-baseline justify-between gap-3 border-t border-neutral-100 pt-4 text-xs dark:border-neutral-800/80">
+                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-neutral-100 pt-4 dark:border-neutral-800/80">
+                    <div className="min-w-0">
                       <span
-                        className={`font-mono text-sm font-bold tabular-nums ${
+                        className={`block font-mono text-sm font-bold tabular-nums ${
                           svc.feeKind === 'free'
                             ? 'text-emerald-700 dark:text-emerald-400'
                             : 'text-neutral-950 dark:text-white'
@@ -1215,44 +1195,27 @@ export const DirectoryHomePage: React.FC = () => {
                       >
                         {svc.fee}
                       </span>
-                      <span className="truncate text-neutral-500 dark:text-neutral-400">
-                        {svc.timeline}
-                        <span className="mx-1.5 text-neutral-300 dark:text-neutral-700" aria-hidden>
-                          ·
-                        </span>
-                        <span className="font-mono tabular-nums">
-                          {svc.requirements.length} {t('docs', 'nyaraka')}
-                        </span>
+                      <span className="mt-0.5 block truncate text-xs text-neutral-500 dark:text-neutral-400">
+                        {svc.timeline} · {svc.requirements.length} {t('docs', 'nyaraka')}
                       </span>
                     </div>
 
-                    {/* Clean Actions */}
-                    <div className="mt-4 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openService(svc.id)}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-neutral-950 transition-colors hover:text-red-600 dark:text-neutral-100 dark:hover:text-red-400"
-                      >
-                        <span>{t('What to bring', 'Nyaraka zinazohitajika')}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleBagService(svc.id)}
-                        className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
-                          inBag
-                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                            : 'bg-neutral-100 text-neutral-900 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700'
-                        }`}
-                      >
-                        {inBag ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden />
-                        ) : (
-                          <Plus className="h-3.5 w-3.5" aria-hidden />
-                        )}
-                        <span>{inBag ? t('Saved', 'Imepakiwa') : t('Save', 'Ongeza')}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleBagService(svc.id)}
+                      className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
+                        inBag
+                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'bg-neutral-100 text-neutral-900 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700'
+                      }`}
+                    >
+                      {inBag ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                      <span>{inBag ? t('Saved', 'Imepakiwa') : t('Save', 'Ongeza')}</span>
+                    </button>
                   </div>
                 </article>
               );
@@ -1375,69 +1338,12 @@ export const DirectoryHomePage: React.FC = () => {
         )}
       </section>
 
-      {/* Guided Situation Finder & Multi-Service Bundles */}
+      {/* Guided Situation Finder */}
       <div
         id="help-find-section"
         className="mt-14 scroll-mt-24 border-t border-neutral-200/80 pt-10 dark:border-neutral-800"
       >
-        <SituationFinder
-          onOpenService={openService}
-          onAddBundleServices={(ids) => {
-            addBagServices(ids);
-            toast.success(
-              t(
-                `Added ${ids.length} services to your Visit Bag.`,
-                `Huduma ${ids.length} zimeongezwa kwenye Mfuko wa Ziara.`,
-              ),
-            );
-            void navigate({to: '/visit'});
-          }}
-        />
-
-        <section className="mt-10">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
-                {t('Ready-made visit bundles', 'Vifurushi vya kawaida vya ziara')}
-              </h2>
-              <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                {t(
-                  'Going for multiple things? Tap a bundle to combine them into one checklist.',
-                  'Unaenda kwa huduma kadhaa? Chagua kifurushi kuziunganisha kwenye orodha moja.',
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {LIFE_EVENT_BUNDLES.map((bundle) => (
-              <button
-                key={bundle.id}
-                type="button"
-                onClick={() => handleApplyBundle(bundle.id)}
-                className="group flex flex-col justify-between rounded-2xl border border-neutral-200/80 bg-white p-5 text-left transition-all hover:border-neutral-400 hover:shadow-sm dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
-                      {lang === 'sw' ? bundle.titleSw : bundle.titleEn}
-                    </span>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                      {bundle.serviceIds.length} {t('services', 'huduma')}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    {lang === 'sw' ? bundle.subtitleSw : bundle.subtitleEn}
-                  </p>
-                </div>
-                <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400">
-                  <span>{t('Open bundle checklist', 'Fungua orodha')}</span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
+        <SituationFinder onOpenService={openService} />
       </div>
 
       {/* Filter Bottom Sheet (mobile) / Slide-over Drawer (desktop) */}

@@ -74,11 +74,11 @@ export const HUDUMA_CHARTER_STANDARDS: readonly CharterStandard[] = [
   },
   {
     id: 'digital-inquiry',
-    category: 'Email, chat & social media',
-    requirement: 'Submit an inquiry via email, WhatsApp, X, Facebook, or Huduma Guide',
+    category: 'Email & social channels',
+    requirement: 'Submit an inquiry via official Huduma Kenya email, WhatsApp, or social accounts',
     timeline: 'Within 1 working day',
     fee: 'Free',
-    channel: 'Digital · Huduma Guide',
+    channel: 'Official digital channels',
   },
   {
     id: 'letters',
@@ -94,7 +94,7 @@ export const HUDUMA_CHARTER_STANDARDS: readonly CharterStandard[] = [
     requirement: 'Verbal or written report (with counter, date, and issue details)',
     timeline: 'Acknowledged in 3 days · Resolved in 14 working days',
     fee: 'Free',
-    channel: 'Feedback box / 1919 / Hub',
+    channel: 'Customer Care desk / 1919',
   },
   {
     id: 'ati',
@@ -826,7 +826,7 @@ const DEFAULT_REQUIREMENTS = [
   'Original National ID card (or valid passport for non-citizens)',
   'Active Kenyan mobile phone number for OTP/SMS updates',
   'eCitizen application slip or payment receipt (if statutory fees apply)',
-  'Confirm exact counter-specific supporting documents in chat before traveling',
+  'Confirm any extra supporting documents at Customer Care or helpline 1919 before visiting',
 ];
 
 function normalizeText(value?: string | null): string {

@@ -240,8 +240,8 @@ export const CHARTER_FAQS: CharterFaqItem[] = [
     id: 'delay',
     qEn: 'What should I do if a system is down or my service exceeds the Charter timeline?',
     qSw: 'Nifanye nini mfumo ukikwama au muda wa mkataba ukipita?',
-    aEn: 'Note your waiting/reference number and date of application, then speak to the Centre Manager desk on site or call the national Huduma helpline 1919. You can also check live centre notices on this app before returning.',
-    aSw: 'Andika namba yako ya kumbukumbu na tarehe ya maombi, kisha onana na ofisi ya Meneja wa Kituo au piga namba ya Huduma 1919. Angalia matangazo ya kituo kwenye programu hii kabla ya kurudi.',
+    aEn: 'Note your waiting/reference number and date of application, then speak to the Centre Manager desk on site or call the national Huduma helpline 1919. You can also check posted centre notices here before returning.',
+    aSw: 'Andika namba yako ya kumbukumbu na tarehe ya maombi, kisha onana na ofisi ya Meneja wa Kituo au piga namba ya Huduma 1919. Angalia matangazo ya kituo kabla ya kurudi.',
   },
 ];
 
