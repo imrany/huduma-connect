@@ -105,7 +105,7 @@ export const AgenciesPage: React.FC = () => {
                 'Search agency (NRB, KRA, DCI) or service…',
                 'Tafuta shirika (NRB, KRA, DCI) au huduma…',
               )}
-              className="h-11 w-full rounded-xl border border-neutral-200 bg-white pl-10 pr-9 text-sm text-neutral-950 shadow-xs placeholder:text-neutral-400 transition-colors focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-[#141417] dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
+              className="h-11 w-full rounded-lg border-2 border-neutral-900 bg-white pl-10 pr-9 text-sm text-neutral-950 placeholder:text-neutral-400 transition-colors focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-[#141417] dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
             />
             {query && (
               <button
@@ -204,10 +204,10 @@ export const AgenciesPage: React.FC = () => {
                       to="/"
                       search={{agency: ag.id}}
                       title={`${t('Browse services from', 'Fungua huduma za')} ${ag.name}`}
-                      className={`group flex flex-col overflow-hidden rounded-xl border border-neutral-200/90 bg-white transition-all duration-150 hover:border-neutral-400 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600 ${FOCUS}`}
+                      className={`group flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white transition-colors hover:border-neutral-900 dark:border-neutral-800 dark:bg-[#0D0D0F] dark:hover:border-neutral-500 ${FOCUS}`}
                     >
                       {/* Clean top row: Agency logo + acronym on left, quiet external arrow on right */}
-                      <div className="flex items-center justify-between gap-3 border-b border-neutral-200/80 px-5 py-3.5 dark:border-neutral-800">
+                      <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3.5 dark:border-neutral-800">
                         <div className="flex min-w-0 items-center gap-3">
                           <AgencyLogo agencyId={ag.id} className="h-9 w-9 shrink-0" />
                           <span className="truncate font-mono text-xs font-bold tracking-tight text-neutral-700 dark:text-neutral-300">

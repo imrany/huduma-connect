@@ -201,7 +201,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
       />
 
       {/* Bottom sheet on mobile / Slide-over drawer on desktop */}
-      <aside className="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-neutral-200 bg-white shadow-2xl sm:h-full sm:max-h-none sm:max-w-2xl sm:rounded-none sm:border-l sm:border-t-0 dark:border-neutral-800 dark:bg-[#141417] print:max-w-none print:border-0 print:shadow-none">
+      <aside className="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-neutral-200 bg-white shadow-2xl sm:h-full sm:max-h-none sm:max-w-2xl sm:rounded-none sm:border-l sm:border-t-0 dark:border-neutral-800 dark:bg-[#0D0D0F] print:max-w-none print:border-0 print:shadow-none">
         <div
           className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300 sm:hidden dark:bg-neutral-700 print:hidden"
           aria-hidden
@@ -210,7 +210,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
         {/* Sticky drawer header */}
         <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4 sm:px-6 dark:border-neutral-800">
           <div className="flex min-w-0 items-start gap-3">
-            <AgencyLogo agencyId={service.agencyId} className="mt-0.5 h-10 w-10 shrink-0" />
+            <AgencyLogo agencyId={service.agencyId} className="mt-0.5 h-9 w-9 shrink-0" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                 <span className="font-semibold text-neutral-900 dark:text-neutral-100">
@@ -252,7 +252,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('Close', 'Funga')}
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 sm:h-10 sm:w-10 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white print:hidden ${FOCUS}`}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-neutral-300 text-neutral-700 transition-colors hover:border-neutral-950 hover:text-neutral-950 sm:h-9 sm:w-9 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-500 dark:hover:text-white print:hidden ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>
@@ -264,8 +264,8 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             {localized.summary}
           </p>
 
-          {/* Warm facts grid */}
-          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200/80 rounded-xl border border-neutral-200/70 bg-[#F7F7F5] px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
+          {/* Clean hairline-ruled facts strip */}
+          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200 border-y border-neutral-200 bg-[#F7F7F5] px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-[#141417]">
             <div className="py-3.5 sm:pr-4">
               <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                 {t('Official fee', 'Ada rasmi')}
@@ -276,7 +276,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
             <div className="py-3.5 sm:px-4">
               <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                {t('Expected wait / timeline', 'Muda wa huduma')}
+                {t('Expected timeline', 'Muda wa huduma')}
               </dt>
               <dd className="mt-1 text-sm font-semibold text-neutral-950 dark:text-white">
                 {localized.timeline}
@@ -284,7 +284,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
             <div className="py-3.5 sm:pl-4">
               <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                {t('How you pay', 'Njia ya malipo')}
+                {t('Payment channel', 'Njia ya malipo')}
               </dt>
               <dd className="mt-1 text-sm font-semibold text-neutral-950 dark:text-white">
                 {localizedChannel}
@@ -292,7 +292,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
           </dl>
 
-          {/* Interactive required documents checklist */}
+          {/* Open hairline-divided documents checklist */}
           <section className="mt-6">
             <div className="flex items-end justify-between gap-3">
               <div>
@@ -301,13 +301,13 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 </h3>
                 <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   {t(
-                    'Tap each item as you pack it. Your progress stays saved on this device.',
+                    'Tick each item as you pack it. Progress stays saved on this device.',
                     'Gusa kila kipengele unapopakia. Maendeleo yako yanahifadhiwa kwenye kifaa hiki.',
                   )}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">
-                <span className="font-mono font-semibold tabular-nums text-neutral-800 dark:text-neutral-200">
+                <span className="font-mono font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">
                   {checkedCount}/{service.requirements.length}
                 </span>
                 {checkedCount > 0 && (
@@ -322,14 +322,14 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               </div>
             </div>
 
-            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
+            <div className="mt-3 h-1 w-full overflow-hidden bg-neutral-200 dark:bg-neutral-800">
               <div
                 className="h-full origin-left bg-emerald-600 transition-transform duration-200"
                 style={{transform: `scaleX(${pct / 100})`}}
               />
             </div>
 
-            <ul className="mt-3 space-y-2">
+            <ul className="mt-1 divide-y divide-neutral-200 border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
               {localized.requirements.map((req, idx) => {
                 const docKey = `r:${idx}`;
                 const checked = checkedList.includes(docKey);
@@ -340,18 +340,14 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                       role="checkbox"
                       aria-checked={checked}
                       onClick={() => toggleDocChecked(scopeKey, docKey)}
-                      className={`flex min-h-[48px] w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${FOCUS} ${
-                        checked
-                          ? 'border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20'
-                          : 'border-neutral-200/80 bg-white hover:border-neutral-300 hover:bg-neutral-50/60 dark:border-neutral-800 dark:bg-neutral-900/40 dark:hover:border-neutral-700'
-                      }`}
+                      className={`flex min-h-[48px] w-full items-start gap-3.5 px-1 py-3.5 text-left transition-colors hover:bg-[#F7F7F5] dark:hover:bg-[#141417] ${FOCUS}`}
                     >
                       <span
                         aria-hidden
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
                           checked
-                            ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500'
-                            : 'border-neutral-300 bg-white dark:border-neutral-600 dark:bg-neutral-950'
+                            ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-500'
+                            : 'border-neutral-400 bg-white dark:border-neutral-600 dark:bg-neutral-950'
                         }`}
                       >
                         {checked && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
@@ -359,7 +355,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                       <span
                         className={`text-sm leading-relaxed ${
                           checked
-                            ? 'text-neutral-500 line-through dark:text-neutral-500'
+                            ? 'text-neutral-400 line-through dark:text-neutral-500'
                             : 'font-medium text-neutral-900 dark:text-neutral-100'
                         }`}
                       >
@@ -373,7 +369,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
           </section>
 
           {/* Practical notes + collapsible tools */}
-          <div className="mt-7 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <div className="mt-6 divide-y divide-neutral-200 border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
             <section className="py-4">
               <div className="flex items-center gap-2 text-sm font-bold text-neutral-900 dark:text-neutral-100">
                 <Info
@@ -424,7 +420,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               <details className="group print:hidden">
                 <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
                   <span>
-                    {t('Related services citizens also check', 'Huduma zinazohusiana')}{' '}
+                    {t('Related services', 'Huduma zinazohusiana')}{' '}
                     <span className="ml-1 font-mono text-xs font-normal text-neutral-500">
                       ({related.length})
                     </span>
@@ -434,7 +430,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                     aria-hidden
                   />
                 </summary>
-                <ul className="divide-y divide-neutral-100 pb-3 dark:divide-neutral-800/80">
+                <ul className="divide-y divide-neutral-200/80 pb-3 dark:divide-neutral-800/80">
                   {related.map((rawItem) => {
                     const item = localizeService(rawItem, lang);
                     return (
@@ -461,12 +457,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
         </div>
 
         {/* Sticky bottom thumb-zone action bar */}
-        <div className="border-t border-neutral-200 bg-white/95 px-5 py-3.5 sm:px-6 dark:border-neutral-800 dark:bg-[#141417]/95 print:hidden">
+        <div className="border-t border-neutral-200 bg-[#F7F7F5] px-5 py-3.5 sm:px-6 dark:border-neutral-800 dark:bg-[#141417] print:hidden">
           {showShareMenu && (
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/70">
+            <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
               <a
                 href={smsShareUrl}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition-colors hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 ${FOCUS}`}
               >
                 <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span>SMS</span>
@@ -474,7 +470,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition-colors hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 ${FOCUS}`}
               >
                 <Printer className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span>{t('Print', 'Chapisha')}</span>
@@ -482,7 +478,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyChecklist()}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition-colors hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 ${FOCUS}`}
               >
                 {copiedKey === 'checklist' ? (
                   <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
@@ -494,7 +490,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyLink()}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition-colors hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 ${FOCUS}`}
               >
                 {copiedKey === 'link' ? (
                   <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
@@ -511,9 +507,9 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             <button
               type="button"
               onClick={() => toggleBagService(service.id)}
-              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${FOCUS} ${
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 py-2 text-sm font-semibold transition-colors ${FOCUS} ${
                 inBag
-                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  ? 'border border-emerald-700 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                   : 'bg-red-600 text-white hover:bg-red-700'
               }`}
             >
@@ -533,7 +529,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               <Link
                 to="/visit"
                 onClick={onClose}
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-neutral-950 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-neutral-950 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
               >
                 <span>{t('Open My Visit', 'Fungua Ziara')}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
@@ -544,10 +540,10 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               type="button"
               aria-expanded={showShareMenu}
               onClick={() => setShowShareMenu((v) => !v)}
-              className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${FOCUS} ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border px-4 py-2 text-sm font-medium transition-colors ${FOCUS} ${
                 showShareMenu
                   ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
-                  : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900'
+                  : 'border-neutral-300 bg-white text-neutral-800 hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500'
               }`}
             >
               <Share2 className="h-4 w-4 shrink-0" aria-hidden />

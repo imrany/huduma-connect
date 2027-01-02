@@ -7,24 +7,24 @@
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --background: #f6f6f3;
+    --background: #ffffff;
     --foreground: #0a0a0a;
-    --card: #ffffff;
+    --card: #f7f7f5;
     --card-foreground: #0a0a0a;
     --primary: #dc2626;
     --primary-foreground: #ffffff;
-    --secondary: #efefe9;
+    --secondary: #f2f2ef;
     --secondary-foreground: #0a0a0a;
-    --muted: #efefe9;
+    --muted: #f2f2ef;
     --muted-foreground: #525252;
-    --border: #e5e5e0;
-    --input: #d4d4ce;
+    --border: #e5e5e2;
+    --input: #d4d4d0;
     --ring: #dc2626;
-    --radius: 0.75rem;
+    --radius: 0.5rem;
   }
 
   .dark {
-    --background: #0b0b0d;
+    --background: #0d0d0f;
     --foreground: #f5f5f5;
     --card: #141417;
     --card-foreground: #f5f5f5;

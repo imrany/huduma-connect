@@ -85,7 +85,7 @@ export const EscalationHelper: React.FC = () => {
   };
 
   return (
-    <section className="mt-10 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900/60">
+    <section className="py-2">
       <div className="max-w-3xl">
         <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
           {t('Follow-Up & Escalation Helper', 'Msaidizi wa Ufuatiliaji na Malalamiko')}
@@ -105,7 +105,7 @@ export const EscalationHelper: React.FC = () => {
             <select
               value={serviceId}
               onChange={(e) => setServiceId(e.target.value)}
-              className="mt-1 h-10 w-full rounded-lg border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+              className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
             >
               {DIRECTORY_SERVICES.map((raw) => {
                 const s = localizeService(raw, lang);
@@ -125,7 +125,7 @@ export const EscalationHelper: React.FC = () => {
             <select
               value={issue}
               onChange={(e) => setIssue(e.target.value as IssueType)}
-              className="mt-1 h-10 w-full rounded-lg border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+              className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-2.5 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
             >
               {(Object.keys(ISSUE_LABELS) as IssueType[]).map((key) => (
                 <option key={key} value={key}>
@@ -143,7 +143,7 @@ export const EscalationHelper: React.FC = () => {
               type="date"
               value={dateApplied}
               onChange={(e) => setDateApplied(e.target.value)}
-              className="mt-1 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+              className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
             />
           </label>
 
@@ -156,12 +156,12 @@ export const EscalationHelper: React.FC = () => {
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               placeholder={t('e.g. ECZ-123456 or Waiting Card #', 'k.m. Namba ya risiti')}
-              className="mt-1 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+              className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-xs text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
             />
           </label>
         </div>
 
-        <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 font-mono text-xs leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200">
+        <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-md border border-neutral-200 bg-[#F7F7F5] p-3.5 font-mono text-xs leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-[#141417] dark:text-neutral-200">
           {summaryText}
         </pre>
 
@@ -169,21 +169,21 @@ export const EscalationHelper: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-neutral-950 px-3.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? t('Copied', 'Imenakiliwa') : t('Copy note', 'Nakili ujumbe')}</span>
           </button>
           <a
             href={buildSmsShareUrl(summaryText)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
           >
             <MessageSquare className="h-3.5 w-3.5" aria-hidden />
             <span>SMS</span>
           </a>
           <a
             href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline}`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
           >
             <Phone className="h-3.5 w-3.5" aria-hidden />
             <span>

@@ -84,9 +84,9 @@ export const DirectoryShell: React.FC<{children: React.ReactNode}> = ({children}
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6F6F3] text-neutral-950 dark:bg-[#0B0B0D] dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-[#0D0D0F] dark:text-neutral-100">
       {/* Strict 3-zone top bar: Wordmark | 4 concise links | 1 Primary Visit Checklist CTA */}
-      <header className="sticky top-0 z-40 border-b border-neutral-200/80 bg-white/95 backdrop-blur-md print:hidden dark:border-neutral-800 dark:bg-[#111114]/95">
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur-md print:hidden dark:border-neutral-800 dark:bg-[#111114]/95">
         <div
           aria-hidden="true"
           className="h-[3px] w-full"
@@ -130,10 +130,10 @@ export const DirectoryShell: React.FC<{children: React.ReactNode}> = ({children}
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/visit"
-              className={`hidden h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-semibold transition-colors md:inline-flex ${
+              className={`hidden h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors md:inline-flex ${
                 bagCount > 0
-                  ? 'bg-red-600 text-white shadow-xs hover:bg-red-700'
-                  : 'border border-neutral-200 bg-white text-neutral-900 hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800'
+                  ? 'bg-red-600 text-white hover:bg-red-700'
+                  : 'border border-neutral-300 bg-white text-neutral-950 hover:border-neutral-950 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:border-neutral-500'
               } ${FOCUS}`}
             >
               <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -149,7 +149,7 @@ export const DirectoryShell: React.FC<{children: React.ReactNode}> = ({children}
               onClick={() => setMenuOpen((v) => !v)}
               aria-expanded={menuOpen}
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl text-neutral-700 transition-colors hover:bg-neutral-100 lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 transition-colors hover:bg-neutral-100 lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
             >
               {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -232,7 +232,7 @@ export const DirectoryShell: React.FC<{children: React.ReactNode}> = ({children}
 
       <main className="flex-1 pb-20 md:pb-0">{children}</main>
 
-      <footer className="border-t border-neutral-200/80 bg-white pb-20 md:pb-0 print:hidden dark:border-neutral-800 dark:bg-[#111114]">
+      <footer className="border-t border-neutral-200 bg-[#F7F7F5] pb-20 md:pb-0 print:hidden dark:border-neutral-800 dark:bg-[#111114]">
         <div className="mx-auto flex max-w-[1360px] flex-col gap-5 px-4 py-8 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             <span className="font-semibold text-neutral-950 dark:text-white">Huduma Guide</span>
