@@ -205,51 +205,53 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
       />
 
       {/* Bottom sheet on mobile / Slide-over drawer on desktop */}
-      <aside className="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-neutral-200 bg-white shadow-2xl sm:h-full sm:max-h-none sm:max-w-2xl sm:rounded-none sm:border-l sm:border-t-0 dark:border-neutral-800 dark:bg-neutral-950 print:max-w-none print:border-0 print:shadow-none">
+      <aside className="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-neutral-200 bg-white shadow-2xl sm:h-full sm:max-h-none sm:max-w-2xl sm:rounded-none sm:border-l sm:border-t-0 dark:border-neutral-800 dark:bg-[#141417] print:max-w-none print:border-0 print:shadow-none">
         <div
           className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300 sm:hidden dark:bg-neutral-700 print:hidden"
           aria-hidden
         />
         {/* Sticky drawer header */}
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-3.5 sm:px-6 sm:py-4 dark:border-neutral-800">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              <AgencyLogo agencyId={service.agencyId} className="h-4 w-4 shrink-0" />
-              <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-200">
-                {service.agencyCode}
-              </span>
-              <span aria-hidden>·</span>
-              <span>{localized.agencyName}</span>
-              {counterLabel && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                    {t('Counter', 'Kaunta')} {counterLabel}
-                    {floorLabel ? ` (${floorLabel})` : ''}
-                  </span>
-                </>
-              )}
-              {deskStatus !== 'open' && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span
-                    className={`font-semibold ${
-                      deskStatus === 'unavailable'
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-amber-700 dark:text-amber-400'
-                    }`}
-                  >
-                    {localizeDeskStatus(deskStatus, lang)}
-                  </span>
-                </>
-              )}
+        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4 sm:px-6 dark:border-neutral-800">
+          <div className="flex min-w-0 items-start gap-3">
+            <AgencyLogo agencyId={service.agencyId} className="mt-0.5 h-9 w-9 shrink-0" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
+                  {service.agencyCode}
+                </span>
+                <span aria-hidden>·</span>
+                <span>{localized.agencyName}</span>
+                {counterLabel && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                      {t('Counter', 'Kaunta')} {counterLabel}
+                      {floorLabel ? ` (${floorLabel})` : ''}
+                    </span>
+                  </>
+                )}
+                {deskStatus !== 'open' && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span
+                      className={`font-semibold ${
+                        deskStatus === 'unavailable'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {localizeDeskStatus(deskStatus, lang)}
+                    </span>
+                  </>
+                )}
+              </div>
+              <h2
+                className="mt-1 font-display text-lg font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
+                {localized.name}
+              </h2>
             </div>
-            <h2
-              className="mt-1 font-display text-lg font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white"
-              style={{textWrap: 'balance'}}
-            >
-              {localized.name}
-            </h2>
           </div>
           <button
             type="button"
@@ -268,17 +270,17 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
           </p>
 
           {/* Spec ledger */}
-          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200 border-y border-neutral-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:border-neutral-800">
+          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200/80 rounded-xl bg-[#F6F6F3] px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:bg-neutral-900">
             <div className="py-3 sm:pr-4">
-              <dt className="text-xs text-neutral-500 dark:text-neutral-400">
+              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                 {t('Official Fee', 'Ada Rasmi')}
               </dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-neutral-950 dark:text-white">
+              <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-neutral-950 dark:text-white">
                 {localized.fee}
               </dd>
             </div>
             <div className="py-3 sm:px-4">
-              <dt className="text-xs text-neutral-500 dark:text-neutral-400">
+              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                 {t('Charter Timeline', 'Muda wa Huduma')}
               </dt>
               <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
@@ -286,7 +288,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               </dd>
             </div>
             <div className="py-3 sm:pl-4">
-              <dt className="text-xs text-neutral-500 dark:text-neutral-400">
+              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                 {t('Payment Channel', 'Njia ya Malipo')}
               </dt>
               <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">

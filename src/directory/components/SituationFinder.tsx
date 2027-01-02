@@ -97,7 +97,7 @@ export const SituationFinder: React.FC<SituationFinderProps> = ({
   return (
     <section
       aria-label={t('Help me find what I need', 'Nisaidie kupata ninachohitaji')}
-      className="mt-6 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
+      className="rounded-2xl border border-neutral-200/90 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-[#141417]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -105,7 +105,7 @@ export const SituationFinder: React.FC<SituationFinderProps> = ({
             <Compass className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
             <span>{t('Not sure what to search? Start here', 'Hujui utafute nini? Anzia hapa')}</span>
           </p>
-          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
             {t(
               'Pick your situation in 1 tap to jump straight to the exact checklists.',
               'Chagua hali yako kwa mguso mmoja kufika moja kwa moja kwenye orodha sahihi.',
@@ -116,7 +116,7 @@ export const SituationFinder: React.FC<SituationFinderProps> = ({
           <button
             type="button"
             onClick={() => setSelectedId(null)}
-            className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50 hover:text-neutral-950 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-neutral-200 px-3 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50 hover:text-neutral-950 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white"
           >
             <X className="h-3 w-3" aria-hidden />
             <span>{t('Close', 'Funga')}</span>
@@ -125,7 +125,7 @@ export const SituationFinder: React.FC<SituationFinderProps> = ({
       </div>
 
       {/* Situation grid */}
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {SITUATIONS.map((sit) => {
           const isSelected = sit.id === selectedId;
           return (
@@ -134,20 +134,20 @@ export const SituationFinder: React.FC<SituationFinderProps> = ({
               type="button"
               aria-pressed={isSelected}
               onClick={() => setSelectedId(isSelected ? null : sit.id)}
-              className={`flex flex-col rounded-lg border p-3 text-left transition-colors ${
+              className={`flex min-h-[60px] flex-col rounded-xl border p-3.5 text-left transition-all ${
                 isSelected
                   ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
-                  : 'border-neutral-200 bg-neutral-50/60 text-neutral-900 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/50 dark:text-neutral-100 dark:hover:border-neutral-600'
+                  : 'border-neutral-200/80 bg-[#F6F6F3] text-neutral-900 hover:border-neutral-400 hover:bg-white dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-100 dark:hover:border-neutral-600'
               }`}
             >
-              <span className="text-xs font-bold">
+              <span className="text-sm font-bold">
                 {lang === 'sw' ? sit.titleSw : sit.titleEn}
               </span>
               <span
-                className={`mt-0.5 text-[11px] leading-snug ${
+                className={`mt-1 text-xs leading-snug ${
                   isSelected
-                    ? 'text-neutral-200 dark:text-neutral-700'
-                    : 'text-neutral-500 dark:text-neutral-400'
+                    ? 'text-neutral-300 dark:text-neutral-600'
+                    : 'text-neutral-600 dark:text-neutral-400'
                 }`}
               >
                 {lang === 'sw' ? sit.descSw : sit.descEn}

@@ -7,33 +7,33 @@
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --background: #ffffff;
+    --background: #f6f6f3;
     --foreground: #0a0a0a;
     --card: #ffffff;
     --card-foreground: #0a0a0a;
     --primary: #dc2626;
     --primary-foreground: #ffffff;
-    --secondary: #f5f5f5;
+    --secondary: #efefe9;
     --secondary-foreground: #0a0a0a;
-    --muted: #f5f5f5;
+    --muted: #efefe9;
     --muted-foreground: #525252;
-    --border: #e5e5e5;
-    --input: #d4d4d4;
+    --border: #e5e5e0;
+    --input: #d4d4ce;
     --ring: #dc2626;
-    --radius: 0.5rem;
+    --radius: 0.75rem;
   }
 
   .dark {
-    --background: #0a0a0a;
+    --background: #0b0b0d;
     --foreground: #f5f5f5;
-    --card: #171717;
+    --card: #141417;
     --card-foreground: #f5f5f5;
-    --secondary: #262626;
+    --secondary: #1e1e23;
     --secondary-foreground: #f5f5f5;
-    --muted: #262626;
-    --muted-foreground: #a3a3a3;
-    --border: #262626;
-    --input: #404040;
+    --muted: #1e1e23;
+    --muted-foreground: #a3a3a8;
+    --border: #26262b;
+    --input: #3a3a42;
   }
 
   /* Multi-theme surface, border, and ink palettes (light & dark adaptive) */
