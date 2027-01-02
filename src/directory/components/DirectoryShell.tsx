@@ -47,7 +47,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
     },
     {
       to: '/visit' as const,
-      label: t('Visit Planner', 'Mpango wa Ziara'),
+      label: t('My Visit', 'Ziara Yangu'),
       match: (p: string) => p.startsWith('/visit'),
     },
     {
@@ -77,7 +77,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
     },
     {
       to: '/visit' as const,
-      label: t('Visit Bag', 'Mfuko'),
+      label: t('My Visit', 'Ziara Yangu'),
       icon: Briefcase,
       badge: bagCount,
       match: (p: string) => p.startsWith('/visit'),
@@ -149,8 +149,8 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>
                 {bagCount > 0
-                  ? t(`Visit Bag (${bagCount})`, `Mfuko (${bagCount})`)
-                  : t('Visit Bag', 'Mfuko wa Ziara')}
+                  ? t(`My Visit (${bagCount})`, `Ziara Yangu (${bagCount})`)
+                  : t('My Visit', 'Ziara Yangu')}
               </span>
             </Link>
 
@@ -272,18 +272,6 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-neutral-600 dark:text-neutral-400">
-            <Link to="/" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
-              {t('Directory', 'Orodha')}
-            </Link>
-            <Link to="/agencies" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
-              {t('Agencies', 'Mashirika')}
-            </Link>
-            <Link to="/charter" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
-              {t('Service Charter', 'Mkataba')}
-            </Link>
-            <Link to="/qr" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
-              {t('QR Pack', 'Misimbo ya QR')}
-            </Link>
             <Link to="/manage" className="whitespace-nowrap hover:text-neutral-950 hover:underline dark:hover:text-white">
               {t('Manage Centre', 'Simamia Kituo')}
             </Link>
@@ -295,26 +283,6 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
             >
               eCitizen
             </a>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setLang(lang === 'en' ? 'sw' : 'en')}
-                className="font-mono text-xs font-semibold text-neutral-800 hover:underline dark:text-neutral-200"
-              >
-                {lang === 'en' ? 'Kiswahili' : 'English'}
-              </button>
-              <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => setThemeMode(isDark ? 'light' : 'dark')}
-                className="inline-flex items-center gap-1 text-neutral-800 hover:underline dark:text-neutral-200"
-              >
-                {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                <span>{isDark ? t('Light', 'Mwanga') : t('Dark', 'Giza')}</span>
-              </button>
-            </div>
             <PWAInstallButton compact />
             <TextSizeToggle />
           </div>
