@@ -1,5 +1,5 @@
 import {Link} from '@tanstack/react-router';
-import {ArrowRight, Clock, Search, X} from 'lucide-react';
+import {ExternalLink, Search, X} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {AgencyLogo, getAgencyBrand, getAgencyCardGradient} from '../agencyBranding.tsx';
@@ -178,7 +178,7 @@ export const AgenciesPage: React.FC = () => {
 
       {/* Grouped agencies */}
       {grouped.length === 0 ? (
-        <div className="mt-6 rounded-2xl border border-neutral-200 bg-white py-16 text-center dark:border-neutral-800 dark:bg-[#141417]">
+        <div className="mt-6 rounded-xl border border-neutral-200 bg-white py-16 text-center dark:border-neutral-800 dark:bg-[#141417]">
           <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
             {t('No agencies match your search.', 'Hakuna shirika linalolingana na utafutaji wako.')}
           </p>
@@ -197,8 +197,8 @@ export const AgenciesPage: React.FC = () => {
         <div className="mt-6 space-y-10">
           {grouped.map((group) => (
             <section key={group.category} aria-label={group.category}>
-              <div className="mb-4 flex items-baseline justify-between border-b border-neutral-200/80 pb-2 dark:border-neutral-800">
-                <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
+              <div className="mb-4 flex items-baseline justify-between">
+                <h2 className="font-display text-xl font-bold tracking-tight text-neutral-950 dark:text-white">
                   {localizeCategory(group.category, lang)}
                 </h2>
                 <span className="font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
@@ -217,113 +217,89 @@ export const AgenciesPage: React.FC = () => {
                     override?.status === 'busy' || override?.status === 'unavailable'
                       ? override.status
                       : 'open';
+
                   return (
                     <Link
                       key={ag.id}
                       to="/"
                       search={{agency: ag.id}}
+                      title={`${t('Browse services from', 'Fungua huduma za')} ${ag.name}`}
                       style={
                         {
                           '--agency-light': brand.hex,
                           '--agency-dark': brand.darkHex,
                         } as React.CSSProperties
                       }
-                      className={`group relative flex flex-col overflow-hidden rounded-2xl border border-neutral-200/80 bg-white p-6 transition-all hover:border-neutral-400 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600 ${FOCUS}`}
+                      className={`group flex flex-col overflow-hidden rounded-xl border border-neutral-200/90 bg-white transition-all duration-150 hover:border-neutral-400 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600 ${FOCUS}`}
                     >
-                      {/* Left-to-right agency color gradient wash */}
+                      {/* Top header zone: clean horizontal agency lockup + external open icon + left-to-right subtle brand wash */}
                       <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0"
+                        className="relative flex items-center justify-between gap-3 border-b border-neutral-200/80 px-5 py-4 dark:border-neutral-800"
                         style={{backgroundImage: getAgencyCardGradient(ag.id)}}
-                      />
-
-                      {/* Background agency logo watermark positioned cleanly in bottom-right */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-3 -right-3 transition-transform duration-200 group-hover:scale-105"
                       >
-                        <AgencyLogo
-                          agencyId={ag.id}
-                          className="h-32 w-32 opacity-[0.14] transition-opacity duration-200 group-hover:opacity-[0.22] dark:opacity-[0.20] dark:group-hover:opacity-[0.28]"
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AgencyLogo agencyId={ag.id} className="h-9 w-9 shrink-0" />
+                          <span
+                            aria-hidden="true"
+                            className="h-7 w-px shrink-0 bg-neutral-300/80 dark:bg-neutral-700"
+                          />
+                          <div className="min-w-0">
+                            <span className="agency-ink block font-mono text-xs font-bold tracking-tight">
+                              {ag.code}
+                            </span>
+                            <span className="block truncate text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                              {ag.agency}
+                            </span>
+                          </div>
+                        </div>
+
+                        <ExternalLink
+                          className="h-4 w-4 shrink-0 text-neutral-400 transition-colors group-hover:text-neutral-900 dark:text-neutral-500 dark:group-hover:text-white"
+                          aria-hidden="true"
                         />
                       </div>
 
-                      <div className="relative z-10 flex flex-1 flex-col">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-start gap-3.5">
-                            <AgencyLogo agencyId={ag.id} className="mt-0.5 h-10 w-10 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-x-2 text-xs text-neutral-600 dark:text-neutral-300">
-                                <span className="agency-ink font-mono font-bold">
-                                  {ag.code}
-                                </span>
-                                {(counterLabel || floorLabel) && (
-                                  <>
-                                    <span aria-hidden>·</span>
-                                    <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                                      {counterLabel ? `Counter ${counterLabel}` : ''}
-                                      {counterLabel && floorLabel ? ', ' : ''}
-                                      {floorLabel}
-                                    </span>
-                                  </>
-                                )}
-                                {deskStatus !== 'open' && (
-                                  <>
-                                    <span aria-hidden>·</span>
-                                    <span
-                                      className={`font-semibold ${
-                                        deskStatus === 'unavailable'
-                                          ? 'text-red-600 dark:text-red-400'
-                                          : 'text-amber-700 dark:text-amber-400'
-                                      }`}
-                                    >
-                                      {localizeDeskStatus(deskStatus, lang)}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                              <h3 className="mt-0.5 font-display text-lg font-bold leading-snug text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
-                                {ag.name}
-                              </h3>
-                              <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                                {ag.agency}
-                              </p>
-                            </div>
-                          </div>
-                          <ArrowRight
-                            className="mt-1 h-4 w-4 shrink-0 text-neutral-500 transition-transform group-hover:translate-x-0.5 group-hover:text-neutral-950 dark:text-neutral-400 dark:group-hover:text-white"
-                            aria-hidden
-                          />
+                      {/* Bottom body zone: crisp title + 2-3 line description + quiet metadata */}
+                      <div className="flex flex-1 flex-col justify-between px-5 py-4">
+                        <div>
+                          <h3 className="font-display text-base font-bold leading-snug text-neutral-800 transition-colors group-hover:text-neutral-950 dark:text-neutral-100 dark:group-hover:text-white">
+                            {ag.name}
+                          </h3>
+                          <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-neutral-600 transition-colors group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-200">
+                            {ag.summary}
+                          </p>
                         </div>
 
-                        <p className="mt-4 line-clamp-2 flex-1 pr-6 text-sm leading-relaxed text-neutral-800 dark:text-neutral-200">
-                          {ag.summary}
-                        </p>
-
-                        <div className="mt-5 space-y-1.5 border-t border-black/10 pt-3.5 text-xs text-neutral-700 dark:border-white/10 dark:text-neutral-300">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
-                              {ag.serviceCount} {ag.serviceCount === 1 ? 'service' : 'services'}
-                            </span>
-                            <span className="text-neutral-400 dark:text-neutral-600" aria-hidden>
-                              ·
-                            </span>
-                            <span>{ag.feeSummary}</span>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span>
-                              {t('Fastest:', 'Haraka zaidi:')}{' '}
-                              <span className="font-semibold text-neutral-950 dark:text-neutral-100">
-                                {ag.fastestTimeline}
+                        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                          <span className="font-mono font-semibold tabular-nums text-neutral-700 dark:text-neutral-300">
+                            {ag.serviceCount} {ag.serviceCount === 1 ? 'service' : 'services'}
+                          </span>
+                          <span aria-hidden>·</span>
+                          <span>{ag.feeSummary}</span>
+                          {(counterLabel || floorLabel) && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span className="font-mono font-medium text-emerald-700 dark:text-emerald-400">
+                                {counterLabel ? `Counter ${counterLabel}` : ''}
+                                {counterLabel && floorLabel ? ', ' : ''}
+                                {floorLabel}
                               </span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-                              <Clock className="h-3 w-3" aria-hidden />
-                              <span className="truncate">
-                                {ag.typicalHours.replace(/^(Mon – Fri|Jumatatu – Ijumaa),\s*/i, '')}
+                            </>
+                          )}
+                          {deskStatus !== 'open' && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span
+                                className={`font-semibold ${
+                                  deskStatus === 'unavailable'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {localizeDeskStatus(deskStatus, lang)}
                               </span>
-                            </span>
-                          </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     </Link>

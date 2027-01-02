@@ -107,7 +107,7 @@ export function getAgencyBrand(agencyId: string): AgencyBrandMeta {
 
 export function getAgencyCardGradient(agencyId: string): string {
   const {rgb} = getAgencyBrand(agencyId);
-  return `linear-gradient(90deg, rgba(${rgb}, 0.28) 0%, rgba(${rgb}, 0.14) 44%, rgba(${rgb}, 0.04) 76%, rgba(${rgb}, 0) 100%)`;
+  return `linear-gradient(90deg, rgba(${rgb}, 0.18) 0%, rgba(${rgb}, 0.08) 45%, rgba(${rgb}, 0.02) 78%, rgba(${rgb}, 0) 100%)`;
 }
 
 interface AgencyLogoProps {
