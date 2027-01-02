@@ -2,6 +2,7 @@ import {Link} from '@tanstack/react-router';
 import {ArrowRight, Clock, Search, X} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
+import {AgencyLogo, getAgencyBrand, getAgencyCardGradient} from '../agencyBranding.tsx';
 import {
   ALL_AGENCY_CATEGORIES,
   DIRECTORY_AGENCIES,
@@ -134,12 +135,12 @@ export const AgenciesPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             <button
               type="button"
               aria-pressed={selectedCategory === 'all'}
               onClick={() => setSelectedCategory('all')}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${FOCUS} ${
+              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:rounded-md sm:px-2.5 ${FOCUS} ${
                 selectedCategory === 'all'
                   ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
                   : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
@@ -156,7 +157,7 @@ export const AgenciesPage: React.FC = () => {
                   type="button"
                   aria-pressed={active}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${FOCUS} ${
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:rounded-md sm:px-2.5 ${FOCUS} ${
                     active
                       ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
                       : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
@@ -203,6 +204,7 @@ export const AgenciesPage: React.FC = () => {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {group.items.map((rawAg) => {
                   const ag = localizeAgency(rawAg, lang);
+                  const brand = getAgencyBrand(ag.id);
                   const override = state.counterOverrides[ag.id];
                   const counterLabel = override?.counterNumber?.trim();
                   const floorLabel = override?.floorWing?.trim();
@@ -215,78 +217,114 @@ export const AgenciesPage: React.FC = () => {
                       key={ag.id}
                       to="/"
                       search={{agency: ag.id}}
-                      className={`group flex flex-col rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:hover:border-neutral-600 ${FOCUS}`}
+                      style={
+                        {
+                          '--agency-light': brand.hex,
+                          '--agency-dark': brand.darkHex,
+                        } as React.CSSProperties
+                      }
+                      className={`group relative flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${FOCUS}`}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-neutral-500 dark:text-neutral-400">
-                            <span className="font-mono font-bold text-neutral-950 dark:text-white">
-                              {ag.code}
-                            </span>
-                            {(counterLabel || floorLabel) && (
-                              <>
-                                <span aria-hidden>·</span>
-                                <span className="font-mono font-semibold text-green-700 dark:text-green-400">
-                                  {counterLabel ? `Counter ${counterLabel}` : ''}
-                                  {counterLabel && floorLabel ? ', ' : ''}
-                                  {floorLabel}
-                                </span>
-                              </>
-                            )}
-                            {deskStatus !== 'open' && (
-                              <>
-                                <span aria-hidden>·</span>
-                                <span
-                                  className={`font-semibold ${
-                                    deskStatus === 'unavailable'
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : 'text-amber-700 dark:text-amber-400'
-                                  }`}
-                                >
-                                  {localizeDeskStatus(deskStatus, lang)}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                          <h3 className="mt-1 font-display text-base font-bold leading-snug text-neutral-950 group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
-                            {ag.name}
-                          </h3>
-                        </div>
-                        <ArrowRight
-                          className="mt-1 h-4 w-4 shrink-0 text-neutral-400 transition-transform group-hover:translate-x-0.5 group-hover:text-neutral-950 dark:group-hover:text-white"
-                          aria-hidden
+                      {/* Left-to-right agency color gradient wash */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0"
+                        style={{backgroundImage: getAgencyCardGradient(ag.id)}}
+                      />
+
+                      {/* Background agency logo */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-2 right-1 transition-transform duration-200 group-hover:scale-105"
+                      >
+                        <AgencyLogo
+                          agencyId={ag.id}
+                          className="h-32 w-32 opacity-[0.22] transition-opacity duration-200 group-hover:opacity-[0.34] dark:opacity-[0.28] dark:group-hover:opacity-[0.40]"
                         />
                       </div>
 
-                      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                        {ag.agency}
-                      </p>
-
-                      <p className="mt-3 line-clamp-2 flex-1 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                        {ag.summary}
-                      </p>
-
-                      <div className="mt-4 space-y-2 border-t border-neutral-100 pt-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
-                            {ag.serviceCount} {ag.serviceCount === 1 ? 'service' : 'services'}
-                          </span>
-                          <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                            ·
-                          </span>
-                          <span>{ag.feeSummary}</span>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span>
-                            {t('Fastest:', 'Haraka zaidi:')}{' '}
-                            <span className="font-medium text-neutral-900 dark:text-neutral-200">
-                              {ag.fastestTimeline}
+                      <div className="relative z-10 flex flex-1 flex-col">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-white/95 shadow-xs dark:border-white/15 dark:bg-neutral-950/90"
+                            >
+                              <AgencyLogo agencyId={ag.id} className="h-8 w-8" />
                             </span>
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-                            <Clock className="h-3 w-3" aria-hidden />
-                            <span className="truncate">{ag.typicalHours.replace('Mon – Fri, ', '')}</span>
-                          </span>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-x-2 text-xs text-neutral-600 dark:text-neutral-300">
+                                <span className="agency-ink font-mono font-bold">
+                                  {ag.code}
+                                </span>
+                                {(counterLabel || floorLabel) && (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <span className="font-mono font-semibold text-green-700 dark:text-green-400">
+                                      {counterLabel ? `Counter ${counterLabel}` : ''}
+                                      {counterLabel && floorLabel ? ', ' : ''}
+                                      {floorLabel}
+                                    </span>
+                                  </>
+                                )}
+                                {deskStatus !== 'open' && (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <span
+                                      className={`font-semibold ${
+                                        deskStatus === 'unavailable'
+                                          ? 'text-red-600 dark:text-red-400'
+                                          : 'text-amber-700 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {localizeDeskStatus(deskStatus, lang)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <h3 className="mt-1 font-display text-base font-bold leading-snug text-neutral-950 group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
+                                {ag.name}
+                              </h3>
+                            </div>
+                          </div>
+                          <ArrowRight
+                            className="mt-1 h-4 w-4 shrink-0 text-neutral-500 transition-transform group-hover:translate-x-0.5 group-hover:text-neutral-950 dark:text-neutral-400 dark:group-hover:text-white"
+                            aria-hidden
+                          />
+                        </div>
+
+                        <p className="mt-1.5 pl-12 text-xs text-neutral-600 dark:text-neutral-400">
+                          {ag.agency}
+                        </p>
+
+                        <p className="mt-3 line-clamp-2 flex-1 text-sm leading-relaxed text-neutral-800 dark:text-neutral-200">
+                          {ag.summary}
+                        </p>
+
+                        <div className="mt-4 space-y-2 border-t border-neutral-200/70 pt-3 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="font-mono font-semibold tabular-nums text-neutral-950 dark:text-white">
+                              {ag.serviceCount} {ag.serviceCount === 1 ? 'service' : 'services'}
+                            </span>
+                            <span className="text-neutral-400 dark:text-neutral-600" aria-hidden>
+                              ·
+                            </span>
+                            <span>{ag.feeSummary}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              {t('Fastest:', 'Haraka zaidi:')}{' '}
+                              <span className="font-medium text-neutral-950 dark:text-neutral-100">
+                                {ag.fastestTimeline}
+                              </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+                              <Clock className="h-3 w-3" aria-hidden />
+                              <span className="truncate">
+                                {ag.typicalHours.replace(/^(Mon – Fri|Jumatatu – Ijumaa),\s*/i, '')}
+                              </span>
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </Link>

@@ -375,3 +375,24 @@
   margin-left: 0.75rem;
 }
 
+.agency-ink {
+  color: var(--agency-light);
+}
+
+.dark .agency-ink {
+  color: var(--agency-dark);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+

@@ -1,5 +1,14 @@
 import {Link, useNavigate, useRouterState} from '@tanstack/react-router';
-import {ArrowRight, Briefcase, Menu, Search, X} from 'lucide-react';
+import {
+  ArrowRight,
+  Briefcase,
+  Building2,
+  Compass,
+  Menu,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {HudumaLogoMark, HudumaWordmark} from '../../components/HudumaLogo.tsx';
 import {useLanguage} from '../../context/LanguageContext.tsx';
@@ -70,19 +79,47 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
     },
   ];
 
+  const mobileTabs = [
+    {
+      to: '/' as const,
+      label: t('Services', 'Huduma'),
+      icon: Compass,
+      match: (p: string) => p === '/',
+    },
+    {
+      to: '/agencies' as const,
+      label: t('Agencies', 'Mashirika'),
+      icon: Building2,
+      match: (p: string) => p.startsWith('/agencies'),
+    },
+    {
+      to: '/visit' as const,
+      label: t('Visit Bag', 'Mfuko'),
+      icon: Briefcase,
+      badge: bagCount,
+      match: (p: string) => p.startsWith('/visit'),
+    },
+    {
+      to: '/charter' as const,
+      label: t('Charter', 'Mkataba'),
+      icon: ShieldCheck,
+      match: (p: string) => p.startsWith('/charter'),
+    },
+  ];
+
   return (
     <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-100">
       {/* Clean top bar: Brand — Nav links — Global Search & Visit Bag CTA */}
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/95 print:hidden">
-        <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6 lg:gap-6 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-3 px-4 sm:h-16 sm:gap-4 sm:px-6 lg:gap-6 lg:px-8">
           {/* Zone 1: Brand wordmark */}
           <Link
             to="/"
             onClick={() => setHeaderQuery('')}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md ${FOCUS}`}
+            className={`flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-md ${FOCUS}`}
           >
             <HudumaLogoMark className="h-7 w-7 shrink-0" />
-            <HudumaWordmark className="text-lg" />
+            <HudumaWordmark className="text-base sm:text-lg" />
           </Link>
 
           {/* Zone 2: Primary nav (desktop) */}
@@ -177,7 +214,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               )}
             </form>
 
-            {/* Mobile search trigger */}
+            {/* Mobile search trigger (>= 44x44px hit target) */}
             <button
               type="button"
               onClick={() => {
@@ -186,14 +223,19 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               }}
               aria-expanded={mobileSearchOpen}
               aria-label={t('Search services', 'Tafuta huduma')}
-              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 md:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 md:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
             >
-              <Search className="h-4 w-4" aria-hidden />
+              {mobileSearchOpen ? (
+                <X className="h-4 w-4" aria-hidden />
+              ) : (
+                <Search className="h-4 w-4" aria-hidden />
+              )}
             </button>
 
+            {/* Visit Bag button (desktop/tablet top bar; on mobile Visit Bag lives in bottom tab bar) */}
             <Link
               to="/visit"
-              className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              className={`hidden h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 md:inline-flex dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
             >
               <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>
@@ -211,7 +253,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               }}
               aria-expanded={mobileMenuOpen}
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 lg:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 lg:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -233,14 +275,14 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
                   value={headerQuery}
                   onChange={(e) => setHeaderQuery(e.target.value)}
                   placeholder={t('Search ID, Good Conduct, KRA PIN…', 'Tafuta kitambulisho, KRA PIN…')}
-                  className="h-11 w-full rounded-lg border border-neutral-300 bg-white pl-9 pr-8 text-sm text-neutral-950 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white"
+                  className="h-11 w-full rounded-lg border border-neutral-300 bg-white pl-9 pr-10 text-base text-neutral-950 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white"
                 />
                 {headerQuery && (
                   <button
                     type="button"
                     onClick={() => setHeaderQuery('')}
                     aria-label={t('Clear search', 'Futa')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400"
+                    className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
                   >
                     <X className="h-4 w-4" aria-hidden />
                   </button>
@@ -254,7 +296,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               </button>
             </form>
             {headerSuggestions.length > 0 && (
-              <ul className="mt-2 divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+              <ul className="mt-2 max-h-[55vh] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
                 {headerSuggestions.map((rawSvc) => {
                   const svc = localizeService(rawSvc, lang);
                   return (
@@ -266,12 +308,17 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
                           setHeaderQuery('');
                           void navigate({to: '/', search: {service: svc.id}});
                         }}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left"
+                        className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
                       >
-                        <span className="truncate text-sm font-medium text-neutral-950 dark:text-white">
-                          {svc.name}
-                        </span>
-                        <span className="shrink-0 font-mono text-xs text-neutral-500">
+                        <div className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-neutral-950 dark:text-white">
+                            {svc.name}
+                          </span>
+                          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                            {svc.agencyCode}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-semibold text-neutral-600 dark:text-neutral-300">
                           {svc.fee}
                         </span>
                       </button>
@@ -283,7 +330,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
           </div>
         )}
 
-        {/* Mobile navigation sheet */}
+        {/* Mobile / tablet navigation sheet (secondary routes & overview) */}
         {mobileMenuOpen && (
           <nav
             aria-label="Mobile navigation"
@@ -324,9 +371,9 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
         )}
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 pb-20 md:pb-0">{children}</main>
 
-      <footer className="border-t border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-950 print:hidden">
+      <footer className="border-t border-neutral-200 bg-neutral-50/70 pb-20 md:pb-0 dark:border-neutral-800 dark:bg-neutral-950 print:hidden">
         <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             <span className="font-semibold text-neutral-950 dark:text-white">Huduma Guide</span>
@@ -384,6 +431,44 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
           </nav>
         </div>
       </footer>
+
+      {/* Mobile thumb-zone bottom tab bar (< 768px) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="pb-safe fixed bottom-0 left-0 right-0 z-40 border-t border-neutral-200 bg-white/95 backdrop-blur-md md:hidden dark:border-neutral-800 dark:bg-neutral-950/95 print:hidden"
+      >
+        <div className="grid h-14 grid-cols-4 items-center">
+          {mobileTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = tab.match(pathname);
+            return (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 px-1 transition-colors ${FOCUS} ${
+                  active
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold leading-none tabular-nums text-white">
+                      {tab.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate text-[10px] font-semibold tracking-tight">
+                  {tab.label}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+
       <OfflineIndicator />
     </div>
   );

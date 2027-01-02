@@ -47,12 +47,46 @@ export const CharterPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Charter standards table */}
+      {/* Charter standards: stacked mobile cards (< md), full table on md+ */}
       <section className="mt-8">
         <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
           {t('Response-Time Commitments', 'Ahadi za Muda wa Majibu')}
         </h2>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/60">
+
+        <div className="mt-3 space-y-3 md:hidden">
+          {HUDUMA_CHARTER_STANDARDS.map((rawRow) => {
+            const row = localizeCharterStandard(rawRow, lang);
+            return (
+              <article
+                key={row.id}
+                className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900/60"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                    {row.category}
+                  </h3>
+                  <span className="shrink-0 font-mono text-xs font-semibold text-green-700 dark:text-green-400">
+                    {row.fee}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  {row.requirement}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
+                  <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                    {row.timeline}
+                  </span>
+                  <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+                    ·
+                  </span>
+                  <span className="text-neutral-500 dark:text-neutral-400">{row.channel}</span>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 hidden overflow-x-auto rounded-xl border border-neutral-200 bg-white md:block dark:border-neutral-800 dark:bg-neutral-900/60">
           <table className="w-full min-w-[680px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-neutral-200 bg-neutral-50 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">

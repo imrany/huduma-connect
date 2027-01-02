@@ -283,7 +283,7 @@ export const VisitPlannerPage: React.FC = () => {
                 type="button"
                 aria-pressed={compactView}
                 onClick={() => setCompactView((v) => !v)}
-                className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-11 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors sm:h-10 ${
                   compactView
                     ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
                     : 'border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800'
@@ -304,7 +304,7 @@ export const VisitPlannerPage: React.FC = () => {
                 href={whatsappShareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
+                className={`inline-flex h-11 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 sm:h-10 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
               >
                 <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                 <span>WhatsApp</span>
@@ -312,7 +312,7 @@ export const VisitPlannerPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className={`inline-flex h-10 items-center gap-2 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+                className={`inline-flex h-11 items-center gap-2 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 sm:h-10 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden />
                 <span>{t('Print', 'Chapisha')}</span>
@@ -321,7 +321,7 @@ export const VisitPlannerPage: React.FC = () => {
                 type="button"
                 aria-expanded={showMoreActions}
                 onClick={() => setShowMoreActions((v) => !v)}
-                className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors sm:h-10 ${
                   showMoreActions
                     ? 'border-neutral-950 bg-neutral-100 text-neutral-950 dark:border-neutral-500 dark:bg-neutral-800 dark:text-white'
                     : 'border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
@@ -334,11 +334,11 @@ export const VisitPlannerPage: React.FC = () => {
 
             {showMoreActions && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/80">
-                <ReadAloudButton text={readAloudVisitText} className="h-9" />
+                <ReadAloudButton text={readAloudVisitText} className="h-11 sm:h-9" />
                 <button
                   type="button"
                   onClick={() => void handleCopyShareLink()}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                  className={`inline-flex h-11 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 sm:h-9 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
                 >
                   {copied === 'link' ? (
                     <Check className="h-3.5 w-3.5 text-green-600" aria-hidden />
@@ -354,7 +354,7 @@ export const VisitPlannerPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleCopyWhatsApp()}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                  className={`inline-flex h-11 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 sm:h-9 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
                 >
                   {copied === 'wa' ? (
                     <Check className="h-3.5 w-3.5 text-green-600" aria-hidden />
@@ -369,7 +369,7 @@ export const VisitPlannerPage: React.FC = () => {
                 </button>
                 <a
                   href={smsShareUrl}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                  className={`inline-flex h-11 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 sm:h-9 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
                 >
                   <MessageSquare className="h-3.5 w-3.5" aria-hidden />
                   <span>SMS</span>

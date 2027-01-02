@@ -2,7 +2,6 @@ import {useNavigate, useSearch} from '@tanstack/react-router';
 import {
   AlertTriangle,
   ArrowRight,
-  Briefcase,
   Check,
   ExternalLink,
   Info,
@@ -46,6 +45,7 @@ import {
   formatDistanceKm,
   type NearestCentreMatch,
 } from '../centres.ts';
+import {AgencyLogo} from '../agencyBranding.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {ServiceDetailDrawer} from '../components/ServiceDetailDrawer.tsx';
 import {SituationFinder} from '../components/SituationFinder.tsx';
@@ -85,6 +85,7 @@ export const DirectoryHomePage: React.FC = () => {
   } = useDirectoryState();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchFormRef = useRef<HTMLFormElement | null>(null);
 
   const [query, setQuery] = useState(search.q ?? '');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -195,7 +196,7 @@ export const DirectoryHomePage: React.FC = () => {
     }
   }, [search.agency, search.q, search.service, search.fee]);
 
-  // Global "/" and Cmd/Ctrl+K keyboard shortcut to focus search
+  // Global "/" and Cmd/Ctrl+K keyboard shortcut + reliable click-outside for search dropdown
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -212,8 +213,17 @@ export const DirectoryHomePage: React.FC = () => {
         searchInputRef.current?.focus();
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (searchFormRef.current && !searchFormRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [activeServiceId]);
 
   const activeService = useMemo(
@@ -366,7 +376,7 @@ export const DirectoryHomePage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedFee(opt.id)}
-                className={`flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                className={`flex min-h-[44px] sm:min-h-[38px] items-center justify-between rounded-md px-3 sm:px-2.5 text-xs transition-colors ${
                   active
                     ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
                     : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
@@ -407,7 +417,7 @@ export const DirectoryHomePage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedSpeed(opt.id)}
-                className={`flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                className={`flex min-h-[44px] sm:min-h-[38px] items-center justify-between rounded-md px-3 sm:px-2.5 text-xs transition-colors ${
                   active
                     ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
                     : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
@@ -438,7 +448,7 @@ export const DirectoryHomePage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleDocFilter(tag)}
-                className={`flex min-h-[36px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+                className={`flex min-h-[44px] sm:min-h-[36px] items-center justify-between rounded-md px-3 sm:px-2.5 text-xs transition-colors ${
                   active
                     ? 'bg-red-600 font-semibold text-white'
                     : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
@@ -464,7 +474,7 @@ export const DirectoryHomePage: React.FC = () => {
             type="button"
             aria-pressed={selectedAgency === 'all'}
             onClick={() => setSelectedAgency('all')}
-            className={`flex min-h-[36px] items-center justify-between rounded-md px-2.5 text-xs transition-colors ${
+            className={`flex min-h-[44px] sm:min-h-[36px] items-center justify-between rounded-md px-3 sm:px-2.5 text-xs transition-colors ${
               selectedAgency === 'all'
                 ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
                 : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
@@ -483,17 +493,20 @@ export const DirectoryHomePage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedAgency(ag.id)}
-                className={`flex min-h-[36px] items-center justify-between gap-2 rounded-md px-2.5 text-left text-xs transition-colors ${
+                className={`flex min-h-[44px] sm:min-h-[36px] items-center justify-between gap-2 rounded-md px-3 sm:px-2.5 text-left text-xs transition-colors ${
                   active
                     ? 'bg-neutral-950 font-semibold text-white dark:bg-white dark:text-neutral-950'
                     : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900'
                 }`}
               >
-                <span className="truncate">
-                  <span className="font-mono font-semibold">{ag.code}</span>
-                  <span className={active ? 'opacity-80' : 'text-neutral-500 dark:text-neutral-400'}>
-                    {' · '}
-                    {ag.name}
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  <AgencyLogo agencyId={ag.id} className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    <span className="font-mono font-semibold">{ag.code}</span>
+                    <span className={active ? 'opacity-80' : 'text-neutral-500 dark:text-neutral-400'}>
+                      {' · '}
+                      {ag.name}
+                    </span>
                   </span>
                 </span>
                 <span className={`shrink-0 font-mono tabular-nums ${active ? 'opacity-80' : 'text-neutral-400'}`}>
@@ -508,16 +521,16 @@ export const DirectoryHomePage: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] px-4 pb-24 pt-4 sm:px-6 lg:px-8 lg:pb-16 lg:pt-6">
-      {/* Quiet Centre + Language/Theme Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3.5 dark:border-neutral-800">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+    <div className="mx-auto w-full max-w-[1360px] px-4 pb-8 pt-4 sm:px-6 lg:px-8 lg:pb-16 lg:pt-6">
+      {/* Quiet Centre + Language/Theme Bar (clean 2-row stack on mobile, 1-row on desktop) */}
+      <div className="flex flex-col gap-2.5 border-b border-neutral-200 pb-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-neutral-800">
+        <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+          <MapPin className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
           <select
             value={state.centreProfile.centreId || 'custom'}
             onChange={(e) => selectCentrePreset(e.target.value)}
             aria-label={t('Choose Huduma Centre', 'Chagua Kituo cha Huduma')}
-            className="h-9 max-w-[230px] rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none sm:max-w-xs dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+            className="h-11 min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none sm:h-9 sm:max-w-xs sm:flex-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
           >
             {HUDUMA_CENTRE_PRESETS.map((c) => (
               <option key={c.id} value={c.id}>
@@ -532,15 +545,18 @@ export const DirectoryHomePage: React.FC = () => {
             type="button"
             onClick={handleFindNearestCentre}
             disabled={locating}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-800 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-red-800 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-800 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-60 sm:h-9 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-red-800 dark:hover:bg-red-950/30 dark:hover:text-red-300"
           >
             {locating ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
             ) : (
               <LocateFixed className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
             )}
-            <span>
-              {locating ? t('Finding…', 'Inatafuta…') : t('Use my location', 'Tumia eneo langu')}
+            <span className="hidden xs:inline sm:inline">
+              {locating ? t('Finding…', 'Inatafuta…') : t('Nearest', 'Karibu')}
+            </span>
+            <span className="sr-only sm:hidden">
+              {t('Find nearest Huduma Centre', 'Tafuta kituo kilicho karibu')}
             </span>
           </button>
           <a
@@ -550,44 +566,59 @@ export const DirectoryHomePage: React.FC = () => {
             )}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1 px-1.5 font-semibold text-neutral-700 hover:text-red-600 hover:underline dark:text-neutral-300 dark:hover:text-red-400"
+            className="hidden h-9 shrink-0 items-center gap-1 px-1.5 font-semibold text-neutral-700 hover:text-red-600 hover:underline sm:inline-flex dark:text-neutral-300 dark:hover:text-red-400"
           >
             <span>{t('Directions', 'Maelekezo')}</span>
             <ExternalLink className="h-3 w-3" aria-hidden />
           </a>
         </div>
 
-        <div className="flex items-center gap-2">
-          <PWAInstallButton compact className="h-9" />
-          <div
-            role="group"
-            aria-label="Language"
-            className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 font-mono text-xs font-semibold dark:border-neutral-800 dark:bg-neutral-900"
+        <div className="flex items-center justify-between gap-2 sm:justify-end">
+          <a
+            href={buildMapsDirectionsUrl(
+              state.centreProfile.centerName,
+              state.centreProfile.centerLocation || '',
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-neutral-200 px-3 text-xs font-semibold text-neutral-800 hover:border-red-300 hover:text-red-600 sm:hidden dark:border-neutral-800 dark:text-neutral-200 dark:hover:text-red-400"
           >
-            {(['en', 'sw'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                aria-pressed={lang === code}
-                onClick={() => setLang(code)}
-                className={`rounded-md px-2.5 py-1 uppercase transition-colors ${
-                  lang === code
-                    ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
-                    : 'text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
-                }`}
-              >
-                {code}
-              </button>
-            ))}
+            <span>{t('Directions', 'Maelekezo')}</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          </a>
+
+          <div className="flex items-center gap-2">
+            <PWAInstallButton compact className="h-10 sm:h-9" />
+            <div
+              role="group"
+              aria-label="Language"
+              className="inline-flex h-10 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 font-mono text-xs font-semibold sm:h-9 dark:border-neutral-800 dark:bg-neutral-900"
+            >
+              {(['en', 'sw'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  aria-pressed={lang === code}
+                  onClick={() => setLang(code)}
+                  className={`h-full rounded-md px-2.5 uppercase transition-colors ${
+                    lang === code
+                      ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                      : 'text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setThemeMode(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-700 transition-colors hover:bg-neutral-100 sm:h-9 sm:w-9 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setThemeMode(isDark ? 'light' : 'dark')}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
-          >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
         </div>
       </div>
 
@@ -655,15 +686,15 @@ export const DirectoryHomePage: React.FC = () => {
       )}
 
       {/* Search-First Hero */}
-      <section className="py-7 sm:py-9">
+      <section className="py-5 sm:py-8">
         <div className="max-w-3xl">
           <h1
-            className="font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl dark:text-white"
+            className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-4xl dark:text-white"
             style={{textWrap: 'balance'}}
           >
             {t('Find what you need at Huduma Centre', 'Tafuta huduma ya Huduma Centre')}
           </h1>
-          <p className="mt-2 text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
+          <p className="mt-1.5 text-sm sm:mt-2 sm:text-base text-neutral-600 dark:text-neutral-400">
             {t(
               'Type a service name (e.g. National ID, Good Conduct, KRA PIN) to see required documents, fees, and counter.',
               'Andika jina la huduma (mf. Kitambulisho, Pasipoti, KRA PIN) kuona nyaraka, ada na kaunta.',
@@ -671,11 +702,16 @@ export const DirectoryHomePage: React.FC = () => {
           </p>
 
           {/* Prominent Search Form with Submit CTA & Instant Suggestions */}
-          <form onSubmit={handleHeroSearchSubmit} role="search" className="relative mt-5">
+          <form
+            ref={searchFormRef}
+            onSubmit={handleHeroSearchSubmit}
+            role="search"
+            className="relative mt-4 sm:mt-5"
+          >
             <div className="flex items-stretch gap-2">
               <div className="relative flex-1">
                 <Search
-                  className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400 sm:left-4"
                   aria-hidden
                 />
                 <input
@@ -683,17 +719,19 @@ export const DirectoryHomePage: React.FC = () => {
                   type="search"
                   value={query}
                   onFocus={() => setSearchFocused(true)}
-                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setSearchFocused(true);
+                  }}
                   placeholder={t(
-                    'Search National ID, Passport, KRA PIN, Good Conduct…',
-                    'Tafuta Kitambulisho, Pasipoti, KRA PIN, Maadili…',
+                    'Search National ID, Passport, KRA PIN…',
+                    'Tafuta Kitambulisho, Pasipoti, KRA PIN…',
                   )}
                   aria-label={t(
                     'Search Huduma services and document requirements',
                     'Tafuta huduma za Huduma na nyaraka',
                   )}
-                  className="h-13 w-full rounded-xl border-2 border-neutral-300 bg-white pl-12 pr-10 text-base text-neutral-950 placeholder:text-neutral-400 transition-colors focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
+                  className="h-12 w-full rounded-xl border-2 border-neutral-300 bg-white pl-11 pr-10 text-base text-neutral-950 placeholder:text-neutral-400 transition-colors focus:border-red-600 focus:outline-none sm:h-13 sm:pl-12 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
                 />
                 {query && (
                   <button
@@ -703,7 +741,7 @@ export const DirectoryHomePage: React.FC = () => {
                       searchInputRef.current?.focus();
                     }}
                     aria-label={t('Clear search', 'Futa utafutaji')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white"
+                    className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white"
                   >
                     <X className="h-4 w-4" aria-hidden />
                   </button>
@@ -711,7 +749,7 @@ export const DirectoryHomePage: React.FC = () => {
               </div>
               <button
                 type="submit"
-                className="inline-flex h-13 shrink-0 items-center justify-center rounded-xl bg-red-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-red-700 sm:px-7"
+                className="inline-flex h-12 shrink-0 items-center justify-center rounded-xl bg-red-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-700 sm:h-13 sm:px-7"
               >
                 {t('Search', 'Tafuta')}
               </button>
@@ -719,7 +757,7 @@ export const DirectoryHomePage: React.FC = () => {
 
             {/* Instant type-ahead dropdown */}
             {searchFocused && instantSuggestions.length > 0 && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
+              <div className="absolute left-0 right-0 top-full z-30 mt-2 max-h-[55vh] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
                 <div className="border-b border-neutral-100 bg-neutral-50 px-4 py-1.5 text-[11px] font-semibold text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
                   {t('Instant matches — tap to open checklist', 'Matokeo ya haraka — bonyeza kufungua')}
                 </div>
@@ -730,10 +768,7 @@ export const DirectoryHomePage: React.FC = () => {
                       <li key={svc.id}>
                         <button
                           type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            openService(svc.id);
-                          }}
+                          onClick={() => openService(svc.id)}
                           className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/80"
                         >
                           <div className="min-w-0">
@@ -757,9 +792,9 @@ export const DirectoryHomePage: React.FC = () => {
             )}
           </form>
 
-          {/* Popular 1-tap searches + guided picker shortcut */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs">
-            <span className="font-medium text-neutral-500 dark:text-neutral-400">
+          {/* Popular 1-tap searches (1 swipeable line on mobile, wrapped on desktop) */}
+          <div className="no-scrollbar -mx-4 mt-3.5 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 text-xs sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            <span className="shrink-0 font-medium text-neutral-500 dark:text-neutral-400">
               {t('Popular:', 'Maarufu:')}
             </span>
             {QUICK_LOOKUPS.map((term) => (
@@ -770,7 +805,7 @@ export const DirectoryHomePage: React.FC = () => {
                   setQuery(term);
                   recordSearch(term);
                 }}
-                className={`rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 font-medium transition-colors sm:min-h-0 sm:px-2.5 ${
                   query.toLowerCase() === term.toLowerCase()
                     ? 'border-red-600 bg-red-50 text-red-700 dark:border-red-500 dark:bg-red-950/40 dark:text-red-300'
                     : 'border-neutral-200 bg-neutral-50 text-neutral-800 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600'
@@ -786,7 +821,7 @@ export const DirectoryHomePage: React.FC = () => {
                   .getElementById('help-find-section')
                   ?.scrollIntoView({behavior: 'smooth'})
               }
-              className="ml-1 font-semibold text-red-600 hover:underline dark:text-red-400"
+              className="ml-1 min-h-[40px] shrink-0 whitespace-nowrap font-semibold text-red-600 hover:underline sm:min-h-0 dark:text-red-400"
             >
               {t('Not sure? Help me choose ↓', 'Hujui? Nisaidie kuchagua ↓')}
             </button>
@@ -874,18 +909,18 @@ export const DirectoryHomePage: React.FC = () => {
 
       {/* Main Services Directory Section (Clean Category Tabs + Full-Width Card Grid) */}
       <section id="services-ledger" className="scroll-mt-20">
-        {/* 1-tap Category Tabs */}
+        {/* 1-tap Category Tabs (single horizontal swipe row on mobile, wrapping cleanly on desktop) */}
         <div
           role="tablist"
           aria-label={t('Browse by topic', 'Vinjari kwa mada')}
-          className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 pb-4 dark:border-neutral-800"
+          className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto border-b border-neutral-200 px-4 pb-3.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-4 dark:border-neutral-800"
         >
           <button
             type="button"
             role="tab"
             aria-selected={selectedCategory === 'all'}
             onClick={() => setSelectedCategory('all')}
-            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3 sm:py-1.5 ${
               selectedCategory === 'all'
                 ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
                 : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -902,7 +937,7 @@ export const DirectoryHomePage: React.FC = () => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSelectedCategory(cat)}
-                className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3 sm:py-1.5 ${
                   active
                     ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
                     : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -914,21 +949,21 @@ export const DirectoryHomePage: React.FC = () => {
           })}
         </div>
 
-        {/* Clean Single-Row Toolbar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-neutral-900 dark:text-white">
+        {/* Clean Toolbar (44px tap targets on mobile) */}
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+            <span className="shrink-0 text-sm font-semibold text-neutral-900 dark:text-white">
               <span className="font-mono tabular-nums">{filtered.length}</span>{' '}
               {filtered.length === 1 ? t('service', 'huduma') : t('services', 'huduma')}
             </span>
-            <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+            <span className="shrink-0 text-neutral-300 dark:text-neutral-700" aria-hidden>
               ·
             </span>
             <button
               type="button"
               aria-pressed={selectedFee === 'free'}
               onClick={() => setSelectedFee((prev) => (prev === 'free' ? 'all' : 'free'))}
-              className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5 ${
                 selectedFee === 'free'
                   ? 'border-emerald-700 bg-emerald-700 text-white'
                   : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -942,7 +977,7 @@ export const DirectoryHomePage: React.FC = () => {
               onClick={() =>
                 setSelectedSpeed((prev) => (prev === 'instant' ? 'all' : 'instant'))
               }
-              className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5 ${
                 selectedSpeed === 'instant'
                   ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
                   : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -953,7 +988,7 @@ export const DirectoryHomePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setFiltersOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50 sm:h-8 sm:px-2.5 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
               <span>
@@ -965,19 +1000,19 @@ export const DirectoryHomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                className="shrink-0 whitespace-nowrap px-2 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
               >
                 {t('Reset', 'Futa yote')}
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 sm:justify-end">
             <select
               aria-label="Sort services"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortMode)}
-              className="h-8 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-800 focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-800 focus:border-red-600 focus:outline-none sm:h-8 sm:flex-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
             >
               <option value="popular">{t('Sort: Most used', 'Panga: Maarufu')}</option>
               <option value="fastest">{t('Sort: Fastest', 'Panga: Haraka zaidi')}</option>
@@ -989,14 +1024,14 @@ export const DirectoryHomePage: React.FC = () => {
             <div
               role="group"
               aria-label="View mode"
-              className="inline-flex h-8 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 dark:border-neutral-800 dark:bg-neutral-900"
+              className="inline-flex h-10 shrink-0 items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 sm:h-8 dark:border-neutral-800 dark:bg-neutral-900"
             >
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
                 aria-pressed={viewMode === 'cards'}
                 aria-label="Cards view"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors sm:h-7 sm:w-7 ${
                   viewMode === 'cards'
                     ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
                     : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
@@ -1009,7 +1044,7 @@ export const DirectoryHomePage: React.FC = () => {
                 onClick={() => setViewMode('table')}
                 aria-pressed={viewMode === 'table'}
                 aria-label="List view"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors sm:h-7 sm:w-7 ${
                   viewMode === 'table'
                     ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
                     : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
@@ -1056,15 +1091,16 @@ export const DirectoryHomePage: React.FC = () => {
               return (
                 <article
                   key={svc.id}
-                  className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600"
+                  className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 sm:rounded-xl dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                      <AgencyLogo agencyId={svc.agencyId} className="h-4 w-4 shrink-0" />
                       <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-200">
                         {svc.agencyCode}
                       </span>
                       <span aria-hidden>·</span>
-                      <span className="truncate">{svc.agencyName}</span>
+                      <span className="min-w-0 truncate">{svc.agencyName}</span>
                       {counter && (
                         <>
                           <span aria-hidden>·</span>
@@ -1131,7 +1167,7 @@ export const DirectoryHomePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openService(svc.id)}
-                        className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                        className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                       >
                         <span>{t('What to bring', 'Nyaraka zinazohitajika')}</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -1139,7 +1175,7 @@ export const DirectoryHomePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => toggleBagService(svc.id)}
-                        className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
                           inBag
                             ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                             : 'border border-neutral-200 text-neutral-800 hover:border-neutral-950 dark:border-neutral-700 dark:text-neutral-200 dark:hover:border-white'
@@ -1337,35 +1373,10 @@ export const DirectoryHomePage: React.FC = () => {
         </section>
       </div>
 
-      {/* Mobile sticky Visit Bag action bar */}
-      {state.visitBag.length > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 z-30 md:hidden print:hidden">
-          <button
-            type="button"
-            onClick={() => void navigate({to: '/visit'})}
-            className="flex w-full items-center justify-between rounded-xl bg-neutral-950 px-4 py-3.5 text-sm font-semibold text-white shadow-lg dark:bg-white dark:text-neutral-950"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Briefcase className="h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                {state.visitBag.length}{' '}
-                {state.visitBag.length === 1
-                  ? t('service saved', 'huduma imehifadhiwa')
-                  : t('services saved', 'huduma zimehifadhiwa')}
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-1 text-xs font-bold">
-              <span>{t('View checklist', 'Angalia orodha')}</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Slide-over Filter Drawer (all viewports, opened via "More filters") */}
+      {/* Filter Bottom Sheet (mobile) / Slide-over Drawer (desktop) */}
       {filtersOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end"
+          className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch"
           role="dialog"
           aria-modal="true"
           aria-label="Filter services"
@@ -1374,9 +1385,10 @@ export const DirectoryHomePage: React.FC = () => {
             type="button"
             aria-label="Close filters"
             onClick={() => setFiltersOpen(false)}
-            className="fixed inset-0 bg-neutral-950/45"
+            className="fixed inset-0 bg-neutral-950/45 backdrop-blur-[1px]"
           />
-          <div className="relative z-10 flex h-full w-full max-w-sm flex-col bg-white shadow-xl dark:bg-neutral-950">
+          <div className="relative z-10 flex max-h-[86vh] w-full flex-col rounded-t-3xl bg-white shadow-xl sm:h-full sm:max-h-none sm:max-w-sm sm:rounded-none dark:bg-neutral-950">
+            <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300 sm:hidden dark:bg-neutral-700" aria-hidden />
             <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-3.5 dark:border-neutral-800">
               <h2 className="font-display text-sm font-bold text-neutral-950 dark:text-white">
                 {t('Filter services', 'Chuja huduma')}
@@ -1385,24 +1397,24 @@ export const DirectoryHomePage: React.FC = () => {
                 type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label={t('Close filters', 'Funga vichujio')}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-900"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 sm:h-9 sm:w-9 dark:text-neutral-400 dark:hover:bg-neutral-900"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-5 py-4">{renderDrawerFilters()}</div>
-            <div className="flex items-center gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800">
+            <div className="pb-safe flex items-center gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800">
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="h-10 flex-1 rounded-lg border border-neutral-200 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
+                className="h-11 flex-1 rounded-xl border border-neutral-200 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 sm:h-10 sm:rounded-lg dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
               >
                 {t('Clear all', 'Futa vyote')}
               </button>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(false)}
-                className="h-10 flex-1 rounded-lg bg-neutral-950 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+                className="h-11 flex-1 rounded-xl bg-neutral-950 text-xs font-semibold text-white hover:bg-neutral-800 sm:h-10 sm:rounded-lg dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
               >
                 {t(`Show ${filtered.length}`, `Onyesha ${filtered.length}`)}
               </button>

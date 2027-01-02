@@ -18,6 +18,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {DepartmentChecklistFeedback} from '../../components/DepartmentChecklistFeedback.tsx';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {useToast} from '../../context/ToastContext.tsx';
+import {AgencyLogo} from '../agencyBranding.tsx';
 import {
   DIRECTORY_SERVICES,
   type DirectoryService,
@@ -190,7 +191,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end print:static print:block"
+      className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch print:static print:block"
       role="dialog"
       aria-modal="true"
       aria-label={service.name}
@@ -203,12 +204,17 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
         className="fixed inset-0 bg-neutral-950/45 backdrop-blur-[1px] transition-opacity print:hidden"
       />
 
-      {/* Slide-over panel */}
-      <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-neutral-200 bg-white shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 print:max-w-none print:border-0 print:shadow-none">
+      {/* Bottom sheet on mobile / Slide-over drawer on desktop */}
+      <aside className="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-neutral-200 bg-white shadow-2xl sm:h-full sm:max-h-none sm:max-w-2xl sm:rounded-none sm:border-l sm:border-t-0 dark:border-neutral-800 dark:bg-neutral-950 print:max-w-none print:border-0 print:shadow-none">
+        <div
+          className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300 sm:hidden dark:bg-neutral-700 print:hidden"
+          aria-hidden
+        />
         {/* Sticky drawer header */}
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4 sm:px-6 dark:border-neutral-800">
+        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-3.5 sm:px-6 sm:py-4 dark:border-neutral-800">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              <AgencyLogo agencyId={service.agencyId} className="h-4 w-4 shrink-0" />
               <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-200">
                 {service.agencyCode}
               </span>
@@ -239,7 +245,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               )}
             </div>
             <h2
-              className="mt-1 font-display text-xl font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white"
+              className="mt-1 font-display text-lg font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white"
               style={{textWrap: 'balance'}}
             >
               {localized.name}
@@ -249,7 +255,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white print:hidden"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 sm:h-9 sm:w-9 sm:rounded-lg dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white print:hidden"
           >
             <X className="h-4 w-4" />
           </button>
@@ -289,12 +295,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
           </dl>
 
-          {/* Primary action row: 2 clear choices */}
-          <div className="mt-5 flex flex-wrap items-center gap-2 print:hidden">
+          {/* Primary action row: 2 clear choices (44px+ mobile touch target) */}
+          <div className="mt-5 flex flex-wrap items-center gap-2.5 print:hidden">
             <button
               type="button"
               onClick={() => toggleBagService(service.id)}
-              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors sm:flex-none sm:rounded-lg ${
                 inBag
                   ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                   : 'bg-red-600 text-white hover:bg-red-700'
@@ -311,7 +317,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               type="button"
               aria-expanded={showShareMenu}
               onClick={() => setShowShareMenu((v) => !v)}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition-colors sm:rounded-lg ${
                 showShareMenu
                   ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
                   : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900'
