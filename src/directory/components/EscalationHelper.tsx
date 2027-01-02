@@ -1,11 +1,10 @@
-import {Check, Copy, MessageCircle, MessageSquare, Phone} from 'lucide-react';
+import {Check, Copy, MessageSquare, Phone} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {useToast} from '../../context/ToastContext.tsx';
 import {DIRECTORY_SERVICES, HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
 import {
   buildSmsShareUrl,
-  buildWhatsAppShareUrl,
   copyTextToClipboard,
 } from '../clipboard.ts';
 import {localizeService} from '../localize.ts';
@@ -175,15 +174,6 @@ export const EscalationHelper: React.FC = () => {
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? t('Copied', 'Imenakiliwa') : t('Copy note', 'Nakili ujumbe')}</span>
           </button>
-          <a
-            href={buildWhatsAppShareUrl(summaryText)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
-          >
-            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-            <span>WhatsApp</span>
-          </a>
           <a
             href={buildSmsShareUrl(summaryText)}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"

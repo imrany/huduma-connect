@@ -8,7 +8,6 @@ import {
   ExternalLink,
   FileWarning,
   Link2,
-  MessageCircle,
   Plus,
   Printer,
   RotateCcw,
@@ -26,7 +25,7 @@ import {
   buildVisitShareUrl,
   parseSharedServiceIds,
 } from '../catalog.ts';
-import {buildWhatsAppShareUrl, copyTextToClipboard} from '../clipboard.ts';
+import {copyTextToClipboard} from '../clipboard.ts';
 import {ReadAloudButton} from '../components/ReadAloudButton.tsx';
 import {
   buildMapsDirectionsUrl,
@@ -88,10 +87,6 @@ export const VisitPlannerPage: React.FC = () => {
   const checklistShareText = useMemo(
     () => formatLocalizedVisitChecklistText(plan, state.centreProfile.centerName, lang),
     [plan, state.centreProfile.centerName, lang],
-  );
-  const whatsappShareUrl = useMemo(
-    () => buildWhatsAppShareUrl(checklistShareText),
-    [checklistShareText],
   );
 
   const handleCopyChecklist = async () => {
@@ -282,15 +277,6 @@ export const VisitPlannerPage: React.FC = () => {
 
         {plan.services.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <a
-              href={whatsappShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
-            >
-              <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>WhatsApp</span>
-            </a>
             <button
               type="button"
               onClick={() => void handleCopyChecklist()}

@@ -38,10 +38,6 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function buildWhatsAppShareUrl(text: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
-}
-
 export function buildSmsShareUrl(text: string): string {
   // Modern iOS & Android handle `sms:?&body=` or `sms:?body=`; `sms:?body=` is
   // the most widely supported across Android and newer iOS devices.

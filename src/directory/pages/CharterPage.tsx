@@ -6,7 +6,6 @@ import {
   ExternalLink,
   Globe,
   Info,
-  MessageCircle,
   Phone,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
@@ -64,7 +63,7 @@ export const CharterPage: React.FC = () => {
         <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
           {t('Need quick help? Official channels', 'Unahitaji msaada wa haraka?')}
         </h2>
-        <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
           <a
             href={`tel:${HUDUMA_CONTACT_CHANNELS.helpline}`}
             className={`group flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-5 transition-all hover:border-red-300 hover:shadow-sm dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-red-800 ${FOCUS}`}
@@ -82,19 +81,6 @@ export const CharterPage: React.FC = () => {
               {t('Tap to call Huduma Contact Centre', 'Gusa kupiga kituo cha Huduma')}
             </p>
           </a>
-
-          <div className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#141417]">
-            <div className="flex items-center justify-between gap-2 text-neutral-500 dark:text-neutral-400">
-              <span className="text-xs font-medium">WhatsApp</span>
-              <MessageCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-            </div>
-            <p className="mt-2 font-mono text-lg font-bold tabular-nums text-neutral-950 dark:text-white">
-              {HUDUMA_CONTACT_CHANNELS.whatsapp}
-            </p>
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              {t('Official Huduma Kenya inquiry line', 'Namba rasmi ya WhatsApp')}
-            </p>
-          </div>
 
           <a
             href={HUDUMA_CONTACT_CHANNELS.portal}

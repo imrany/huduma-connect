@@ -45,7 +45,6 @@ export interface ResolvedServiceRequirement {
 
 export const HUDUMA_CONTACT_CHANNELS = {
   helpline: '1919',
-  whatsapp: '0747 191919',
   portal: 'https://www.ecitizen.go.ke',
   website: 'https://www.hudumakenya.go.ke',
   hours: 'Monday – Friday, 8:00 AM – 5:00 PM (excluding public holidays)',
@@ -75,7 +74,7 @@ export const HUDUMA_CHARTER_STANDARDS: readonly CharterStandard[] = [
   {
     id: 'digital-inquiry',
     category: 'Email & social channels',
-    requirement: 'Submit an inquiry via official Huduma Kenya email, WhatsApp, or social accounts',
+    requirement: 'Submit an inquiry via official Huduma Kenya email or social accounts',
     timeline: 'Within 1 working day',
     fee: 'Free',
     channel: 'Official digital channels',
@@ -815,7 +814,7 @@ export const HUDUMA_CHARTER_DEPARTMENTS: readonly CharterDepartment[] = [
         timeline: 'Ack: 3 days · Resolution: 14 working days',
         fee: 'Free',
         paymentChannel: 'Free',
-        notes: 'Also reachable anytime via 1919 or WhatsApp 0747 191919.',
+        notes: 'Also reachable anytime via helpline 1919 or hudumakenya.go.ke.',
         keywords: ['complaint', 'feedback', 'grievance', 'escalate', 'report', 'compliment'],
       },
     ],

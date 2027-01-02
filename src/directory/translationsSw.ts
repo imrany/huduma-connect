@@ -52,7 +52,7 @@ export const CHARTER_STANDARDS_SW: Record<string, TranslatedCharterRow> = {
   },
   'digital-inquiry': {
     category: 'Barua pepe & mitandao rasmi',
-    requirement: 'Tuma swali kupitia barua pepe, WhatsApp au akaunti rasmi za Huduma Kenya',
+    requirement: 'Tuma swali kupitia barua pepe au akaunti rasmi za Huduma Kenya',
     timeline: 'Ndani ya siku 1 ya kazi',
     fee: 'Bure',
     channel: 'Njia rasmi za mtandao',
@@ -643,6 +643,6 @@ export const SERVICES_SW: Record<string, TranslatedService> = {
     timeline: 'Kukiri: siku 3 · Kutatuliwa: siku 14 za kazi',
     fee: 'Bure',
     paymentChannel: 'Bure',
-    notes: 'Pia unaweza kuwasiliana wakati wowote kupitia 1919 au WhatsApp 0747 191919.',
+    notes: 'Pia unaweza kuwasiliana wakati wowote kupitia 1919 au hudumakenya.go.ke.',
   },
 };

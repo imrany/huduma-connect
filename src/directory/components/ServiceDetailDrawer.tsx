@@ -7,7 +7,6 @@ import {
   Copy,
   Info,
   Link2,
-  MessageCircle,
   MessageSquare,
   Plus,
   Printer,
@@ -25,7 +24,6 @@ import {
 } from '../catalog.ts';
 import {
   buildSmsShareUrl,
-  buildWhatsAppShareUrl,
   copyTextToClipboard,
 } from '../clipboard.ts';
 import {
@@ -128,14 +126,13 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
     lang,
     deskStatus,
   );
-  const whatsappShareUrl = buildWhatsAppShareUrl(shareChecklistText);
   const smsShareUrl = buildSmsShareUrl(shareChecklistText);
 
   const handleCopyChecklist = async () => {
     const ok = await copyTextToClipboard(shareChecklistText);
     if (ok) {
       setCopiedKey('checklist');
-      toast.success(t('Checklist copied for WhatsApp.', 'Orodha imenakiliwa.'));
+      toast.success(t('Checklist copied.', 'Orodha imenakiliwa.'));
       window.setTimeout(() => setCopiedKey(null), 1800);
     } else {
       toast.error(t('Could not copy checklist.', 'Imeshindwa kunakili.'));
@@ -467,15 +464,6 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
         <div className="border-t border-neutral-200 bg-white/95 px-5 py-3.5 sm:px-6 dark:border-neutral-800 dark:bg-[#141417]/95 print:hidden">
           {showShareMenu && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/70">
-              <a
-                href={whatsappShareUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
-              >
-                <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span>WhatsApp</span>
-              </a>
               <a
                 href={smsShareUrl}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
