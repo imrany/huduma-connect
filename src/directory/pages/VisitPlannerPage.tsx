@@ -4,13 +4,16 @@ import {
   ArrowRight,
   Bookmark,
   Check,
+  ChevronDown,
   Copy,
+  ExternalLink,
   FileWarning,
   Link2,
   Maximize2,
   MessageCircle,
   MessageSquare,
   Minimize2,
+  MoreHorizontal,
   Plus,
   Printer,
   RotateCcw,
@@ -34,6 +37,12 @@ import {
 } from '../clipboard.ts';
 import {ReadAloudButton} from '../components/ReadAloudButton.tsx';
 import {ReadinessCheck} from '../components/ReadinessCheck.tsx';
+import {
+  buildMapsDirectionsUrl,
+  classifyDocPrepGroup,
+  getServicePrerequisites,
+  type DocPrepGroup,
+} from '../guidance.ts';
 import {
   formatLocalizedVisitChecklistText,
   localizeDeskStatus,
@@ -67,6 +76,12 @@ export const VisitPlannerPage: React.FC = () => {
   const [quickPickId, setQuickPickId] = useState('');
   const [copied, setCopied] = useState<'wa' | 'link' | null>(null);
   const [compactView, setCompactView] = useState(false);
+  const [showMoreActions, setShowMoreActions] = useState(false);
+  const [groupByPrep, setGroupByPrep] = useState(false);
+  const [readinessStatus, setReadinessStatus] = useState<{readyCount: number; total: number}>({
+    readyCount: 0,
+    total: 0,
+  });
 
   const sharedItemIds = useMemo(() => parseSharedServiceIds(search.items), [search.items]);
 
@@ -137,6 +152,68 @@ export const VisitPlannerPage: React.FC = () => {
     ].join('. ');
   }, [lang, plan.mergedDocs, plan.services, state.centreProfile.centerName, t]);
 
+  const mapsDirectionsUrl = useMemo(
+    () =>
+      buildMapsDirectionsUrl(
+        state.centreProfile.centerName,
+        state.centreProfile.centerLocation || '',
+      ),
+    [state.centreProfile.centerName, state.centreProfile.centerLocation],
+  );
+
+  const planPrereqHints = useMemo(() => {
+    const bagSet = new Set(state.visitBag);
+    const seen = new Set<string>();
+    const items: Array<{
+      forService: string;
+      label: string;
+      reason: string;
+      serviceId?: string;
+      alreadyInBag: boolean;
+    }> = [];
+    for (const svc of plan.services) {
+      const hints = getServicePrerequisites(svc.id);
+      for (const h of hints) {
+        const key = h.serviceId || h.labelEn;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({
+          forService: localizeService(svc, lang).name,
+          label: lang === 'sw' ? h.labelSw : h.labelEn,
+          reason: lang === 'sw' ? h.reasonSw : h.reasonEn,
+          serviceId: h.serviceId,
+          alreadyInBag: Boolean(h.serviceId && bagSet.has(h.serviceId)),
+        });
+      }
+    }
+    return items;
+  }, [lang, plan.services, state.visitBag]);
+
+  const groupedDocs = useMemo(() => {
+    const order: DocPrepGroup[] = ['original', 'photocopy', 'digital', 'other'];
+    const labels: Record<DocPrepGroup, string> = {
+      original: t('Originals to carry', 'Hati halisi za kubeba'),
+      photocopy: t('Photocopies to make before queuing', 'Fotokopi za kuandaa mapema'),
+      digital: t('Phone, eCitizen & receipts', 'Simu, eCitizen na risiti'),
+      other: t('Other supporting items', 'Vitu vingine vinavyohitajika'),
+    };
+    const buckets: Record<DocPrepGroup, typeof plan.mergedDocs> = {
+      original: [],
+      photocopy: [],
+      digital: [],
+      other: [],
+    };
+    for (const doc of plan.mergedDocs) {
+      buckets[classifyDocPrepGroup(doc.label)].push(doc);
+    }
+    return order
+      .filter((k) => buckets[k].length > 0)
+      .map((k) => ({key: k, title: labels[k], docs: buckets[k]}));
+  }, [plan.mergedDocs, t]);
+
+  const uncheckedReadinessCount =
+    readinessStatus.total > 0 ? readinessStatus.total - readinessStatus.readyCount : 0;
+
   const handleSaveTrip = (e: React.FormEvent) => {
     e.preventDefault();
     if (plan.services.length === 0) return;
@@ -174,88 +251,131 @@ export const VisitPlannerPage: React.FC = () => {
               'Unganisha huduma nyingi za serikali kwenye ziara moja. Nyaraka zinazojirudia zinaunganishwa na kaunta zinapangwa kukupunguzia muda wa foleni.',
             )}
           </p>
+          {(state.centreProfile.centerLocation || state.centreProfile.serviceHours) && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+              {state.centreProfile.centerLocation && (
+                <span>{state.centreProfile.centerLocation}</span>
+              )}
+              {state.centreProfile.centerLocation && state.centreProfile.serviceHours && (
+                <span aria-hidden>·</span>
+              )}
+              {state.centreProfile.serviceHours && (
+                <span>{state.centreProfile.serviceHours}</span>
+              )}
+              <span aria-hidden>·</span>
+              <a
+                href={mapsDirectionsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-neutral-800 hover:text-red-600 hover:underline dark:text-neutral-200 dark:hover:text-red-400"
+              >
+                <span>{t('Directions', 'Maelekezo')}</span>
+                <ExternalLink className="h-3 w-3" aria-hidden />
+              </a>
+            </div>
+          )}
         </div>
 
         {plan.services.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button
-              type="button"
-              aria-pressed={compactView}
-              onClick={() => setCompactView((v) => !v)}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
-                compactView
-                  ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
-                  : 'border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800'
-              } ${FOCUS}`}
-            >
-              {compactView ? (
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden />
-              ) : (
-                <Minimize2 className="h-3.5 w-3.5" aria-hidden />
-              )}
-              <span>
-                {compactView
-                  ? t('Full view', 'Mwonekano kamili')
-                  : t('Compact summary', 'Muhtasari mfupi')}
-              </span>
-            </button>
-            <ReadAloudButton text={readAloudVisitText} className="h-10" />
-            <button
-              type="button"
-              onClick={() => void handleCopyShareLink()}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
-            >
-              {copied === 'link' ? (
-                <Check className="h-3.5 w-3.5 text-green-600" />
-              ) : (
-                <Link2 className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {copied === 'link'
-                  ? t('Link copied', 'Kiungo kimenakiliwa')
-                  : t('Copy Share Link', 'Nakili Kiungo')}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyWhatsApp()}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
-            >
-              {copied === 'wa' ? (
-                <Check className="h-3.5 w-3.5 text-green-600" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {copied === 'wa'
-                  ? t('Copied', 'Imenakiliwa')
-                  : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}
-              </span>
-            </button>
-            <a
-              href={whatsappShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
-            >
-              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-              <span>WhatsApp</span>
-            </a>
-            <a
-              href={smsShareUrl}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-              <span>SMS</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>{t('Print Trip Sheet', 'Chapisha Orodha')}</span>
-            </button>
+          <div className="flex flex-col items-start gap-2 sm:items-end print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={compactView}
+                onClick={() => setCompactView((v) => !v)}
+                className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                  compactView
+                    ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
+                    : 'border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800'
+                } ${FOCUS}`}
+              >
+                {compactView ? (
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <Minimize2 className="h-3.5 w-3.5" aria-hidden />
+                )}
+                <span>
+                  {compactView
+                    ? t('Full view', 'Mwonekano kamili')
+                    : t('Compact summary', 'Muhtasari mfupi')}
+                </span>
+              </button>
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                <span>WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`inline-flex h-10 items-center gap-2 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden />
+                <span>{t('Print', 'Chapisha')}</span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={showMoreActions}
+                onClick={() => setShowMoreActions((v) => !v)}
+                className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                  showMoreActions
+                    ? 'border-neutral-950 bg-neutral-100 text-neutral-950 dark:border-neutral-500 dark:bg-neutral-800 dark:text-white'
+                    : 'border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
+                } ${FOCUS}`}
+              >
+                <MoreHorizontal className="h-4 w-4" aria-hidden />
+                <span>{t('More', 'Zaidi')}</span>
+              </button>
+            </div>
+
+            {showMoreActions && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/80">
+                <ReadAloudButton text={readAloudVisitText} className="h-9" />
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareLink()}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                >
+                  {copied === 'link' ? (
+                    <Check className="h-3.5 w-3.5 text-green-600" aria-hidden />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  <span>
+                    {copied === 'link'
+                      ? t('Link copied', 'Kiungo kimenakiliwa')
+                      : t('Copy Share Link', 'Nakili Kiungo')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWhatsApp()}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                >
+                  {copied === 'wa' ? (
+                    <Check className="h-3.5 w-3.5 text-green-600" aria-hidden />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  <span>
+                    {copied === 'wa'
+                      ? t('Copied', 'Imenakiliwa')
+                      : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}
+                  </span>
+                </button>
+                <a
+                  href={smsShareUrl}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                  <span>SMS</span>
+                </a>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -383,6 +503,12 @@ export const VisitPlannerPage: React.FC = () => {
               <h2 className="mt-1 font-display text-xl font-bold text-neutral-950 dark:text-white">
                 {state.centreProfile.centerName}
               </h2>
+              {state.centreProfile.centerLocation && (
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                  {state.centreProfile.centerLocation}
+                  {state.centreProfile.serviceHours ? ` · ${state.centreProfile.serviceHours}` : ''}
+                </p>
+              )}
             </div>
             <div className="text-right">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
@@ -558,32 +684,44 @@ export const VisitPlannerPage: React.FC = () => {
                 })}
               </ul>
 
-              {/* Quick add another service */}
+              {/* Quick add another service (collapsible to keep list clean) */}
               {remainingServices.length > 0 && (
-                <div className="mt-3 flex items-center gap-2 print:hidden">
-                  <select
-                    value={quickPickId}
-                    onChange={(e) => setQuickPickId(e.target.value)}
-                    aria-label={t('Add another service', 'Ongeza huduma nyingine')}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-neutral-400"
-                  >
-                    <option value="">{t('+ Add another service…', '+ Ongeza huduma nyingine…')}</option>
-                    {remainingServices.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.agencyCode} — {s.name}
+                <details className="group mt-3 print:hidden">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs font-semibold text-neutral-600 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white">
+                    <Plus className="h-3.5 w-3.5" aria-hidden />
+                    <span>{t('Add another service', 'Ongeza huduma nyingine')}</span>
+                    <ChevronDown
+                      className="h-3.5 w-3.5 transition-transform group-open:rotate-180"
+                      aria-hidden
+                    />
+                  </summary>
+                  <div className="mt-2 flex items-center gap-2">
+                    <select
+                      value={quickPickId}
+                      onChange={(e) => setQuickPickId(e.target.value)}
+                      aria-label={t('Add another service', 'Ongeza huduma nyingine')}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-neutral-400"
+                    >
+                      <option value="">
+                        {t('Choose a service…', 'Chagua huduma…')}
                       </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handleQuickAdd}
-                    disabled={!quickPickId}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{t('Add', 'Ongeza')}</span>
-                  </button>
-                </div>
+                      {remainingServices.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.agencyCode} — {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleQuickAdd}
+                      disabled={!quickPickId}
+                      className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                      <span>{t('Add', 'Ongeza')}</span>
+                    </button>
+                  </div>
+                </details>
               )}
             </section>
 
@@ -682,12 +820,16 @@ export const VisitPlannerPage: React.FC = () => {
               </p>
             </section>
 
-            {/* Day-of-Visit Coach */}
-            <section className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 dark:border-neutral-800 dark:bg-neutral-900/40">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                {t('Day-of-Visit Coach', 'Mwongozo wa Siku ya Ziara')}
-              </h2>
-              <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+            {/* Day-of-Visit Coach (collapsible) */}
+            <details className="group rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/40">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-neutral-700 hover:text-neutral-950 dark:text-neutral-300 dark:hover:text-white">
+                <span>{t('Day-of-Visit Coach (tips)', 'Mwongozo wa Siku ya Ziara')}</span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <ul className="space-y-2.5 px-5 pb-5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                 <li>
                   <span className="font-semibold text-neutral-950 dark:text-white">
                     {t('Arrive early:', 'Fika mapema:')}{' '}
@@ -721,26 +863,52 @@ export const VisitPlannerPage: React.FC = () => {
                   )}
                 </li>
               </ul>
-            </section>
+            </details>
           </div>
 
-          {/* Right column: Readiness Check, Master Document Checklist & Save */}
+          {/* Right column: Prerequisites, Alerts, Master Checklist first, then collapsible extras */}
           <div className="space-y-6 lg:col-span-7">
-            <ReadinessCheck
-              input={{
-                needsPoliceAbstract: plan.requiresPoliceAbstract,
-                needsEcitizenFirst: plan.requiresEcitizenFirst,
-                needsOriginalId: plan.services.some(
-                  (s) =>
-                    s.docTags.includes('Original ID') ||
-                    s.docTags.includes('Birth Certificate'),
-                ),
-                needsPhotocopy: plan.photocopyDocCount > 0,
-                needsPhoneEmail: plan.services.some((s) => s.docTags.includes('Phone / Email')),
-                needsBiometrics: plan.services.some((s) => s.flags.needsBiometrics),
-                noDocsNeeded: plan.services.every((s) => s.id === 'care-inquiry'),
-              }}
-            />
+
+            {/* "Do This First" prerequisite hints across selected services */}
+            {planPrereqHints.length > 0 && (
+              <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-900/60 dark:bg-amber-950/25">
+                <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                  {t('Do this first (prerequisites)', 'Fanya hivi kwanza (sharti za awali)')}
+                </p>
+                <ul className="mt-2 space-y-2">
+                  {planPrereqHints.map((item) => (
+                    <li
+                      key={`${item.forService}-${item.label}`}
+                      className="flex flex-wrap items-start justify-between gap-2 text-xs text-amber-950 dark:text-amber-100"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="font-semibold">{item.label}</span>
+                        <span className="ml-1.5 text-amber-800/80 dark:text-amber-300/80">
+                          ({t('before', 'kabla ya')} {item.forService})
+                        </span>
+                        <p className="mt-0.5 text-amber-900/85 dark:text-amber-200/80">
+                          {item.reason}
+                        </p>
+                      </div>
+                      {item.alreadyInBag ? (
+                        <span className="shrink-0 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          {t('In bag ✓', 'Kwenye mfuko ✓')}
+                        </span>
+                      ) : item.serviceId ? (
+                        <button
+                          type="button"
+                          onClick={() => addBagServices([item.serviceId!])}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100 print:hidden dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-200"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden />
+                          <span>{t('Add first', 'Ongeza')}</span>
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {/* Smart readiness alerts */}
             {(plan.requiresPoliceAbstract || plan.requiresEcitizenFirst || plan.photocopyDocCount > 0) && (
@@ -806,7 +974,37 @@ export const VisitPlannerPage: React.FC = () => {
                       )}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div
+                      role="group"
+                      aria-label={t('Checklist view', 'Mpangilio wa orodha')}
+                      className="inline-flex h-8 items-center rounded-md border border-neutral-200 bg-neutral-50 p-0.5 text-[11px] font-semibold print:hidden dark:border-neutral-700 dark:bg-neutral-900"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={!groupByPrep}
+                        onClick={() => setGroupByPrep(false)}
+                        className={`rounded px-2 py-1 transition-colors ${
+                          !groupByPrep
+                            ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        {t('All', 'Zote')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={groupByPrep}
+                        onClick={() => setGroupByPrep(true)}
+                        className={`rounded px-2 py-1 transition-colors ${
+                          groupByPrep
+                            ? 'bg-white text-neutral-950 shadow-xs dark:bg-neutral-700 dark:text-white'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        {t('Group by prep', 'Panga kwa maandalizi')}
+                      </button>
+                    </div>
                     <span className="font-mono text-sm font-bold tabular-nums text-neutral-950 dark:text-white">
                       {checkedCount}/{totalDocs}
                     </span>
@@ -832,65 +1030,164 @@ export const VisitPlannerPage: React.FC = () => {
                 </div>
               </div>
 
-              <ul className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
-                {plan.mergedDocs.map((doc) => {
-                  const checked = checkedList.includes(doc.key);
-                  return (
-                    <li key={doc.key}>
-                      <label className="flex cursor-pointer items-start gap-3 px-5 py-3.5 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/40">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleDocChecked(MASTER_SCOPE, doc.key)}
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-green-700 dark:border-neutral-600"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className={`block text-sm font-medium leading-snug ${
-                              checked
-                                ? 'text-neutral-400 line-through dark:text-neutral-500'
-                                : 'text-neutral-900 dark:text-neutral-100'
-                            }`}
-                          >
-                            {doc.label}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
-                            {doc.services.length > 1
-                              ? `${t('Needed for', 'Inahitajika kwa')} ${doc.services.length} ${t('services', 'huduma')}: `
-                              : ''}
-                            {doc.services.map((s) => s.agencyCode).join(' · ')}
-                          </span>
-                        </div>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
+              {groupByPrep ? (
+                <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                  {groupedDocs.map((group) => (
+                    <div key={group.key}>
+                      <div className="bg-neutral-50/80 px-5 py-2 text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-400">
+                        {group.title}{' '}
+                        <span className="ml-1 font-mono font-normal">({group.docs.length})</span>
+                      </div>
+                      <ul className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                        {group.docs.map((doc) => {
+                          const checked = checkedList.includes(doc.key);
+                          return (
+                            <li key={doc.key}>
+                              <label className="flex cursor-pointer items-start gap-3 px-5 py-3 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/40">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleDocChecked(MASTER_SCOPE, doc.key)}
+                                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-green-700 dark:border-neutral-600"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <span
+                                    className={`block text-sm font-medium leading-snug ${
+                                      checked
+                                        ? 'text-neutral-400 line-through dark:text-neutral-500'
+                                        : 'text-neutral-900 dark:text-neutral-100'
+                                    }`}
+                                  >
+                                    {doc.label}
+                                  </span>
+                                  <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
+                                    {doc.services.length > 1
+                                      ? `${t('Needed for', 'Inahitajika kwa')} ${doc.services.length} ${t('services', 'huduma')}: `
+                                      : ''}
+                                    {doc.services.map((s) => s.agencyCode).join(' · ')}
+                                  </span>
+                                </div>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <ul className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                  {plan.mergedDocs.map((doc) => {
+                    const checked = checkedList.includes(doc.key);
+                    return (
+                      <li key={doc.key}>
+                        <label className="flex cursor-pointer items-start gap-3 px-5 py-3.5 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/40">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleDocChecked(MASTER_SCOPE, doc.key)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-green-700 dark:border-neutral-600"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className={`block text-sm font-medium leading-snug ${
+                                checked
+                                  ? 'text-neutral-400 line-through dark:text-neutral-500'
+                                  : 'text-neutral-900 dark:text-neutral-100'
+                              }`}
+                            >
+                              {doc.label}
+                            </span>
+                            <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
+                              {doc.services.length > 1
+                                ? `${t('Needed for', 'Inahitajika kwa')} ${doc.services.length} ${t('services', 'huduma')}: `
+                                : ''}
+                              {doc.services.map((s) => s.agencyCode).join(' · ')}
+                            </span>
+                          </div>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </section>
 
-            {/* Save trip form */}
-            <form
-              onSubmit={handleSaveTrip}
-              className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 sm:flex-row sm:items-center print:hidden dark:border-neutral-800 dark:bg-neutral-900/40"
-            >
-              <input
-                type="text"
-                value={tripName}
-                onChange={(e) => setTripName(e.target.value)}
-                placeholder={t(
-                  'Name this trip (e.g., Monday Nairobi visit)…',
-                  'Ipe ziara hii jina (k.m., Ziara ya Jumatatu)…',
-                )}
-                className="h-10 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
-              />
-              <button
-                type="submit"
-                className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-neutral-950 px-4 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
-              >
-                <Bookmark className="h-3.5 w-3.5" />
-                <span>{t('Save Trip', 'Hifadhi Ziara')}</span>
-              </button>
-            </form>
+            {/* Collapsible secondary tools: Readiness self-check & Save trip */}
+            <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white print:hidden dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/50">
+              <details className="group">
+                <summary className="flex min-h-[50px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {t('Am I ready to queue? (self-check)', 'Niko tayari kwa foleni? (ukaguzi)')}
+                    </span>
+                    {uncheckedReadinessCount > 0 && (
+                      <span className="font-mono text-xs font-medium text-amber-700 dark:text-amber-400">
+                        · {uncheckedReadinessCount}{' '}
+                        {t('to check', 'za kuhakiki')}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                    aria-hidden
+                  />
+                </summary>
+                <div className="px-4 pb-4">
+                  <ReadinessCheck
+                    scopeKey="visit-master"
+                    onStatusChange={setReadinessStatus}
+                    input={{
+                      needsPoliceAbstract: plan.requiresPoliceAbstract,
+                      needsEcitizenFirst: plan.requiresEcitizenFirst,
+                      needsOriginalId: plan.services.some(
+                        (s) =>
+                          s.docTags.includes('Original ID') ||
+                          s.docTags.includes('Birth Certificate'),
+                      ),
+                      needsPhotocopy: plan.photocopyDocCount > 0,
+                      needsPhoneEmail: plan.services.some((s) =>
+                        s.docTags.includes('Phone / Email'),
+                      ),
+                      needsBiometrics: plan.services.some((s) => s.flags.needsBiometrics),
+                      noDocsNeeded: plan.services.every((s) => s.id === 'care-inquiry'),
+                    }}
+                  />
+                </div>
+              </details>
+
+              <details className="group">
+                <summary className="flex min-h-[50px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                  <span>{t('Save this trip for later', 'Hifadhi ziara hii kwa baadaye')}</span>
+                  <ChevronDown
+                    className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                    aria-hidden
+                  />
+                </summary>
+                <form
+                  onSubmit={handleSaveTrip}
+                  className="flex flex-col gap-2 px-5 pb-4 sm:flex-row sm:items-center"
+                >
+                  <input
+                    type="text"
+                    value={tripName}
+                    onChange={(e) => setTripName(e.target.value)}
+                    placeholder={t(
+                      'Name this trip (e.g., Monday Nairobi visit)…',
+                      'Ipe ziara hii jina (k.m., Ziara ya Jumatatu)…',
+                    )}
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-neutral-400"
+                  />
+                  <button
+                    type="submit"
+                    className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-neutral-950 px-4 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+                  >
+                    <Bookmark className="h-3.5 w-3.5" aria-hidden />
+                    <span>{t('Save Trip', 'Hifadhi Ziara')}</span>
+                  </button>
+                </form>
+              </details>
+            </div>
           </div>
         </div>
       )}

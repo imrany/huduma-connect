@@ -4,10 +4,12 @@ import {
   ArrowRight,
   Briefcase,
   Check,
-  HelpCircle,
+  ExternalLink,
   Info,
   LayoutGrid,
   List,
+  Loader2,
+  LocateFixed,
   MapPin,
   Moon,
   Plus,
@@ -28,17 +30,23 @@ import {
   ALL_DOC_TAGS,
   DIRECTORY_AGENCIES,
   DIRECTORY_SERVICES,
-  HUDUMA_CONTACT_CHANNELS,
   LIFE_EVENT_BUNDLES,
   getServiceById,
   type DocTag,
   type FeeKind,
   type SpeedBucket,
 } from '../catalog.ts';
-import {HUDUMA_CENTRE_PRESETS, findCentrePresetById} from '../centres.ts';
+import {
+  HUDUMA_CENTRE_PRESETS,
+  findCentrePresetById,
+  findNearestCentres,
+  formatDistanceKm,
+  type NearestCentreMatch,
+} from '../centres.ts';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {ServiceDetailDrawer} from '../components/ServiceDetailDrawer.tsx';
 import {SituationFinder} from '../components/SituationFinder.tsx';
+import {buildMapsDirectionsUrl} from '../guidance.ts';
 import {localizeCategory, localizeDeskStatus, localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
@@ -77,27 +85,6 @@ export const DirectoryHomePage: React.FC = () => {
 
   const [query, setQuery] = useState(search.q ?? '');
   const [selectedAgency, setSelectedAgency] = useState<string>(search.agency ?? 'all');
-  const [showIntro, setShowIntro] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      return window.localStorage.getItem('huduma-guide-hide-intro:v1') !== '1';
-    } catch {
-      return true;
-    }
-  });
-  const toggleIntro = (visible: boolean) => {
-    setShowIntro(visible);
-    if (typeof window === 'undefined') return;
-    try {
-      if (visible) {
-        window.localStorage.removeItem('huduma-guide-hide-intro:v1');
-      } else {
-        window.localStorage.setItem('huduma-guide-hide-intro:v1', '1');
-      }
-    } catch {
-      // ignore storage errors
-    }
-  };
   const [selectedFee, setSelectedFee] = useState<'all' | FeeKind>(
     search.fee === 'free' || search.fee === 'cashless' || search.fee === 'statutory'
       ? search.fee
@@ -110,6 +97,84 @@ export const DirectoryHomePage: React.FC = () => {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [activeServiceId, setActiveServiceId] = useState<string | null>(search.service ?? null);
   const [advisories, setAdvisories] = useState<CentreAdvisory[]>(() => readCentreAdvisories());
+  const [locating, setLocating] = useState(false);
+  const [nearestMatches, setNearestMatches] = useState<NearestCentreMatch[] | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  const selectCentrePreset = (presetId: string) => {
+    const preset = findCentrePresetById(presetId);
+    if (!preset) return;
+    updateCentreProfile({
+      centreId: preset.id,
+      centerName: preset.name,
+      centerLocation: preset.location,
+      serviceHours: preset.hours,
+    });
+    toast.success(t(`Switched to ${preset.name}.`, `Umehamia ${preset.name}.`));
+  };
+
+  const handleFindNearestCentre = () => {
+    setLocationError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError(
+        t(
+          'Location is not available on this device. Please choose a centre from the list.',
+          'Eneo halipatikani kwenye kifaa hiki. Tafadhali chagua kituo kwenye orodha.',
+        ),
+      );
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const matches = findNearestCentres(pos.coords.latitude, pos.coords.longitude, 3);
+        setNearestMatches(matches);
+        if (matches.length > 0) {
+          const top = matches[0];
+          updateCentreProfile({
+            centreId: top.centre.id,
+            centerName: top.centre.name,
+            centerLocation: top.centre.location,
+            serviceHours: top.centre.hours,
+          });
+          toast.success(
+            t(
+              `Nearest centre: ${top.centre.name} (~${formatDistanceKm(top.distanceKm)} away).`,
+              `Kituo cha karibu: ${top.centre.name} (~${formatDistanceKm(top.distanceKm)}).`,
+            ),
+          );
+        }
+      },
+      (err) => {
+        setLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError(
+            t(
+              'Location permission was denied. You can allow it in your browser settings or pick your centre from the list.',
+              'Ruhusa ya eneo ilikataliwa. Unaweza kuiruhusu kwenye mipangilio au kuchagua kituo kwenye orodha.',
+            ),
+          );
+        } else if (err.code === err.TIMEOUT) {
+          setLocationError(
+            t(
+              'Could not get your location in time. Please try again or pick a centre from the list.',
+              'Haikuwezekana kupata eneo lako kwa muda. Jaribu tena au chagua kituo kwenye orodha.',
+            ),
+          );
+        } else {
+          setLocationError(
+            t(
+              'Could not determine your location right now. Please choose a centre from the list.',
+              'Haikuwezekana kutambua eneo lako sasa. Chagua kituo kwenye orodha.',
+            ),
+          );
+        }
+      },
+      {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000},
+    );
+  };
 
   useEffect(() => {
     return subscribeCentreAdvisories(() => setAdvisories(readCentreAdvisories()));
@@ -231,11 +296,6 @@ export const DirectoryHomePage: React.FC = () => {
     (selectedFee !== 'all' ? 1 : 0) +
     (selectedSpeed !== 'all' ? 1 : 0) +
     selectedDocs.length;
-
-  const freeTotal = useMemo(
-    () => DIRECTORY_SERVICES.filter((s) => s.feeKind === 'free').length,
-    [],
-  );
 
   const isDark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -425,31 +485,18 @@ export const DirectoryHomePage: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] px-4 pb-16 pt-8 sm:px-6 lg:px-8 lg:pt-10">
-      {/* Masthead with single dominant anchor: global live search */}
-      <section className="border-b border-neutral-200 pb-8 dark:border-neutral-800">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="mx-auto w-full max-w-[1360px] px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-16 lg:pt-8">
+      {/* Calm, search-first masthead */}
+      <section className="border-b border-neutral-200 pb-6 dark:border-neutral-800">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-neutral-500 dark:text-neutral-400">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
               <select
                 value={state.centreProfile.centreId || 'custom'}
-                onChange={(e) => {
-                  const preset = findCentrePresetById(e.target.value);
-                  if (preset) {
-                    updateCentreProfile({
-                      centreId: preset.id,
-                      centerName: preset.name,
-                      centerLocation: preset.location,
-                      serviceHours: preset.hours,
-                    });
-                    toast.success(
-                      t(`Switched to ${preset.name}.`, `Umehamia ${preset.name}.`),
-                    );
-                  }
-                }}
+                onChange={(e) => selectCentrePreset(e.target.value)}
                 aria-label={t('Choose Huduma Centre', 'Chagua Kituo cha Huduma')}
-                className="h-7 max-w-full rounded-md border border-neutral-200 bg-neutral-50 px-2 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+                className="h-8 max-w-full rounded-md border border-neutral-200 bg-neutral-50 px-2 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
               >
                 {HUDUMA_CENTRE_PRESETS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -460,28 +507,122 @@ export const DirectoryHomePage: React.FC = () => {
                   <option value="custom">{state.centreProfile.centerName}</option>
                 )}
               </select>
+              <button
+                type="button"
+                onClick={handleFindNearestCentre}
+                disabled={locating}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-neutral-800 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-red-800 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+              >
+                {locating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <LocateFixed className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
+                )}
+                <span>
+                  {locating ? t('Finding…', 'Inatafuta…') : t('Near me', 'Karibu nami')}
+                </span>
+              </button>
+              {state.centreProfile.centerLocation && (
+                <>
+                  <span className="hidden sm:inline" aria-hidden>·</span>
+                  <span className="hidden sm:inline">{state.centreProfile.centerLocation}</span>
+                </>
+              )}
               <span aria-hidden>·</span>
-              <span>{t('No sign-in required', 'Hakuna usajili unaohitajika')}</span>
+              <a
+                href={buildMapsDirectionsUrl(
+                  state.centreProfile.centerName,
+                  state.centreProfile.centerLocation || '',
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-neutral-800 hover:text-red-600 hover:underline dark:text-neutral-200 dark:hover:text-red-400"
+              >
+                <span>{t('Directions', 'Maelekezo')}</span>
+                <ExternalLink className="h-3 w-3" aria-hidden />
+              </a>
             </div>
+
+            {locationError && (
+              <div className="mt-2 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                <span>{locationError}</span>
+                <button
+                  type="button"
+                  aria-label={t('Dismiss message', 'Funga ujumbe')}
+                  onClick={() => setLocationError(null)}
+                  className="shrink-0 rounded p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </div>
+            )}
+
+            {nearestMatches && nearestMatches.length > 0 && (
+              <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                      {t('Closest to you:', 'Karibu zaidi nawe:')}
+                    </span>
+                    {nearestMatches.map(({centre, distanceKm}, idx) => {
+                      const active = state.centreProfile.centreId === centre.id;
+                      return (
+                        <button
+                          key={centre.id}
+                          type="button"
+                          onClick={() => selectCentrePreset(centre.id)}
+                          className={`inline-flex items-center gap-1 hover:underline ${
+                            active
+                              ? 'font-bold text-emerald-950 underline dark:text-white'
+                              : 'text-emerald-900/85 dark:text-emerald-200/85'
+                          }`}
+                        >
+                          <span>
+                            {idx + 1}. {centre.name.replace('Huduma Centre ', '')}
+                          </span>
+                          <span className="font-mono text-[11px] opacity-80">
+                            (~{formatDistanceKm(distanceKm)})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={t('Dismiss nearest centres', 'Funga orodha')}
+                    onClick={() => setNearestMatches(null)}
+                    className="shrink-0 rounded p-0.5 text-emerald-800 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-emerald-900/75 dark:text-emerald-200/70">
+                  {t(
+                    'Straight-line estimates calculated on your device. Your location is never sent or saved.',
+                    'Makadirio ya umbali wa moja kwa moja kwenye kifaa chako. Eneo lako halitumwi wala kuhifadhiwa.',
+                  )}
+                </p>
+              </div>
+            )}
             <h1
-              className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12] dark:text-white"
+              className="mt-2.5 font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl lg:text-[36px] lg:leading-[1.14] dark:text-white"
               style={{textWrap: 'balance'}}
             >
               {t(
-                'Find every Huduma service and document requirement.',
-                'Pata kila huduma ya Huduma na nyaraka zinazohitajika.',
+                'What service do you need today?',
+                'Unahitaji huduma gani leo?',
               )}
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-neutral-600 sm:text-base dark:text-neutral-400">
+            <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
               {t(
-                'Search across Kenyan government agencies, inspect exact Service Charter timelines and official cashless fees, and combine multiple services into one visit checklist.',
-                'Tafuta huduma za mashirika ya serikali, angalia muda wa Mkataba wa Huduma na ada rasmi, kisha unganisha huduma kadhaa kwenye orodha moja ya ziara.',
+                'Tap any service below to see what to bring, official fee, and counter.',
+                'Bonyeza huduma yoyote hapa chini kuona nyaraka, ada rasmi na kaunta.',
               )}
             </p>
           </div>
 
-          {/* Workspace utility controls (outside the strict 3-zone header!) */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Minimal utility controls */}
+          <div className="flex items-center gap-2">
             <PWAInstallButton compact className="h-9" />
             <div
               role="group"
@@ -593,148 +734,23 @@ export const DirectoryHomePage: React.FC = () => {
                 ))}
               </>
             )}
-            {!showIntro && (
-              <>
-                <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                  |
-                </span>
-                <button
-                  type="button"
-                  onClick={() => toggleIntro(true)}
-                  className="inline-flex items-center gap-1 font-medium text-neutral-600 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white"
-                >
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden />
-                  <span>{t('How it works', 'Jinsi inavyofanya kazi')}</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Computed 4-metric hairline strip (zero fabricated data) */}
-        <dl className="mt-8 grid grid-cols-2 gap-y-4 border-t border-neutral-200 pt-5 sm:grid-cols-4 sm:divide-x sm:divide-neutral-200 dark:border-neutral-800 dark:sm:divide-neutral-800">
-          <div className="pr-4">
-            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
-              {DIRECTORY_AGENCIES.length}
-            </dd>
-            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              {t('Government agencies', 'Mashirika ya serikali')}
-            </dt>
-          </div>
-          <div className="sm:px-6">
-            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
-              {DIRECTORY_SERVICES.length}
-            </dd>
-            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              {t('Chartered services', 'Huduma za mkataba')}
-            </dt>
-          </div>
-          <div className="pr-4 sm:px-6">
-            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
-              {freeTotal}
-            </dd>
-            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              {t('Free services', 'Huduma za bure')}
-            </dt>
-          </div>
-          <div className="sm:pl-6">
-            <dd className="font-mono text-2xl font-bold tabular-nums text-neutral-950 dark:text-white">
-              {HUDUMA_CONTACT_CHANNELS.helpline}
-            </dd>
-            <dt className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              {t('Huduma helpline', 'Namba ya Huduma')}
-            </dt>
-          </div>
-        </dl>
-      </section>
-
-      {/* Dismissible 3-step first-time visitor guide */}
-      {showIntro && (
-        <section
-          aria-label={t('How to prepare for your visit', 'Jinsi ya kujiandaa kwa ziara yako')}
-          className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/70 px-5 py-4 dark:border-neutral-800 dark:bg-neutral-900/50"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
-              <HelpCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
-              <span>{t('New here? 3 quick steps before you queue', 'Mgeni hapa? Hatua 3 kabla ya foleni')}</span>
-            </p>
+            <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
+              |
+            </span>
             <button
               type="button"
-              onClick={() => toggleIntro(false)}
-              aria-label={t('Hide guide', 'Ficha mwongozo')}
-              className="rounded p-1 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white"
+              onClick={() =>
+                document
+                  .getElementById('help-find-section')
+                  ?.scrollIntoView({behavior: 'smooth'})
+              }
+              className="font-semibold text-red-600 hover:underline dark:text-red-400"
             >
-              <X className="h-3.5 w-3.5" />
+              {t('Not sure? Help me pick ↓', 'Hujui? Nisaidie kuchagua ↓')}
             </button>
           </div>
-          <ol className="mt-3 grid gap-3 sm:grid-cols-3">
-            <li className="flex items-start gap-2.5 text-xs">
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
-                1
-              </span>
-              <div>
-                <p className="font-semibold text-neutral-950 dark:text-white">
-                  {t('Find your service', 'Tafuta huduma yako')}
-                </p>
-                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {t(
-                    'Search in English or Swahili, or tap a visit bundle below to start fast.',
-                    'Tafuta kwa Kiingereza au Kiswahili, au chagua kifurushi cha ziara hapa chini.',
-                  )}
-                </p>
-              </div>
-            </li>
-            <li className="flex items-start gap-2.5 text-xs">
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
-                2
-              </span>
-              <div>
-                <p className="font-semibold text-neutral-950 dark:text-white">
-                  {t('Check docs & steps', 'Hakiki nyaraka na hatua')}
-                </p>
-                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {t(
-                    'Tick each required paper, read the step-by-step walkthrough, and confirm readiness.',
-                    'Weka alama kila waraka, soma hatua za ziara, na uhakiki uko tayari.',
-                  )}
-                </p>
-              </div>
-            </li>
-            <li className="flex items-start gap-2.5 text-xs">
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-mono text-[10px] font-bold text-white dark:bg-white dark:text-neutral-950">
-                3
-              </span>
-              <div>
-                <p className="font-semibold text-neutral-950 dark:text-white">
-                  {t('Combine & share', 'Unganisha na ushiriki')}
-                </p>
-                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {t(
-                    'Add services to your Visit Bag to merge duplicates and share via WhatsApp or print.',
-                    'Ongeza huduma kwenye Mfuko wa Ziara kuunganisha nyaraka na kushiriki WhatsApp au kuchapisha.',
-                  )}
-                </p>
-              </div>
-            </li>
-          </ol>
-        </section>
-      )}
-
-      {/* Interactive "Help Me Find It" situation finder */}
-      <SituationFinder
-        onOpenService={openService}
-        onAddBundleServices={(ids) => {
-          addBagServices(ids);
-          toast.success(
-            t(
-              `Added ${ids.length} services to your Visit Bag.`,
-              `Huduma ${ids.length} zimeongezwa kwenye Mfuko wa Ziara.`,
-            ),
-          );
-          void navigate({to: '/visit'});
-        }}
-      />
+        </div>
+      </section>
 
       {/* Live advisories strip (hidden when empty) */}
       {advisories.length > 0 && (
@@ -814,54 +830,8 @@ export const DirectoryHomePage: React.FC = () => {
         );
       })()}
 
-      {/* 1-click Life-Event Bundles */}
-      <section className="mt-8 border-b border-neutral-200 pb-8 dark:border-neutral-800">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
-              {t('Common visit bundles', 'Vifurushi vya kawaida vya ziara')}
-            </h2>
-            <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              {t(
-                'Load a curated group of services into your Visit Planner for one merged checklist.',
-                'Pakia huduma zinazofanana kwenye Mpango wa Ziara kwa orodha moja iliyounganishwa.',
-              )}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {LIFE_EVENT_BUNDLES.map((bundle) => (
-            <button
-              key={bundle.id}
-              type="button"
-              onClick={() => handleApplyBundle(bundle.id)}
-              className="group flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-left transition-colors hover:border-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-500"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
-                    {lang === 'sw' ? bundle.titleSw : bundle.titleEn}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                    {bundle.serviceIds.length} {t('services', 'huduma')}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {lang === 'sw' ? bundle.subtitleSw : bundle.subtitleEn}
-                </p>
-              </div>
-              <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400">
-                <span>{t('Open bundle checklist', 'Fungua orodha')}</span>
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Main 2-column faceted directory workspace */}
-      <section id="services-ledger" className="mt-8 grid gap-8 lg:grid-cols-[260px_1fr]">
+      {/* Main 2-column faceted directory workspace (immediately visible!) */}
+      <section id="services-ledger" className="mt-6 grid gap-8 lg:grid-cols-[260px_1fr]">
         {/* Desktop sticky sidebar */}
         <aside
           aria-label="Filter services"
@@ -1203,6 +1173,93 @@ export const DirectoryHomePage: React.FC = () => {
           )}
         </div>
       </section>
+
+      {/* Guided Situation Finder & Multi-Service Bundles (below the main list so search stays effortless) */}
+      <div id="help-find-section" className="mt-12 scroll-mt-24 border-t border-neutral-200 pt-8 dark:border-neutral-800">
+        <SituationFinder
+          onOpenService={openService}
+          onAddBundleServices={(ids) => {
+            addBagServices(ids);
+            toast.success(
+              t(
+                `Added ${ids.length} services to your Visit Bag.`,
+                `Huduma ${ids.length} zimeongezwa kwenye Mfuko wa Ziara.`,
+              ),
+            );
+            void navigate({to: '/visit'});
+          }}
+        />
+
+        <section className="mt-8">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+                {t('Ready-made visit bundles', 'Vifurushi vya kawaida vya ziara')}
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                {t(
+                  'Going for multiple things? Tap a bundle to combine them into one checklist.',
+                  'Unaenda kwa huduma kadhaa? Chagua kifurushi kuziunganisha kwenye orodha moja.',
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {LIFE_EVENT_BUNDLES.map((bundle) => (
+              <button
+                key={bundle.id}
+                type="button"
+                onClick={() => handleApplyBundle(bundle.id)}
+                className="group flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4 text-left transition-colors hover:border-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-500"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                      {lang === 'sw' ? bundle.titleSw : bundle.titleEn}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {bundle.serviceIds.length} {t('services', 'huduma')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {lang === 'sw' ? bundle.subtitleSw : bundle.subtitleEn}
+                  </p>
+                </div>
+                <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400">
+                  <span>{t('Open bundle checklist', 'Fungua orodha')}</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Mobile sticky Visit Bag action bar */}
+      {state.visitBag.length > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 z-30 md:hidden print:hidden">
+          <button
+            type="button"
+            onClick={() => void navigate({to: '/visit'})}
+            className="flex w-full items-center justify-between rounded-xl bg-neutral-950 px-4 py-3.5 text-sm font-semibold text-white shadow-lg dark:bg-white dark:text-neutral-950"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Briefcase className="h-4 w-4 shrink-0" aria-hidden />
+              <span>
+                {state.visitBag.length}{' '}
+                {state.visitBag.length === 1
+                  ? t('service saved', 'huduma imehifadhiwa')
+                  : t('services saved', 'huduma zimehifadhiwa')}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-bold">
+              <span>{t('View checklist', 'Angalia orodha')}</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Mobile Filter Drawer */}
       {mobileFiltersOpen && (

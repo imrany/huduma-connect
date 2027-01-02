@@ -69,6 +69,12 @@
           if (mode === 'dark' || (mode === 'system' && prefersDark)) {
             document.documentElement.classList.add('dark');
           }
+          var textSize = window.localStorage.getItem('huduma-guide-text-size:v1');
+          if (textSize === 'large') {
+            document.documentElement.style.fontSize = '112.5%';
+          } else if (textSize === 'xlarge') {
+            document.documentElement.style.fontSize = '125%';
+          }
         } catch (e) {}
         try {
           var flex = document.createElement('div');

@@ -7,6 +7,7 @@ import {HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
 import {useDirectoryState} from '../store.ts';
 import {OfflineIndicator} from './OfflineIndicator.tsx';
 import {PWAInstallButton} from './PWAInstallButton.tsx';
+import {TextSizeToggle} from './TextSizeToggle.tsx';
 
 interface DirectoryShellProps {
   children: React.ReactNode;
@@ -207,6 +208,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
               eCitizen
             </a>
             <PWAInstallButton compact />
+            <TextSizeToggle />
           </nav>
         </div>
       </footer>

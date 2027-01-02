@@ -244,3 +244,179 @@ export const CHARTER_FAQS: CharterFaqItem[] = [
     aSw: 'Andika namba yako ya kumbukumbu na tarehe ya maombi, kisha onana na ofisi ya Meneja wa Kituo au piga namba ya Huduma 1919. Angalia matangazo ya kituo kwenye programu hii kabla ya kurudi.',
   },
 ];
+
+export interface PrerequisiteHint {
+  labelEn: string;
+  labelSw: string;
+  reasonEn: string;
+  reasonSw: string;
+  /** Optional Huduma service ID to jump straight to */
+  serviceId?: string;
+}
+
+const PREREQUISITE_MAP: Record<string, PrerequisiteHint[]> = {
+  'nrb-new-id': [
+    {
+      labelEn: 'Birth Certificate',
+      labelSw: 'Cheti cha Kuzaliwa',
+      reasonEn: 'Required to prove age and citizenship for a first-time National ID.',
+      reasonSw: 'Kinahitajika kuthibitisha umri na uraia kwa Kitambulisho cha kwanza.',
+      serviceId: 'crs-birth',
+    },
+  ],
+  'nrb-replacement': [
+    {
+      labelEn: 'Original Police Abstract',
+      labelSw: 'Police Abstract Halisi',
+      reasonEn: 'Get this from a police station or eCitizen before queuing for a lost ID replacement.',
+      reasonSw: 'Ipate kituo cha polisi au eCitizen kabla ya kupanga foleni ya Kitambulisho mbadala.',
+    },
+  ],
+  'ntsa-duplicate-dl': [
+    {
+      labelEn: 'Original Police Abstract',
+      labelSw: 'Police Abstract Halisi',
+      reasonEn: 'Required to replace a lost or stolen driving licence.',
+      reasonSw: 'Inahitajika kuchukua nakala ya leseni iliyopotea.',
+    },
+    {
+      labelEn: 'Valid National ID',
+      labelSw: 'Kitambulisho Halisi',
+      reasonEn: 'Ensure your National ID is active and matches your NTSA details.',
+      reasonSw: 'Hakikisha Kitambulisho chako kinalingana na taarifa za NTSA.',
+      serviceId: 'nrb-replacement',
+    },
+  ],
+  'kra-pin-new': [
+    {
+      labelEn: 'National ID',
+      labelSw: 'Kitambulisho cha Taifa',
+      reasonEn: 'You need an active National ID number before registering a personal KRA PIN.',
+      reasonSw: 'Unahitaji namba ya Kitambulisho cha Taifa kabla ya kusajili KRA PIN.',
+      serviceId: 'nrb-new-id',
+    },
+  ],
+  'kra-tcc': [
+    {
+      labelEn: 'KRA PIN & Filed Returns',
+      labelSw: 'KRA PIN na Marejesho ya Kodi',
+      reasonEn: 'File any pending returns on iTax first so your Tax Compliance Certificate is approved.',
+      reasonSw: 'Wasilisha marejesho yanayosubiri kwenye iTax kwanza ili upate TCC.',
+      serviceId: 'kra-returns',
+    },
+  ],
+  'imm-new-passport': [
+    {
+      labelEn: 'Birth Certificate & National ID',
+      labelSw: 'Cheti cha Kuzaliwa na Kitambulisho',
+      reasonEn: 'Carry both originals plus a printed eCitizen passport application.',
+      reasonSw: 'Beba hati zote mbili halisi pamoja na fomu iliyochapishwa ya eCitizen.',
+      serviceId: 'crs-birth',
+    },
+  ],
+  'imm-renewal': [
+    {
+      labelEn: 'Current Passport & National ID',
+      labelSw: 'Pasipoti ya Sasa na Kitambulisho',
+      reasonEn: 'Bring your old passport alongside the eCitizen renewal invoice.',
+      reasonSw: 'Leta pasipoti yako ya zamani pamoja na ankara ya eCitizen.',
+    },
+  ],
+  'dci-good-conduct': [
+    {
+      labelEn: 'National ID & eCitizen Booking',
+      labelSw: 'Kitambulisho na Miadi ya eCitizen',
+      reasonEn: 'Pay and download your fingerprint form (C24) on eCitizen before visiting DCI.',
+      reasonSw: 'Lipa na pakua fomu ya alama za vidole (C24) kwenye eCitizen kabla ya kufika.',
+      serviceId: 'nrb-new-id',
+    },
+  ],
+  'nssf-employee': [
+    {
+      labelEn: 'National ID',
+      labelSw: 'Kitambulisho cha Taifa',
+      reasonEn: 'Required to register as an NSSF member.',
+      reasonSw: 'Kinahitajika kujisajili kama mwanachama wa NSSF.',
+      serviceId: 'nrb-new-id',
+    },
+  ],
+  'sha-register': [
+    {
+      labelEn: 'National ID & Active Phone',
+      labelSw: 'Kitambulisho na Simu Inayopokea SMS',
+      reasonEn: 'OTP verification is sent to the phone line registered with your ID.',
+      reasonSw: 'Ujumbe wa OTP hutumwa kwa laini iliyosajiliwa na Kitambulisho chako.',
+    },
+  ],
+  'helb-clearance': [
+    {
+      labelEn: 'National ID & KRA PIN',
+      labelSw: 'Kitambulisho na KRA PIN',
+      reasonEn: 'Commonly required together for job onboarding and tenders.',
+      reasonSw: 'Mara nyingi vinahitajika pamoja kwa kazi mpya au zabuni.',
+      serviceId: 'kra-pin-new',
+    },
+  ],
+  'brs-name-search': [
+    {
+      labelEn: 'KRA PIN & eCitizen Account',
+      labelSw: 'KRA PIN na Akaunti ya eCitizen',
+      reasonEn: 'Required to reserve and register a business name on eCitizen.',
+      reasonSw: 'Vinahitajika kuhifadhi na kusajili jina la biashara kwenye eCitizen.',
+      serviceId: 'kra-pin-new',
+    },
+  ],
+};
+
+export function getServicePrerequisites(serviceId: string): PrerequisiteHint[] {
+  return PREREQUISITE_MAP[serviceId] ?? [];
+}
+
+export type DocPrepGroup = 'original' | 'photocopy' | 'digital' | 'other';
+
+export function classifyDocPrepGroup(label: string): DocPrepGroup {
+  const lower = label.toLowerCase();
+  if (lower.includes('photocopy') || lower.includes('photocopies') || lower.includes('copy') || lower.includes('copies') || lower.includes('nakala') || lower.includes('fotokopi')) {
+    return 'photocopy';
+  }
+  if (
+    lower.includes('ecitizen') ||
+    lower.includes('itax') ||
+    lower.includes('m-pesa') ||
+    lower.includes('mpesa') ||
+    lower.includes('receipt') ||
+    lower.includes('risiti') ||
+    lower.includes('phone') ||
+    lower.includes('simu') ||
+    lower.includes('email') ||
+    lower.includes('otp') ||
+    lower.includes('portal') ||
+    lower.includes('online') ||
+    lower.includes('appointment') ||
+    lower.includes('invoice') ||
+    lower.includes('ankara')
+  ) {
+    return 'digital';
+  }
+  if (
+    lower.includes('original') ||
+    lower.includes('halisi') ||
+    lower.includes('national id') ||
+    lower.includes('kitambulisho') ||
+    lower.includes('birth certificate') ||
+    lower.includes('cheti cha kuzaliwa') ||
+    lower.includes('passport') ||
+    lower.includes('pasipoti') ||
+    lower.includes('police abstract') ||
+    lower.includes('waiting card')
+  ) {
+    return 'original';
+  }
+  return 'other';
+}
+
+export function buildMapsDirectionsUrl(centreName: string, location: string): string {
+  const query = [centreName, location, 'Kenya'].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+

@@ -1,13 +1,16 @@
 import {
   AlertCircle,
+  ArrowRight,
   Check,
   CheckSquare,
+  ChevronDown,
   Copy,
   Link2,
   MessageCircle,
   MessageSquare,
   Plus,
   Printer,
+  Share2,
   Square,
   X,
 } from 'lucide-react';
@@ -30,6 +33,7 @@ import {
   localizePaymentChannel,
   localizeService,
 } from '../localize.ts';
+import {getServicePrerequisites} from '../guidance.ts';
 import {useDirectoryState} from '../store.ts';
 import {ReadAloudButton} from './ReadAloudButton.tsx';
 import {ReadinessCheck} from './ReadinessCheck.tsx';
@@ -50,6 +54,11 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   const toast = useToast();
   const {state, toggleBagService, toggleDocChecked, clearCheckedScope} = useDirectoryState();
   const [copiedKey, setCopiedKey] = useState<'checklist' | 'link' | null>(null);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+
+  useEffect(() => {
+    setShowShareMenu(false);
+  }, [service?.id]);
 
   useEffect(() => {
     if (!service) return;
@@ -280,18 +289,18 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
           </dl>
 
-          {/* Primary action row */}
+          {/* Primary action row: 2 clear choices */}
           <div className="mt-5 flex flex-wrap items-center gap-2 print:hidden">
             <button
               type="button"
               onClick={() => toggleBagService(service.id)}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${
                 inBag
                   ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                   : 'bg-red-600 text-white hover:bg-red-700'
               }`}
             >
-              {inBag ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              {inBag ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               <span>
                 {inBag
                   ? t('Added to Visit Bag', 'Imeongezwa Kwenye Mfuko')
@@ -300,54 +309,112 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => void handleCopyChecklist()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
+              aria-expanded={showShareMenu}
+              onClick={() => setShowShareMenu((v) => !v)}
+              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                showShareMenu
+                  ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
+                  : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900'
+              }`}
             >
-              {copiedKey === 'checklist' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              <span>{t('Copy checklist', 'Nakili orodha')}</span>
+              <Share2 className="h-4 w-4" aria-hidden />
+              <span>{t('Share / Print', 'Shiriki / Chapisha')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>{t('Print', 'Chapisha')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyLink()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
-            >
-              {copiedKey === 'link' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <Link2 className="h-3.5 w-3.5" />
-              )}
-              <span>{t('Share link', 'Kiungo')}</span>
-            </button>
-            <a
-              href={whatsappShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
-            >
-              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-              <span>WhatsApp</span>
-            </a>
-            <a
-              href={smsShareUrl}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
-            >
-              <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-              <span>SMS</span>
-            </a>
-            <ReadAloudButton text={readAloudText} className="min-h-[40px]" />
           </div>
+
+          {showShareMenu && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/80 p-3 print:hidden dark:border-neutral-800 dark:bg-neutral-900/60">
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                <span>WhatsApp</span>
+              </a>
+              <a
+                href={smsShareUrl}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                <span>SMS</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden />
+                <span>{t('Print', 'Chapisha')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyChecklist()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                {copiedKey === 'checklist' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" aria-hidden />
+                )}
+                <span>{t('Copy checklist', 'Nakili orodha')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                {copiedKey === 'link' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5" aria-hidden />
+                )}
+                <span>{t('Share link', 'Kiungo')}</span>
+              </button>
+              <ReadAloudButton text={readAloudText} className="min-h-[38px]" />
+            </div>
+          )}
+
+          {/* "Do This First" prerequisite hints */}
+          {(() => {
+            const prereqs = getServicePrerequisites(service.id);
+            if (prereqs.length === 0) return null;
+            return (
+              <section className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/25">
+                <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                  {t('Do this first', 'Fanya hili kwanza')}
+                </p>
+                <ul className="mt-2 space-y-2">
+                  {prereqs.map((pre) => (
+                    <li
+                      key={pre.labelEn}
+                      className="flex flex-wrap items-start justify-between gap-2 text-xs text-amber-950 dark:text-amber-100"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="font-semibold">
+                          {lang === 'sw' ? pre.labelSw : pre.labelEn}
+                        </span>
+                        <p className="mt-0.5 text-amber-900/85 dark:text-amber-200/80">
+                          {lang === 'sw' ? pre.reasonSw : pre.reasonEn}
+                        </p>
+                      </div>
+                      {pre.serviceId && pre.serviceId !== service.id && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectService(pre.serviceId!)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-200"
+                        >
+                          <span>{t('View guide', 'Angalia')}</span>
+                          <ArrowRight className="h-3 w-3" aria-hidden />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })()}
 
           {/* Interactive required documents checklist */}
           <section className="mt-7">
@@ -419,84 +486,140 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </ul>
           </section>
 
-          {/* Pre-queue Readiness Gate */}
-          <div className="mt-6">
-            <ReadinessCheck
-              compact
-              input={{
-                needsPoliceAbstract: service.docTags.includes('Police Abstract'),
-                needsEcitizenFirst: service.flags.needsCashlessEcitizen || service.flags.needsPrebooking,
-                needsOriginalId:
-                  service.docTags.includes('Original ID') ||
-                  service.docTags.includes('Birth Certificate'),
-                needsPhotocopy: service.flags.needsPhotocopy,
-                needsPhoneEmail: service.docTags.includes('Phone / Email'),
-                needsBiometrics: service.flags.needsBiometrics,
-                noDocsNeeded: service.id === 'care-inquiry',
-              }}
-            />
-          </div>
-
-          {/* Step-by-step walkthrough & common pitfalls */}
-          <VisitWalkthrough
-            service={service}
-            counterLabel={counterLabel}
-            floorLabel={floorLabel}
-          />
-
-          {/* Practical notes & readiness warnings */}
-          {(localized.notes || notices.length > 0) && (
-            <section className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
-              <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
-                <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
-                <span>{t('Before you leave home', 'Kabla ya kuondoka nyumbani')}</span>
+          {/* Collapsible secondary guidance sections (progressive disclosure) */}
+          <div className="mt-7 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+            {/* 1. Walkthrough & notes */}
+            <details className="group">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                <span>
+                  {t(
+                    'Step-by-step visit guide & notes',
+                    'Mwongozo wa hatua kwa hatua na maelezo',
+                  )}
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <div className="pb-5">
+                <VisitWalkthrough
+                  service={service}
+                  counterLabel={counterLabel}
+                  floorLabel={floorLabel}
+                />
+                {(localized.notes || notices.length > 0) && (
+                  <section className="mt-5 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                      <AlertCircle
+                        className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+                        aria-hidden
+                      />
+                      <span>{t('Before you leave home', 'Kabla ya kuondoka nyumbani')}</span>
+                    </div>
+                    <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                      {localized.notes && <li>· {localized.notes}</li>}
+                      {notices.map((n) => (
+                        <li key={n}>· {n}</li>
+                      ))}
+                      <li>
+                        · {t('Typical hours:', 'Saa za kazi:')} {localized.typicalHours}
+                      </li>
+                    </ul>
+                  </section>
+                )}
               </div>
-              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                {localized.notes && <li>· {localized.notes}</li>}
-                {notices.map((n) => (
-                  <li key={n}>· {n}</li>
-                ))}
-                <li>
-                  · {t('Typical hours:', 'Saa za kazi:')} {localized.typicalHours}
-                </li>
-              </ul>
-            </section>
-          )}
+            </details>
 
-          {/* Anonymous 1-tap feedback */}
-          <div className="mt-6 print:hidden">
-            <DepartmentChecklistFeedback scopeKey={service.id} />
+            {/* 2. Pre-queue readiness check */}
+            <details className="group">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                <span>
+                  {t('Am I ready to queue? (self-check)', 'Niko tayari kwa foleni? (ukaguzi)')}
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <div className="pb-5">
+                <ReadinessCheck
+                  compact
+                  scopeKey={`svc:${service.id}`}
+                  input={{
+                    needsPoliceAbstract: service.docTags.includes('Police Abstract'),
+                    needsEcitizenFirst:
+                      service.flags.needsCashlessEcitizen || service.flags.needsPrebooking,
+                    needsOriginalId:
+                      service.docTags.includes('Original ID') ||
+                      service.docTags.includes('Birth Certificate'),
+                    needsPhotocopy: service.flags.needsPhotocopy,
+                    needsPhoneEmail: service.docTags.includes('Phone / Email'),
+                    needsBiometrics: service.flags.needsBiometrics,
+                    noDocsNeeded: service.id === 'care-inquiry',
+                  }}
+                />
+              </div>
+            </details>
+
+            {/* 3. Report missing item or outdated fee */}
+            <details className="group print:hidden">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                <span>
+                  {t(
+                    'Report a missing item or outdated fee',
+                    'Ripoti kitu kilichokosekana au ada ya zamani',
+                  )}
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <div className="pb-5">
+                <DepartmentChecklistFeedback scopeKey={service.id} />
+              </div>
+            </details>
+
+            {/* 4. Related services */}
+            {related.length > 0 && (
+              <details className="group print:hidden">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
+                  <span>
+                    {t('Related services', 'Huduma zinazohusiana')}{' '}
+                    <span className="ml-1 font-mono text-xs font-normal text-neutral-500">
+                      ({related.length})
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+                    aria-hidden
+                  />
+                </summary>
+                <ul className="divide-y divide-neutral-100 pb-3 dark:divide-neutral-800/80">
+                  {related.map((rawItem) => {
+                    const item = localizeService(rawItem, lang);
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => onSelectService(item.id)}
+                          className="flex min-h-[42px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400"
+                        >
+                          <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                            {item.name}
+                          </span>
+                          <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                            {item.fee}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            )}
           </div>
-
-          {/* Related services */}
-          {related.length > 0 && (
-            <section className="mt-7 border-t border-neutral-200 pt-5 dark:border-neutral-800 print:hidden">
-              <h3 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
-                {t('Related services', 'Huduma zinazohusiana')}
-              </h3>
-              <ul className="mt-2 divide-y divide-neutral-100 dark:divide-neutral-800/80">
-                {related.map((rawItem) => {
-                  const item = localizeService(rawItem, lang);
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectService(item.id)}
-                        className="flex min-h-[42px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400"
-                      >
-                        <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                          {item.name}
-                        </span>
-                        <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
-                          {item.fee}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
         </div>
       </aside>
     </div>

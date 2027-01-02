@@ -1,5 +1,5 @@
-import {AlertCircle, CheckCircle2, ShieldCheck} from 'lucide-react';
-import React, {useMemo, useState} from 'react';
+import {AlertCircle, CheckCircle2, RotateCcw, ShieldCheck} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 
 export interface ReadinessInput {
@@ -20,12 +20,44 @@ interface ReadinessQuestion {
   hintSw: string;
 }
 
-export const ReadinessCheck: React.FC<{input: ReadinessInput; compact?: boolean}> = ({
-  input,
-  compact = false,
-}) => {
+const STORAGE_PREFIX = 'huduma-guide-readiness:v1:';
+
+function readStoredAnswers(scopeKey: string): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STORAGE_PREFIX + scopeKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredAnswers(scopeKey: string, next: Record<string, boolean>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_PREFIX + scopeKey, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const ReadinessCheck: React.FC<{
+  input: ReadinessInput;
+  compact?: boolean;
+  scopeKey?: string;
+  onStatusChange?: (status: {readyCount: number; total: number}) => void;
+}> = ({input, compact = false, scopeKey = 'global', onStatusChange}) => {
   const {lang, t} = useLanguage();
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [answers, setAnswers] = useState<Record<string, boolean>>(() =>
+    readStoredAnswers(scopeKey),
+  );
+
+  // Re-sync when switching services in the drawer
+  useEffect(() => {
+    setAnswers(readStoredAnswers(scopeKey));
+  }, [scopeKey]);
 
   const questions = useMemo<ReadinessQuestion[]>(() => {
     if (input.noDocsNeeded) return [];
@@ -87,13 +119,29 @@ export const ReadinessCheck: React.FC<{input: ReadinessInput; compact?: boolean}
     return list;
   }, [input]);
 
+  const readyCount = questions.filter((q) => Boolean(answers[q.id])).length;
+
+  useEffect(() => {
+    if (onStatusChange) {
+      onStatusChange({readyCount, total: questions.length});
+    }
+  }, [onStatusChange, readyCount, questions.length]);
+
   if (questions.length === 0) return null;
 
-  const readyCount = questions.filter((q) => Boolean(answers[q.id])).length;
   const allReady = readyCount === questions.length;
 
   const toggle = (id: string) => {
-    setAnswers((prev) => ({...prev, [id]: !prev[id]}));
+    setAnswers((prev) => {
+      const next = {...prev, [id]: !prev[id]};
+      writeStoredAnswers(scopeKey, next);
+      return next;
+    });
+  };
+
+  const reset = () => {
+    setAnswers({});
+    writeStoredAnswers(scopeKey, {});
   };
 
   return (
@@ -115,17 +163,29 @@ export const ReadinessCheck: React.FC<{input: ReadinessInput; compact?: boolean}
             {t('Am I Ready to Queue?', 'Je, Niko Tayari Kupanga Foleni?')}
           </h3>
         </div>
-        <span
-          className={`font-mono text-xs font-semibold tabular-nums ${
-            allReady
-              ? 'text-green-700 dark:text-green-400'
-              : 'text-neutral-600 dark:text-neutral-400'
-          }`}
-        >
-          {allReady
-            ? t('Ready to queue', 'Uko tayari')
-            : `${readyCount}/${questions.length} ${t('confirmed', 'tayari')}`}
-        </span>
+        <div className="flex items-center gap-3">
+          <span
+            className={`font-mono text-xs font-semibold tabular-nums ${
+              allReady
+                ? 'text-green-700 dark:text-green-400'
+                : 'text-neutral-600 dark:text-neutral-400'
+            }`}
+          >
+            {allReady
+              ? t('Ready to queue', 'Uko tayari')
+              : `${readyCount}/${questions.length} ${t('confirmed', 'tayari')}`}
+          </span>
+          {readyCount > 0 && (
+            <button
+              type="button"
+              onClick={reset}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden />
+              <span>{t('Reset', 'Weka upya')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-3 space-y-2">
@@ -166,3 +226,4 @@ export const ReadinessCheck: React.FC<{input: ReadinessInput; compact?: boolean}
     </section>
   );
 };
+
