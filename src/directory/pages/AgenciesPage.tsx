@@ -1,99 +1,297 @@
-import {useNavigate} from '@tanstack/react-router';
-import React, {useState} from 'react';
-import {ChevronDown} from 'lucide-react';
+import {Link} from '@tanstack/react-router';
+import {ExternalLink, Search, X} from 'lucide-react';
+import React, {useMemo, useState} from 'react';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {AgencyLogo} from '../agencyBranding.tsx';
 import {
+  ALL_AGENCY_CATEGORIES,
   DIRECTORY_AGENCIES,
   DIRECTORY_SERVICES,
+  type AgencyCategory,
 } from '../catalog.ts';
-import {localizeAgency, localizeService} from '../localize.ts';
+import {localizeAgency, localizeCategory, localizeDeskStatus} from '../localize.ts';
+import {useDirectoryState} from '../store.ts';
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
 export const AgenciesPage: React.FC = () => {
   const {lang, t} = useLanguage();
-  const navigate = useNavigate();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const {state} = useDirectoryState();
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | AgencyCategory>('all');
+
+  const filteredAgencies = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return DIRECTORY_AGENCIES.filter((ag) => {
+      if (selectedCategory !== 'all' && ag.category !== selectedCategory) return false;
+      if (!q) return true;
+      const haystack = [
+        ag.name,
+        ag.code,
+        ag.agency,
+        ag.summary,
+        ag.category,
+        ...ag.matchKeywords,
+        ...ag.servicesList.map((s) => s.name),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [query, selectedCategory]);
+
+  const grouped = useMemo(() => {
+    return ALL_AGENCY_CATEGORIES.map((category) => ({
+      category,
+      items: filteredAgencies.filter((a) => a.category === category),
+    })).filter((g) => g.items.length > 0);
+  }, [filteredAgencies]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8 sm:px-6 lg:px-8">
-      <h1 className="font-display text-3xl font-extrabold tracking-tight text-neutral-950 dark:text-white">
-        {t('Which agency do you need?', 'Unahitaji shirika gani?')}
-      </h1>
-      <p className="mt-2 max-w-lg text-neutral-600 dark:text-neutral-400">
-        {t(
-          'Each desk at a Huduma Centre is run by one government agency. Tap one to see its services.',
-          'Kila kaunta kwenye kituo cha Huduma inasimamiwa na shirika moja. Gusa moja uone huduma zake.',
-        )}
-      </p>
+    <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+      {/* Friendly editorial header */}
+      <div className="pb-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
+              {state.centreProfile.centerName}
+              <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
+                ·
+              </span>
+              {t('Agency desks', 'Kaunta za mashirika')}
+            </p>
+            <h1
+              className="mt-1.5 font-display text-3xl font-extrabold tracking-tight text-neutral-950 sm:text-4xl dark:text-white"
+              style={{textWrap: 'balance'}}
+            >
+              {t('Government Agencies', 'Mashirika ya Serikali')}
+            </h1>
+            <p className="mt-2 max-w-2xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {t(
+                'Pick any agency below to browse all services offered at its desk, required documents, and official fees.',
+                'Chagua shirika lolote hapa chini kuona huduma zote za kaunta yake, nyaraka zinazohitajika, na ada rasmi.',
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-5 text-xs text-neutral-600 dark:text-neutral-400">
+            <div>
+              <span className="font-mono text-lg font-bold tabular-nums text-neutral-950 dark:text-white">
+                {DIRECTORY_AGENCIES.length}
+              </span>
+              <span className="ml-1.5">{t('agencies', 'mashirika')}</span>
+            </div>
+            <span className="h-5 w-px bg-neutral-200 dark:bg-neutral-800" aria-hidden />
+            <div>
+              <span className="font-mono text-lg font-bold tabular-nums text-neutral-950 dark:text-white">
+                {DIRECTORY_SERVICES.length}
+              </span>
+              <span className="ml-1.5">{t('services', 'huduma')}</span>
+            </div>
+          </div>
+        </div>
 
-      <ul className="mt-6 divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
-        {DIRECTORY_AGENCIES.map((raw) => {
-          const agency = localizeAgency(raw, lang);
-          const open = openId === agency.id;
-          const services = DIRECTORY_SERVICES.filter((s) => s.agencyId === agency.id);
-          return (
-            <li key={agency.id}>
+        {/* Search & category underline tabs */}
+        <div className="mt-6 space-y-4">
+          <div className="relative w-full max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t(
+                'Search agency (NRB, KRA, DCI) or service…',
+                'Tafuta shirika (NRB, KRA, DCI) au huduma…',
+              )}
+              className="h-11 w-full rounded-xl border border-neutral-200 bg-white pl-10 pr-9 text-sm text-neutral-950 shadow-xs placeholder:text-neutral-400 transition-colors focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-[#141417] dark:text-white dark:placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
               <button
                 type="button"
-                onClick={() => setOpenId(open ? null : agency.id)}
-                aria-expanded={open}
-                className="flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                onClick={() => setQuery('')}
+                aria-label={t('Clear search', 'Futa utafutaji')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
               >
-                <span className="flex min-w-0 items-center gap-3">
-                  <AgencyLogo agencyId={agency.id} className="h-9 w-9 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-display text-sm font-bold text-neutral-950 dark:text-white">
-                      {agency.name}
-                    </span>
-                    <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
-                      {services.length}{' '}
-                      {services.length === 1
-                        ? t('service', 'huduma')
-                        : t('services', 'huduma')}
-                    </span>
-                  </span>
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${
-                    open ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden
-                />
+                <X className="h-3.5 w-3.5" aria-hidden />
               </button>
-              {open && (
-                <div className="px-4 pb-4">
-                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                    {agency.summary}
-                  </p>
-                  <ul className="mt-3 space-y-1">
-                    {services.map((rawSvc) => {
-                      const s = localizeService(rawSvc, lang);
-                      return (
-                        <li key={s.id}>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void navigate({to: '/', search: {service: s.id}})
-                            }
-                            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800"
-                          >
-                            <span className="truncate font-medium text-neutral-900 dark:text-white">
-                              {s.name}
-                            </span>
-                            <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
-                              {s.fee}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+            )}
+          </div>
+
+          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-6 overflow-x-auto border-b border-neutral-200/80 px-4 sm:mx-0 sm:gap-7 sm:px-0 dark:border-neutral-800">
+            <button
+              type="button"
+              aria-pressed={selectedCategory === 'all'}
+              onClick={() => setSelectedCategory('all')}
+              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 py-2.5 text-sm transition-colors ${FOCUS} ${
+                selectedCategory === 'all'
+                  ? 'border-red-600 font-semibold text-neutral-950 dark:border-red-500 dark:text-white'
+                  : 'border-transparent font-medium text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
+              }`}
+            >
+              {t('All', 'Zote')}{' '}
+              <span className="ml-1 font-mono text-xs opacity-60">{DIRECTORY_AGENCIES.length}</span>
+            </button>
+            {ALL_AGENCY_CATEGORIES.map((cat) => {
+              const count = DIRECTORY_AGENCIES.filter((a) => a.category === cat).length;
+              const active = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 py-2.5 text-sm transition-colors ${FOCUS} ${
+                    active
+                      ? 'border-red-600 font-semibold text-neutral-950 dark:border-red-500 dark:text-white'
+                      : 'border-transparent font-medium text-neutral-500 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {localizeCategory(cat, lang)}{' '}
+                  <span className="ml-1 font-mono text-xs opacity-60">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Clean minimal white agency cards matching reference layout */}
+      {grouped.length === 0 ? (
+        <div className="mt-6 rounded-xl border border-neutral-200 bg-white py-16 text-center dark:border-neutral-800 dark:bg-[#141417]">
+          <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+            {t('No agencies match your search.', 'Hakuna shirika linalolingana na utafutaji wako.')}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setSelectedCategory('all');
+            }}
+            className={`mt-3 text-xs font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS}`}
+          >
+            {t('Reset filters', 'Ondoa vichujio')}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-6 space-y-10">
+          {grouped.map((group) => (
+            <section key={group.category} aria-label={group.category}>
+              <div className="mb-4 flex items-baseline justify-between">
+                <h2 className="font-display text-xl font-bold tracking-tight text-neutral-950 dark:text-white">
+                  {localizeCategory(group.category, lang)}
+                </h2>
+                <span className="font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                  {group.items.length} {group.items.length === 1 ? 'agency' : 'agencies'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {group.items.map((rawAg) => {
+                  const ag = localizeAgency(rawAg, lang);
+                  const override = state.counterOverrides[ag.id];
+                  const counterLabel = override?.counterNumber?.trim();
+                  const floorLabel = override?.floorWing?.trim();
+                  const deskStatus =
+                    override?.status === 'busy' || override?.status === 'unavailable'
+                      ? override.status
+                      : 'open';
+
+                  return (
+                    <Link
+                      key={ag.id}
+                      to="/"
+                      search={{agency: ag.id}}
+                      title={`${t('Browse services from', 'Fungua huduma za')} ${ag.name}`}
+                      className={`group flex flex-col overflow-hidden rounded-xl border border-neutral-200/90 bg-white transition-all duration-150 hover:border-neutral-400 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600 ${FOCUS}`}
+                    >
+                      {/* Clean top row: Agency logo + acronym on left, quiet external arrow on right */}
+                      <div className="flex items-center justify-between gap-3 border-b border-neutral-200/80 px-5 py-3.5 dark:border-neutral-800">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AgencyLogo agencyId={ag.id} className="h-9 w-9 shrink-0" />
+                          <span className="truncate font-mono text-xs font-bold tracking-tight text-neutral-700 dark:text-neutral-300">
+                            {ag.code}
+                          </span>
+                        </div>
+
+                        <ExternalLink
+                          className="h-4 w-4 shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-900 dark:text-neutral-600 dark:group-hover:text-white"
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      {/* Clean body zone: bold Agency Name + 2-3 line summary + quiet metadata */}
+                      <div className="flex flex-1 flex-col justify-between px-5 py-4">
+                        <div>
+                          <h3 className="font-display text-base font-bold leading-snug text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
+                            {ag.name}
+                          </h3>
+                          <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            {ag.summary}
+                          </p>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            {ag.serviceCount}{' '}
+                            {ag.serviceCount === 1
+                              ? t('service', 'huduma')
+                              : t('services', 'huduma')}
+                          </span>
+                          <span aria-hidden>·</span>
+                          <span>{ag.feeSummary}</span>
+                          {(counterLabel || floorLabel) && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                {counterLabel ? `${t('Counter', 'Kaunta')} ${counterLabel}` : ''}
+                                {counterLabel && floorLabel ? ', ' : ''}
+                                {floorLabel}
+                              </span>
+                            </>
+                          )}
+                          {deskStatus !== 'open' && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span
+                                className={`font-semibold ${
+                                  deskStatus === 'unavailable'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {localizeDeskStatus(deskStatus, lang)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* Subtle centre mapping CTA */}
+      <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-neutral-200 pt-6 sm:flex-row sm:items-center dark:border-neutral-800">
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          {t(
+            'Operating a Huduma Centre desk? Map your exact local counter numbers and wings for citizens and QR posters.',
+            'Unasimamia kituo cha Huduma? Weka namba halisi za kaunta na ghorofa kwa wananchi na mabango ya QR.',
+          )}
+        </p>
+        <Link
+          to="/manage"
+          search={{tab: 'counters'}}
+          className={`shrink-0 text-xs font-semibold text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400 ${FOCUS}`}
+        >
+          {t('Configure counter numbers', 'Weka namba za kaunta')} →
+        </Link>
+      </div>
     </div>
   );
 };

@@ -142,6 +142,12 @@ const charterRoute = createRoute({
   component: CharterPage,
 });
 
+const helpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/help',
+  component: CharterPage,
+});
+
 const qrRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/qr',
@@ -277,6 +283,7 @@ const routeTree = rootRoute.addChildren([
   agenciesRoute,
   visitRoute,
   charterRoute,
+  helpRoute,
   qrRoute,
   manageRoute,
   ...legacyRedirects,

@@ -336,17 +336,20 @@ export const QrPackPage: React.FC = () => {
       <div className="border-b border-neutral-200 pb-6 print:hidden dark:border-neutral-800">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <p className="font-mono text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
               {state.centreProfile.centerName}
               <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden>
                 ·
               </span>
-              {t('Printable QR Posters', 'Mabango ya QR ya Kuchapisha')}
+              {t('Printable QR posters', 'Mabango ya QR ya kuchapisha')}
             </p>
-            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl dark:text-white">
+            <h1
+              className="mt-1.5 font-display text-3xl font-extrabold tracking-tight text-neutral-950 sm:text-4xl dark:text-white"
+              style={{textWrap: 'balance'}}
+            >
               {t('Counter QR Pack (A4)', 'Kifurushi cha QR za Kaunta (A4)')}
             </h1>
-            <p className="mt-2 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="mt-2 max-w-2xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
               {t(
                 'Generate instant, login-free QR posters for your entrance, reception, or individual agency desks. Citizens scan once to view exact document checklists on their phones.',
                 'Tengeneza mabango ya QR bila kuingia akaunti kwa ajili ya mlango mkuu au kaunta maalum. Mwananchi anaskani mara moja kuona orodha kamili ya nyaraka.',

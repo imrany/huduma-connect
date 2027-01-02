@@ -265,13 +265,16 @@ export const ManageCentrePage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <div className="border-b border-neutral-200 pb-6 dark:border-neutral-800">
-        <p className="font-mono text-xs uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-          {t('Zero-Setup Local Console', 'Usimamizi wa Kituo (Bila Akaunti)')}
+        <p className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
+          {t('Zero-setup local console', 'Usimamizi wa kituo')}
         </p>
-        <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
+        <h1
+          className="mt-1.5 font-display text-3xl font-extrabold tracking-tight text-neutral-950 sm:text-4xl dark:text-white"
+          style={{textWrap: 'balance'}}
+        >
           {t('Manage Centre', 'Simamia Kituo')}
         </h1>
-        <p className="mt-2 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="mt-2 max-w-2xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
           {t(
             'Customise centre details, map local counter numbers, publish daily notices, review citizen checklist feedback, and back up your settings directly on this device.',
             'Badilisha taarifa za kituo, weka namba za kaunta, tangaza taarifa za leo, kagua maoni ya wananchi, na hifadhi mipangilio kwenye kifaa hiki.',

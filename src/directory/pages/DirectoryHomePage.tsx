@@ -107,6 +107,7 @@ export const DirectoryHomePage: React.FC = () => {
   const [nearestMatches, setNearestMatches] = useState<NearestCentreMatch[] | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [showAllServices, setShowAllServices] = useState(false);
 
   const prefersDark =
     typeof window !== 'undefined' &&
@@ -328,6 +329,12 @@ export const DirectoryHomePage: React.FC = () => {
     (selectedFee !== 'all' ? 1 : 0) +
     (selectedSpeed !== 'all' ? 1 : 0) +
     selectedDocs.length;
+
+  const isFiltering = Boolean(query.trim()) || activeFilterCount > 0;
+  const displayedServices = useMemo(
+    () => (isFiltering || showAllServices ? filtered : filtered.slice(0, 9)),
+    [filtered, isFiltering, showAllServices],
+  );
 
   const activeAgencyObj = useMemo(
     () =>
@@ -579,52 +586,46 @@ export const DirectoryHomePage: React.FC = () => {
         </div>
       )}
 
-      {/* Open Editorial Split Hero (zero enclosing card box clutter) */}
-      <section className="grid grid-cols-1 items-center gap-8 pb-8 lg:grid-cols-12 lg:gap-12 lg:pb-12">
+      {/* Open Friendly Split Hero */}
+      <section className="grid grid-cols-1 items-center gap-8 pb-8 lg:grid-cols-12 lg:gap-12 lg:pb-10">
         <div className="lg:col-span-7">
-          {/* Quiet unboxed centre selector + language/theme actions */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-neutral-600 dark:text-neutral-400">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-900 dark:text-neutral-100">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
-                <div className="relative inline-flex items-center">
-                  <select
-                    value={state.centreProfile.centreId || 'custom'}
-                    onChange={(e) => selectCentrePreset(e.target.value)}
-                    aria-label={t('Choose Huduma Centre', 'Chagua Kituo cha Huduma')}
-                    className="max-w-[230px] appearance-none truncate bg-transparent pr-5 text-xs font-semibold text-neutral-950 underline decoration-neutral-300 underline-offset-4 hover:decoration-neutral-950 focus:outline-none sm:max-w-xs dark:text-white dark:decoration-neutral-700"
-                  >
-                    {HUDUMA_CENTRE_PRESETS.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-white text-neutral-950 dark:bg-neutral-900 dark:text-white">
-                        {c.name} ({c.county})
-                      </option>
-                    ))}
-                    {!findCentrePresetById(state.centreProfile.centreId) && (
-                      <option value="custom">{state.centreProfile.centerName}</option>
-                    )}
-                  </select>
-                  <ChevronDown className="pointer-events-none -ml-4 h-3.5 w-3.5 text-neutral-500" aria-hidden />
-                </div>
-              </span>
-              <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                ·
-              </span>
+          {/* Calm centre selector + language/theme actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="relative inline-flex min-h-[40px] items-center rounded-xl border border-neutral-200/90 bg-white pl-3 pr-2.5 shadow-2xs dark:border-neutral-800 dark:bg-[#141417]">
+                <MapPin className="mr-2 h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+                <select
+                  value={state.centreProfile.centreId || 'custom'}
+                  onChange={(e) => selectCentrePreset(e.target.value)}
+                  aria-label={t('Choose Huduma Centre', 'Chagua Kituo cha Huduma')}
+                  className="max-w-[210px] appearance-none truncate bg-transparent pr-5 text-xs font-semibold text-neutral-950 focus:outline-none sm:max-w-xs dark:text-white"
+                >
+                  {HUDUMA_CENTRE_PRESETS.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-white text-neutral-950 dark:bg-neutral-900 dark:text-white">
+                      {c.name} ({c.county})
+                    </option>
+                  ))}
+                  {!findCentrePresetById(state.centreProfile.centreId) && (
+                    <option value="custom">{state.centreProfile.centerName}</option>
+                  )}
+                </select>
+                <ChevronDown className="pointer-events-none -ml-4 h-3.5 w-3.5 text-neutral-500" aria-hidden />
+              </div>
+
               <button
                 type="button"
                 onClick={handleFindNearestCentre}
                 disabled={locating}
-                className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline disabled:opacity-60 dark:text-red-400"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-neutral-200/90 bg-white px-3 text-xs font-semibold text-red-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50 disabled:opacity-60 dark:border-neutral-800 dark:bg-[#141417] dark:text-red-400 dark:hover:bg-neutral-900"
               >
                 {locating ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                 ) : (
-                  <LocateFixed className="h-3 w-3" aria-hidden />
+                  <LocateFixed className="h-3.5 w-3.5" aria-hidden />
                 )}
                 <span>{locating ? t('Locating…', 'Inatafuta…') : t('Nearest', 'Karibu')}</span>
               </button>
-              <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                ·
-              </span>
+
               <a
                 href={buildMapsDirectionsUrl(
                   state.centreProfile.centerName,
@@ -632,54 +633,51 @@ export const DirectoryHomePage: React.FC = () => {
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium hover:text-neutral-950 hover:underline dark:hover:text-white"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-neutral-600 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white"
               >
                 <span>{t('Directions', 'Maelekezo')}</span>
                 <ExternalLink className="h-3 w-3" aria-hidden />
               </a>
             </div>
 
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex items-center gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => setLang(lang === 'en' ? 'sw' : 'en')}
-                className="font-mono font-semibold text-neutral-700 hover:text-neutral-950 hover:underline dark:text-neutral-300 dark:hover:text-white"
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-neutral-200/90 bg-white px-3 font-semibold text-neutral-800 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:bg-[#141417] dark:text-neutral-200 dark:hover:bg-neutral-900"
               >
                 {lang === 'en' ? 'Kiswahili' : 'English'}
               </button>
-              <span className="text-neutral-300 dark:text-neutral-700" aria-hidden>
-                ·
-              </span>
               <button
                 type="button"
                 onClick={() => setThemeMode(isDark ? 'light' : 'dark')}
                 aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="inline-flex items-center gap-1 font-medium text-neutral-700 hover:text-neutral-950 dark:text-neutral-300 dark:hover:text-white"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-neutral-200/90 bg-white px-3 font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:bg-[#141417] dark:text-neutral-300 dark:hover:bg-neutral-900"
               >
                 {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                <span>{isDark ? t('Light', 'Mwanga') : t('Dark', 'Giza')}</span>
+                <span className="hidden sm:inline">{isDark ? t('Light', 'Mwanga') : t('Dark', 'Giza')}</span>
               </button>
             </div>
           </div>
 
           <h1
-            className="mt-4 font-display font-extrabold tracking-tight text-neutral-950 dark:text-white"
+            className="mt-5 font-display font-extrabold tracking-tight text-neutral-950 dark:text-white"
             style={{
               fontSize: 'clamp(2rem, 3.8vw, 3.25rem)',
-              lineHeight: 1.07,
+              lineHeight: 1.08,
               textWrap: 'balance',
             }}
           >
             {t(
-              'Every Huduma service, prepared before you go.',
-              'Kila huduma ya Huduma, tayari kabla hujaenda.',
+              'Prepare your Huduma visit.',
+              'Andaa ziara yako ya Huduma.',
             )}
           </h1>
 
-          <p className="mt-3.5 max-w-xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
+          <p className="mt-3 max-w-xl text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
             {t(
-              'Check required documents, indicative official fees, and typical timelines before you visit.',
-              'Angalia nyaraka zinazohitajika, makadirio ya ada rasmi, na muda wa huduma kabla ya safari.',
+              'Find the exact documents, official fees, and timelines you need before queuing.',
+              'Pata nyaraka halisi, ada rasmi, na muda wa huduma kabla ya kuingia foleni.',
             )}
           </p>
 
@@ -935,10 +933,15 @@ export const DirectoryHomePage: React.FC = () => {
         );
       })()}
 
+      {/* Guided Situation Finder right after hero for instant friendly navigation */}
+      <div id="help-find-section" className="mb-8 scroll-mt-24">
+        <SituationFinder onOpenService={openService} />
+      </div>
+
       {/* Main Services Directory Section */}
       <section
         id="services-ledger"
-        className="scroll-mt-20 border-t border-neutral-200/80 pt-6 dark:border-neutral-800"
+        className="scroll-mt-20 pt-2"
       >
         {/* Editorial Underline Category Tabs */}
         <div
@@ -1121,230 +1124,257 @@ export const DirectoryHomePage: React.FC = () => {
             </button>
           </div>
         ) : viewMode === 'cards' ? (
-          /* Clean, unboxed interior Service Cards (zero nested card-in-card clutter) */
-          <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((rawSvc) => {
-              const svc = localizeService(rawSvc, lang);
-              const inBag = state.visitBag.includes(svc.id);
-              const override = state.counterOverrides[svc.agencyId];
-              const counter = override?.counterNumber?.trim();
-              const deskStatus =
-                override?.status === 'busy' || override?.status === 'unavailable'
-                  ? override.status
-                  : 'open';
-              return (
-                <article
-                  key={svc.id}
-                  className="group flex flex-col justify-between rounded-2xl border border-neutral-200/80 bg-white p-6 transition-all hover:border-neutral-400 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600"
-                >
-                  <div>
-                    {/* Quiet unboxed Agency attribution row */}
-                    <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400">
-                      <AgencyLogo agencyId={svc.agencyId} className="h-6 w-6 shrink-0" />
-                      <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
-                        {svc.agencyCode}
-                      </span>
-                      <span aria-hidden>·</span>
-                      <span className="truncate">{svc.agencyName}</span>
-                      {counter && (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span className="shrink-0 font-mono font-medium text-emerald-700 dark:text-emerald-400">
-                            {t('Ctr', 'Knt')} {counter}
-                          </span>
-                        </>
-                      )}
-                      {deskStatus !== 'open' && (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span
-                            className={`shrink-0 font-semibold ${
-                              deskStatus === 'unavailable'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {localizeDeskStatus(deskStatus, lang)}
-                          </span>
-                        </>
-                      )}
-                    </div>
+          /* Friendly, clean Service Cards */
+          <>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {displayedServices.map((rawSvc) => {
+                const svc = localizeService(rawSvc, lang);
+                const inBag = state.visitBag.includes(svc.id);
+                const override = state.counterOverrides[svc.agencyId];
+                const counter = override?.counterNumber?.trim();
+                const deskStatus =
+                  override?.status === 'busy' || override?.status === 'unavailable'
+                    ? override.status
+                    : 'open';
+                return (
+                  <article
+                    key={svc.id}
+                    className="group flex flex-col justify-between rounded-2xl border border-neutral-200/85 bg-white p-5 transition-all hover:border-neutral-300 hover:shadow-md hover:shadow-neutral-950/[0.04] dark:border-neutral-800 dark:bg-[#141417] dark:hover:border-neutral-600"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+                        <AgencyLogo agencyId={svc.agencyId} className="h-6 w-6 shrink-0" />
+                        <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
+                          {svc.agencyCode}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span className="truncate">{svc.agencyName}</span>
+                        {counter && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span className="shrink-0 font-mono font-medium text-emerald-700 dark:text-emerald-400">
+                              {t('Ctr', 'Knt')} {counter}
+                            </span>
+                          </>
+                        )}
+                        {deskStatus !== 'open' && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span
+                              className={`shrink-0 font-semibold ${
+                                deskStatus === 'unavailable'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {localizeDeskStatus(deskStatus, lang)}
+                            </span>
+                          </>
+                        )}
+                      </div>
 
-                    {/* Dominant Title & Generous Summary */}
-                    <button
-                      type="button"
-                      onClick={() => openService(svc.id)}
-                      className="mt-4 block w-full text-left font-display text-lg font-bold leading-snug text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400"
-                    >
-                      {svc.name}
-                    </button>
-
-                    <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      {svc.summary}
-                    </p>
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-neutral-100 pt-4 dark:border-neutral-800/80">
-                    <div className="min-w-0">
-                      <span
-                        className={`block font-mono text-sm font-bold tabular-nums ${
-                          svc.feeKind === 'free'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-neutral-950 dark:text-white'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => openService(svc.id)}
+                        className="mt-3.5 flex w-full items-start justify-between gap-2 text-left font-display text-base font-bold leading-snug text-neutral-950 transition-colors group-hover:text-red-600 sm:text-lg dark:text-white dark:group-hover:text-red-400"
                       >
-                        {svc.fee}
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-neutral-500 dark:text-neutral-400">
-                        {svc.timeline} · {svc.requirements.length} {t('docs', 'nyaraka')}
-                      </span>
+                        <span>{svc.name}</span>
+                        <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-neutral-300 transition-transform group-hover:translate-x-0.5 group-hover:text-red-600 dark:text-neutral-600 dark:group-hover:text-red-400" aria-hidden />
+                      </button>
+
+                      <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        {svc.summary}
+                      </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleBagService(svc.id)}
-                      className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
-                        inBag
-                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                          : 'bg-neutral-100 text-neutral-900 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700'
-                      }`}
-                    >
-                      {inBag ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      <span>{inBag ? t('Saved', 'Imepakiwa') : t('Save', 'Ongeza')}</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          /* Clean Table / List View */
-          <div className="mt-5 overflow-x-auto rounded-2xl border border-neutral-200/80 bg-white dark:border-neutral-800 dark:bg-[#141417]">
-            <table className="w-full min-w-[680px] border-collapse text-left">
-              <thead>
-                <tr className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
-                  <th className="py-3 pl-5 pr-4">{t('Service & Agency', 'Huduma na Shirika')}</th>
-                  <th className="w-16 px-2 py-3 text-right">{t('Docs', 'Nyaraka')}</th>
-                  <th className="w-48 px-3 py-3">{t('Charter Timeline', 'Muda')}</th>
-                  <th className="w-40 px-3 py-3 text-right">{t('Official Fee', 'Ada')}</th>
-                  <th className="w-28 py-3 pl-2 pr-5 text-right">{t('Bag', 'Mfuko')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
-                {filtered.map((rawSvc) => {
-                  const svc = localizeService(rawSvc, lang);
-                  const inBag = state.visitBag.includes(svc.id);
-                  const override = state.counterOverrides[svc.agencyId];
-                  const counter = override?.counterNumber?.trim();
-                  const deskStatus =
-                    override?.status === 'busy' || override?.status === 'unavailable'
-                      ? override.status
-                      : 'open';
-                  return (
-                    <tr
-                      key={svc.id}
-                      className="group transition-colors hover:bg-neutral-50/80 dark:hover:bg-neutral-900/50"
-                    >
-                      <td className="py-3.5 pl-5 pr-4">
-                        <button
-                          type="button"
-                          onClick={() => openService(svc.id)}
-                          className="flex w-full items-center gap-3 text-left"
-                        >
-                          <AgencyLogo agencyId={svc.agencyId} className="h-5 w-5 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="font-display text-sm font-semibold text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
-                              {svc.name}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                              <span className="font-mono font-semibold text-neutral-700 dark:text-neutral-300">
-                                {svc.agencyCode}
-                              </span>
-                              <span aria-hidden>·</span>
-                              <span>{svc.agencyName}</span>
-                              {counter && (
-                                <>
-                                  <span aria-hidden>·</span>
-                                  <span>
-                                    {t('Counter', 'Kaunta')} {counter}
-                                  </span>
-                                </>
-                              )}
-                              {deskStatus !== 'open' && (
-                                <>
-                                  <span aria-hidden>·</span>
-                                  <span
-                                    className={`font-semibold ${
-                                      deskStatus === 'unavailable'
-                                        ? 'text-red-600 dark:text-red-400'
-                                        : 'text-amber-700 dark:text-amber-400'
-                                    }`}
-                                  >
-                                    {localizeDeskStatus(deskStatus, lang)}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      </td>
-                      <td className="px-2 py-3.5 text-right font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
-                        {svc.requirements.length}
-                      </td>
-                      <td className="px-3 py-3.5 text-xs text-neutral-700 dark:text-neutral-300">
-                        {svc.timeline}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-xs font-semibold tabular-nums text-neutral-950 dark:text-white">
-                        {svc.fee}
-                      </td>
-                      <td className="py-3.5 pl-2 pr-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => toggleBagService(svc.id)}
-                          aria-label={
-                            inBag
-                              ? `Remove ${svc.name} from visit bag`
-                              : `Add ${svc.name} to visit bag`
-                          }
-                          className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                            inBag
-                              ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                              : 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
+                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-neutral-100 pt-3.5 dark:border-neutral-800/80">
+                      <div className="min-w-0">
+                        <span
+                          className={`block font-mono text-sm font-bold tabular-nums ${
+                            svc.feeKind === 'free'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-neutral-950 dark:text-white'
                           }`}
                         >
-                          {inBag ? (
-                            <>
-                              <Check className="h-3 w-3" />
-                              <span>{t('Saved', 'Ndio')}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="h-3 w-3" />
-                              <span>{t('Save', 'Ongeza')}</span>
-                            </>
-                          )}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {svc.fee}
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-neutral-500 dark:text-neutral-400">
+                          {svc.timeline} · {svc.requirements.length} {t('docs', 'nyaraka')}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleBagService(svc.id)}
+                        className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
+                          inBag
+                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            : 'border border-neutral-200 bg-[#F7F7F4] text-neutral-900 hover:border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700'
+                        }`}
+                      >
+                        {inBag ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" aria-hidden />
+                        )}
+                        <span>{inBag ? t('Saved', 'Imepakiwa') : t('Save', 'Hifadhi')}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {!isFiltering && filtered.length > 9 && (
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllServices((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-neutral-300 bg-white px-6 text-xs font-semibold text-neutral-900 shadow-2xs transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-[#141417] dark:text-white dark:hover:bg-neutral-900"
+                >
+                  {showAllServices
+                    ? t('Show fewer services', 'Onyesha huduma chache')
+                    : t(
+                        `Show all ${filtered.length} services (${filtered.length - 9} more)`,
+                        `Onyesha huduma zote ${filtered.length} (${filtered.length - 9} zaidi)`,
+                      )}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Clean Table / List View */
+          <>
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-neutral-200/80 bg-white dark:border-neutral-800 dark:bg-[#141417]">
+              <table className="w-full min-w-[680px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
+                    <th className="py-3 pl-5 pr-4">{t('Service & Agency', 'Huduma na Shirika')}</th>
+                    <th className="w-16 px-2 py-3 text-right">{t('Docs', 'Nyaraka')}</th>
+                    <th className="w-48 px-3 py-3">{t('Charter Timeline', 'Muda')}</th>
+                    <th className="w-40 px-3 py-3 text-right">{t('Official Fee', 'Ada')}</th>
+                    <th className="w-28 py-3 pl-2 pr-5 text-right">{t('Visit', 'Ziara')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                  {displayedServices.map((rawSvc) => {
+                    const svc = localizeService(rawSvc, lang);
+                    const inBag = state.visitBag.includes(svc.id);
+                    const override = state.counterOverrides[svc.agencyId];
+                    const counter = override?.counterNumber?.trim();
+                    const deskStatus =
+                      override?.status === 'busy' || override?.status === 'unavailable'
+                        ? override.status
+                        : 'open';
+                    return (
+                      <tr
+                        key={svc.id}
+                        className="group transition-colors hover:bg-neutral-50/80 dark:hover:bg-neutral-900/50"
+                      >
+                        <td className="py-3.5 pl-5 pr-4">
+                          <button
+                            type="button"
+                            onClick={() => openService(svc.id)}
+                            className="flex w-full items-center gap-3 text-left"
+                          >
+                            <AgencyLogo agencyId={svc.agencyId} className="h-5 w-5 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="font-display text-sm font-semibold text-neutral-950 transition-colors group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400">
+                                {svc.name}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                                <span className="font-mono font-semibold text-neutral-700 dark:text-neutral-300">
+                                  {svc.agencyCode}
+                                </span>
+                                <span aria-hidden>·</span>
+                                <span>{svc.agencyName}</span>
+                                {counter && (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <span>
+                                      {t('Counter', 'Kaunta')} {counter}
+                                    </span>
+                                  </>
+                                )}
+                                {deskStatus !== 'open' && (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <span
+                                      className={`font-semibold ${
+                                        deskStatus === 'unavailable'
+                                          ? 'text-red-600 dark:text-red-400'
+                                          : 'text-amber-700 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {localizeDeskStatus(deskStatus, lang)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        </td>
+                        <td className="px-2 py-3.5 text-right font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
+                          {svc.requirements.length}
+                        </td>
+                        <td className="px-3 py-3.5 text-xs text-neutral-700 dark:text-neutral-300">
+                          {svc.timeline}
+                        </td>
+                        <td className="px-3 py-3.5 text-right font-mono text-xs font-semibold tabular-nums text-neutral-950 dark:text-white">
+                          {svc.fee}
+                        </td>
+                        <td className="py-3.5 pl-2 pr-5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => toggleBagService(svc.id)}
+                            aria-label={
+                              inBag
+                                ? `Remove ${svc.name} from My Visit`
+                                : `Save ${svc.name} to My Visit`
+                            }
+                            className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                              inBag
+                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                : 'border border-neutral-200 bg-[#F7F7F4] text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
+                            }`}
+                          >
+                            {inBag ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                <span>{t('Saved', 'Ndio')}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-3 w-3" />
+                                <span>{t('Save', 'Hifadhi')}</span>
+                              </>
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {!isFiltering && filtered.length > 9 && (
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllServices((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-neutral-300 bg-white px-6 text-xs font-semibold text-neutral-900 shadow-2xs transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-[#141417] dark:text-white dark:hover:bg-neutral-900"
+                >
+                  {showAllServices
+                    ? t('Show fewer services', 'Onyesha huduma chache')
+                    : t(
+                        `Show all ${filtered.length} services (${filtered.length - 9} more)`,
+                        `Onyesha huduma zote ${filtered.length} (${filtered.length - 9} zaidi)`,
+                      )}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
-
-      {/* Guided Situation Finder */}
-      <div
-        id="help-find-section"
-        className="mt-14 scroll-mt-24 border-t border-neutral-200/80 pt-10 dark:border-neutral-800"
-      >
-        <SituationFinder onOpenService={openService} />
-      </div>
 
       {/* Filter Bottom Sheet (mobile) / Slide-over Drawer (desktop) */}
       {filtersOpen && (

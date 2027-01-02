@@ -46,7 +46,7 @@ export const PaymentGuideCard: React.FC = () => {
       ];
 
   return (
-    <section className="mt-10 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900/60">
+    <section className="mt-10 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#141417]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-neutral-950 dark:text-white">
@@ -66,7 +66,7 @@ export const PaymentGuideCard: React.FC = () => {
           href={HUDUMA_CONTACT_CHANNELS.portal}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-neutral-950 px-3.5 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
         >
           <span>ecitizen.go.ke</span>
           <ExternalLink className="h-3.5 w-3.5" aria-hidden />
@@ -77,9 +77,9 @@ export const PaymentGuideCard: React.FC = () => {
         {steps.map((step, i) => (
           <li
             key={step.title}
-            className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
+            className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
           >
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-700 font-mono text-[11px] font-bold text-white">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-700 font-mono text-[11px] font-bold text-white">
               {i + 1}
             </span>
             <p className="mt-2.5 text-xs font-bold text-neutral-950 dark:text-white">

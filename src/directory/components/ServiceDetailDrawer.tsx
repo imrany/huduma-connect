@@ -1,16 +1,17 @@
+import {Link} from '@tanstack/react-router';
 import {
-  AlertCircle,
+  ArrowRight,
+  Bookmark,
   Check,
-  CheckSquare,
   ChevronDown,
   Copy,
+  Info,
   Link2,
   MessageCircle,
   MessageSquare,
   Plus,
   Printer,
   Share2,
-  Square,
   X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
@@ -41,6 +42,8 @@ interface ServiceDetailDrawerProps {
   onClose: () => void;
   onSelectService: (serviceId: string) => void;
 }
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
 export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   service,
@@ -155,7 +158,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   if (service.flags.needsCashlessEcitizen) {
     notices.push(
       t(
-        'Cashless payment only via eCitizen (M-Pesa / bank). No cash accepted at counters.',
+        'Cashless payment only via eCitizen (M-Pesa / bank). No cash is accepted at counters.',
         'Malipo ni ya mtandao pekee kupitia eCitizen (M-Pesa / benki). Hakuna fedha taslimu.',
       ),
     );
@@ -163,7 +166,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   if (service.flags.needsPrebooking) {
     notices.push(
       t(
-        'Apply or print your eCitizen form/appointment slip before visiting.',
+        'Apply or print your eCitizen form or appointment slip before visiting.',
         'Jaza au chapisha fomu ya eCitizen kabla ya kufika kituoni.',
       ),
     );
@@ -171,7 +174,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   if (service.flags.needsPhotocopy) {
     notices.push(
       t(
-        'Carry clear photocopies of supporting IDs/certificates to save queueing time.',
+        'Carry clear photocopies of supporting IDs or certificates to save queueing time.',
         'Beba nakala (photocopy) zilizo wazi za nyaraka muhimu.',
       ),
     );
@@ -179,7 +182,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   if (service.flags.needsBiometrics) {
     notices.push(
       t(
-        'Requires in-person fingerprint / photo biometric capture.',
+        'Requires in-person fingerprint and photo biometric capture.',
         'Inahitaji kufika binafsi kwa alama za vidole na picha.',
       ),
     );
@@ -190,12 +193,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
       className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch print:static print:block"
       role="dialog"
       aria-modal="true"
-      aria-label={service.name}
+      aria-label={localized.name}
     >
       {/* Backdrop */}
       <button
         type="button"
-        aria-label="Close service details"
+        aria-label={t('Close service details', 'Funga maelezo ya huduma')}
         onClick={onClose}
         className="fixed inset-0 bg-neutral-950/45 backdrop-blur-[1px] transition-opacity print:hidden"
       />
@@ -206,17 +209,16 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
           className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300 sm:hidden dark:bg-neutral-700 print:hidden"
           aria-hidden
         />
+
         {/* Sticky drawer header */}
         <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4 sm:px-6 dark:border-neutral-800">
           <div className="flex min-w-0 items-start gap-3">
-            <AgencyLogo agencyId={service.agencyId} className="mt-0.5 h-9 w-9 shrink-0" />
+            <AgencyLogo agencyId={service.agencyId} className="mt-0.5 h-10 w-10 shrink-0" />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
-                  {service.agencyCode}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  {localized.agencyName}
                 </span>
-                <span aria-hidden>·</span>
-                <span>{localized.agencyName}</span>
                 {counterLabel && (
                   <>
                     <span aria-hidden>·</span>
@@ -252,8 +254,8 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 sm:h-9 sm:w-9 sm:rounded-lg dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white print:hidden"
+            aria-label={t('Close', 'Funga')}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 sm:h-10 sm:w-10 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white print:hidden ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>
@@ -265,132 +267,45 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             {localized.summary}
           </p>
 
-          {/* Spec ledger */}
-          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200/80 rounded-xl bg-[#F6F6F3] px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:bg-neutral-900">
-            <div className="py-3 sm:pr-4">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                {t('Official Fee', 'Ada Rasmi')}
+          {/* Warm facts grid */}
+          <dl className="mt-5 grid grid-cols-1 divide-y divide-neutral-200/80 rounded-xl border border-neutral-200/70 bg-[#F7F7F5] px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="py-3.5 sm:pr-4">
+              <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                {t('Official fee', 'Ada rasmi')}
               </dt>
-              <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-neutral-950 dark:text-white">
+              <dd className="mt-1 font-mono text-sm font-bold tabular-nums text-neutral-950 dark:text-white">
                 {localized.fee}
               </dd>
             </div>
-            <div className="py-3 sm:px-4">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                {t('Charter Timeline', 'Muda wa Huduma')}
+            <div className="py-3.5 sm:px-4">
+              <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                {t('Expected wait / timeline', 'Muda wa huduma')}
               </dt>
-              <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
+              <dd className="mt-1 text-sm font-semibold text-neutral-950 dark:text-white">
                 {localized.timeline}
               </dd>
             </div>
-            <div className="py-3 sm:pl-4">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                {t('Payment Channel', 'Njia ya Malipo')}
+            <div className="py-3.5 sm:pl-4">
+              <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                {t('How you pay', 'Njia ya malipo')}
               </dt>
-              <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
+              <dd className="mt-1 text-sm font-semibold text-neutral-950 dark:text-white">
                 {localizedChannel}
               </dd>
             </div>
           </dl>
 
-          {/* Primary action row: 2 clear choices (44px+ mobile touch target) */}
-          <div className="mt-5 flex flex-wrap items-center gap-2.5 print:hidden">
-            <button
-              type="button"
-              onClick={() => toggleBagService(service.id)}
-              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors sm:flex-none sm:rounded-lg ${
-                inBag
-                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-red-600 text-white hover:bg-red-700'
-              }`}
-            >
-              {inBag ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              <span>
-                {inBag
-                  ? t('Added to Visit Bag', 'Imeongezwa Kwenye Mfuko')
-                  : t('Add to Visit Bag', 'Ongeza Kwenye Ziara')}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-expanded={showShareMenu}
-              onClick={() => setShowShareMenu((v) => !v)}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium transition-colors sm:rounded-lg ${
-                showShareMenu
-                  ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
-                  : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900'
-              }`}
-            >
-              <Share2 className="h-4 w-4" aria-hidden />
-              <span>{t('Share / Print', 'Shiriki / Chapisha')}</span>
-            </button>
-          </div>
-
-          {showShareMenu && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/80 p-3 print:hidden dark:border-neutral-800 dark:bg-neutral-900/60">
-              <a
-                href={whatsappShareUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
-              >
-                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                <span>WhatsApp</span>
-              </a>
-              <a
-                href={smsShareUrl}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-                <span>SMS</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                <Printer className="h-3.5 w-3.5" aria-hidden />
-                <span>{t('Print', 'Chapisha')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyChecklist()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                {copiedKey === 'checklist' ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden />
-                )}
-                <span>{t('Copy checklist', 'Nakili orodha')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyLink()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                {copiedKey === 'link' ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                ) : (
-                  <Link2 className="h-3.5 w-3.5" aria-hidden />
-                )}
-                <span>{t('Share link', 'Kiungo')}</span>
-              </button>
-              <ReadAloudButton text={readAloudText} className="min-h-[38px]" />
-            </div>
-          )}
-
           {/* Interactive required documents checklist */}
-          <section className="mt-7">
+          <section className="mt-6">
             <div className="flex items-end justify-between gap-3">
               <div>
                 <h3 className="font-display text-base font-bold text-neutral-950 dark:text-white">
-                  {t('Required documents', 'Nyaraka zinazohitajika')}
+                  {t('What to carry with you', 'Vitu vya kubeba')}
                 </h3>
                 <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   {t(
-                    'Tick items as you pack them. Saved automatically on this device.',
-                    'Weka alama unapopakia. Inahifadhiwa moja kwa moja kwenye kifaa hiki.',
+                    'Tap each item as you pack it. Your progress stays saved on this device.',
+                    'Gusa kila kipengele unapopakia. Maendeleo yako yanahifadhiwa kwenye kifaa hiki.',
                   )}
                 </p>
               </div>
@@ -402,7 +317,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => clearCheckedScope(scopeKey)}
-                    className="font-medium text-neutral-500 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white print:hidden"
+                    className={`font-medium text-neutral-500 hover:text-neutral-950 hover:underline dark:text-neutral-400 dark:hover:text-white print:hidden ${FOCUS}`}
                   >
                     {t('Reset', 'Futa')}
                   </button>
@@ -412,12 +327,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
 
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
               <div
-                className="h-full bg-emerald-600 transition-transform duration-200 origin-left"
+                className="h-full origin-left bg-emerald-600 transition-transform duration-200"
                 style={{transform: `scaleX(${pct / 100})`}}
               />
             </div>
 
-            <ul className="mt-3 divide-y divide-neutral-200/80 border-b border-neutral-200/80 dark:divide-neutral-800 dark:border-neutral-800">
+            <ul className="mt-3 space-y-2">
               {localized.requirements.map((req, idx) => {
                 const docKey = `r:${idx}`;
                 const checked = checkedList.includes(docKey);
@@ -425,20 +340,30 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                   <li key={docKey}>
                     <button
                       type="button"
+                      role="checkbox"
+                      aria-checked={checked}
                       onClick={() => toggleDocChecked(scopeKey, docKey)}
-                      aria-pressed={checked}
-                      className="flex min-h-[44px] w-full items-start gap-3 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-900/50"
+                      className={`flex min-h-[48px] w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${FOCUS} ${
+                        checked
+                          ? 'border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20'
+                          : 'border-neutral-200/80 bg-white hover:border-neutral-300 hover:bg-neutral-50/60 dark:border-neutral-800 dark:bg-neutral-900/40 dark:hover:border-neutral-700'
+                      }`}
                     >
-                      {checked ? (
-                        <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Square className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" />
-                      )}
+                      <span
+                        aria-hidden
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                          checked
+                            ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500'
+                            : 'border-neutral-300 bg-white dark:border-neutral-600 dark:bg-neutral-950'
+                        }`}
+                      >
+                        {checked && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                      </span>
                       <span
                         className={`text-sm leading-relaxed ${
                           checked
-                            ? 'text-neutral-400 line-through dark:text-neutral-500'
-                            : 'text-neutral-800 dark:text-neutral-200'
+                            ? 'text-neutral-500 line-through dark:text-neutral-500'
+                            : 'font-medium text-neutral-900 dark:text-neutral-100'
                         }`}
                       >
                         {req}
@@ -450,18 +375,17 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </ul>
           </section>
 
-          {/* Single concise guidance block & collapsible extras */}
+          {/* Practical notes + collapsible tools */}
           <div className="mt-7 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-            {/* 1. Concise practical notes (no duplicate steps/quizzes) */}
             <section className="py-4">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
-                <AlertCircle
-                  className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+              <div className="flex items-center gap-2 text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                <Info
+                  className="h-4 w-4 text-amber-600 dark:text-amber-400"
                   aria-hidden
                 />
-                <span>{t('Before you go', 'Kabla ya kuondoka')}</span>
+                <span>{t('Good to know before you go', 'Muhimu kujua kabla ya kuondoka')}</span>
               </div>
-              <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+              <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                 {counterLabel && (
                   <li className="font-medium text-emerald-700 dark:text-emerald-400">
                     · {t('Desk location:', 'Mahali pa kaunta:')}{' '}
@@ -474,18 +398,18 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                   <li key={n}>· {n}</li>
                 ))}
                 <li>
-                  · {t('Typical agency hours:', 'Saa za kazi:')} {localized.typicalHours}
+                  · {t('Typical counter hours:', 'Saa za kawaida za kaunta:')} {localized.typicalHours}
                 </li>
               </ul>
             </section>
 
-            {/* 2. Report missing item or outdated fee */}
+            {/* Report missing item or outdated fee */}
             <details className="group print:hidden">
               <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
                 <span>
                   {t(
-                    'Report a missing item or outdated fee',
-                    'Ripoti kitu kilichokosekana au ada ya zamani',
+                    'Notice a wrong fee or missing document?',
+                    'Umeona ada isiyo sahihi au hati inayokosekana?',
                   )}
                 </span>
                 <ChevronDown
@@ -498,12 +422,12 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               </div>
             </details>
 
-            {/* 4. Related services */}
+            {/* Related services */}
             {related.length > 0 && (
               <details className="group print:hidden">
                 <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-neutral-950 hover:text-red-600 dark:text-white dark:hover:text-red-400">
                   <span>
-                    {t('Related services', 'Huduma zinazohusiana')}{' '}
+                    {t('Related services citizens also check', 'Huduma zinazohusiana')}{' '}
                     <span className="ml-1 font-mono text-xs font-normal text-neutral-500">
                       ({related.length})
                     </span>
@@ -521,7 +445,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectService(item.id)}
-                          className="flex min-h-[42px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400"
+                          className={`flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400 ${FOCUS}`}
                         >
                           <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
                             {item.name}
@@ -536,6 +460,111 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 </ul>
               </details>
             )}
+          </div>
+        </div>
+
+        {/* Sticky bottom thumb-zone action bar */}
+        <div className="border-t border-neutral-200 bg-white/95 px-5 py-3.5 sm:px-6 dark:border-neutral-800 dark:bg-[#141417]/95 print:hidden">
+          {showShareMenu && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/70">
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 ${FOCUS}`}
+              >
+                <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>WhatsApp</span>
+              </a>
+              <a
+                href={smsShareUrl}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+              >
+                <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>SMS</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+              >
+                <Printer className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>{t('Print', 'Chapisha')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyChecklist()}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+              >
+                {copiedKey === 'checklist' ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                )}
+                <span>{t('Copy list', 'Nakili')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 ${FOCUS}`}
+              >
+                {copiedKey === 'link' ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                )}
+                <span>{t('Copy link', 'Kiungo')}</span>
+              </button>
+              <ReadAloudButton text={readAloudText} className="min-h-[38px]" />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => toggleBagService(service.id)}
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${FOCUS} ${
+                inBag
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'bg-red-600 text-white hover:bg-red-700'
+              }`}
+            >
+              {inBag ? (
+                <Bookmark className="h-4 w-4 shrink-0 fill-current" />
+              ) : (
+                <Plus className="h-4 w-4 shrink-0" />
+              )}
+              <span>
+                {inBag
+                  ? t('Saved in My Visit', 'Imehifadhiwa Kwenye Ziara')
+                  : t('Save to My Visit', 'Hifadhi Kwenye Ziara')}
+              </span>
+            </button>
+
+            {inBag && (
+              <Link
+                to="/visit"
+                onClick={onClose}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-neutral-950 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              >
+                <span>{t('Open My Visit', 'Fungua Ziara')}</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+              </Link>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={showShareMenu}
+              onClick={() => setShowShareMenu((v) => !v)}
+              className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${FOCUS} ${
+                showShareMenu
+                  ? 'border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-neutral-950'
+                  : 'border-neutral-200 text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900'
+              }`}
+            >
+              <Share2 className="h-4 w-4 shrink-0" aria-hidden />
+              <span>{t('Share', 'Shiriki')}</span>
+            </button>
           </div>
         </div>
       </aside>
