@@ -4,12 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {legacyCssCompatPlugin} from './vite-plugins/legacyCssCompat';
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      legacyCssCompatPlugin(),
       VitePWA({
         strategies: 'injectManifest',
         srcDir: 'src',
@@ -28,65 +30,17 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Huduma Hub — Citizen Service & Department Hub',
-          short_name: 'Huduma Hub',
+          name: 'Huduma Guide — Service & Requirements Directory',
+          short_name: 'Huduma Guide',
           description:
-            'Real-time citizen service rooms and private Huduma Centre department channels with offline-first PWA support.',
+            'Huduma Centre service directory with required document checklists, official statutory fees, and Service Charter turnaround timelines — works offline with no sign-in.',
           theme_color: '#FFFFFF',
           background_color: '#FFFFFF',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
           scope: '/',
-          categories: ['government', 'communication', 'utilities'],
-          share_target: {
-            action: '/share-target',
-            method: 'POST',
-            enctype: 'multipart/form-data',
-            params: {
-              title: 'title',
-              text: 'text',
-              url: 'url',
-              files: [
-                {
-                  name: 'media',
-                  accept: [
-                    'image/*',
-                    'video/*',
-                    'audio/*',
-                    'application/pdf',
-                    'text/plain',
-                    'text/csv',
-                    'application/msword',
-                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                    '.jpg',
-                    '.jpeg',
-                    '.png',
-                    '.gif',
-                    '.webp',
-                    '.mp4',
-                    '.mov',
-                    '.m4v',
-                    '.mkv',
-                    '.avi',
-                    '.3gp',
-                    '.mp3',
-                    '.wav',
-                    '.ogg',
-                    '.opus',
-                    '.m4a',
-                    '.aac',
-                    '.webm',
-                    '.pdf',
-                    '.txt',
-                    '.csv',
-                    '.doc',
-                    '.docx',
-                  ],
-                },
-              ],
-            },
-          },
+          categories: ['government', 'utilities', 'productivity'],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -142,6 +96,10 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: ['es2018', 'chrome70', 'safari13', 'firefox78'],
+      cssTarget: 'chrome70',
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

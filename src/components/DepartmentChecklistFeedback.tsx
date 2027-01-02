@@ -7,6 +7,7 @@ import {
   summarizeChecklistFeedback,
   type ChecklistFeedbackRating,
 } from '../lib/directoryLocalState.ts';
+import {submitPublicFeedback} from '../directory/syncApi.ts';
 
 export const DepartmentChecklistFeedback: React.FC<{
   scopeKey: string;
@@ -26,6 +27,7 @@ export const DepartmentChecklistFeedback: React.FC<{
   const handleVote = (rating: ChecklistFeedbackRating) => {
     if (rating === 'accurate') {
       appendChecklistFeedback({scopeKey, rating});
+      void submitPublicFeedback({scopeKey, rating});
       setSelected(rating);
       setSubmitted(true);
       setNote('');
@@ -38,11 +40,13 @@ export const DepartmentChecklistFeedback: React.FC<{
   const handleNoteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
+    const cleanNote = note.trim() || undefined;
     appendChecklistFeedback({
       scopeKey,
       rating: selected,
-      note: note.trim() || undefined,
+      note: cleanNote,
     });
+    void submitPublicFeedback({scopeKey, rating: selected, note: cleanNote});
     setSubmitted(true);
     setNote('');
   };

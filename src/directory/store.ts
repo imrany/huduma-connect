@@ -5,6 +5,7 @@ import {HUDUMA_CONTACT_CHANNELS} from './catalog.ts';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface CentreProfile {
+  centreId?: string;
   centerName: string;
   centerLocation: string;
   serviceHours: string;
@@ -33,8 +34,9 @@ const STORAGE_KEY = 'huduma-guide-directory:v1';
 const STATE_EVENT = 'huduma-guide-state-changed';
 
 export const DEFAULT_CENTRE_PROFILE: CentreProfile = {
-  centerName: 'Huduma Centre',
-  centerLocation: 'Kenya Service Directory',
+  centreId: 'nairobi-gpo',
+  centerName: 'Huduma Centre Nairobi (GPO)',
+  centerLocation: 'GPO Building, Kenyatta Avenue, Nairobi CBD',
   serviceHours: HUDUMA_CONTACT_CHANNELS.hours,
   supportPhone: HUDUMA_CONTACT_CHANNELS.helpline,
   supportEmail: '',

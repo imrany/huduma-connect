@@ -8,12 +8,13 @@ import {
   type CentreAdvisory,
 } from '../../lib/directoryLocalState.ts';
 import {HUDUMA_CHARTER_STANDARDS, HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
+import {localizeCharterStandard} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
 export const CharterPage: React.FC = () => {
-  const {t} = useLanguage();
+  const {lang, t} = useLanguage();
   const {state} = useDirectoryState();
   const [advisories, setAdvisories] = useState<CentreAdvisory[]>(() => readCentreAdvisories());
 
@@ -60,7 +61,9 @@ export const CharterPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
-              {HUDUMA_CHARTER_STANDARDS.map((row) => (
+              {HUDUMA_CHARTER_STANDARDS.map((rawRow) => {
+                const row = localizeCharterStandard(rawRow, lang);
+                return (
                 <tr key={row.id} className="hover:bg-neutral-50/70 dark:hover:bg-neutral-800/30">
                   <td className="px-4 py-3.5 font-semibold text-neutral-950 dark:text-white">
                     {row.category}
@@ -78,7 +81,8 @@ export const CharterPage: React.FC = () => {
                     {row.channel}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

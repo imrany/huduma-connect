@@ -91,6 +91,7 @@ import {
   lookupDepartmentProfile,
 } from './server/web-intel.ts';
 import {registerSponsorRoutes} from './server/sponsorsRoutes.ts';
+import {registerDirectoryRoutes} from './server/directoryRoutes.ts';
 import {
   startEventReminderScheduler,
   stopEventReminderScheduler,
@@ -25749,6 +25750,8 @@ async function startServer() {
         `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /dm\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\nDisallow: /share-target\n${sitemapLine}`,
       );
   });
+
+  registerDirectoryRoutes(app);
 
   registerSponsorRoutes({
     app,

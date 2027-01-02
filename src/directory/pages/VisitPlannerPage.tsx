@@ -1,4 +1,4 @@
-import {Link} from '@tanstack/react-router';
+import {Link, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   FileWarning,
+  Link2,
   Plus,
   Printer,
   RotateCcw,
@@ -19,8 +20,13 @@ import {
   DIRECTORY_SERVICES,
   LIFE_EVENT_BUNDLES,
   buildCombinedVisitPlan,
+  buildVisitShareUrl,
   formatVisitChecklistText,
+  parseSharedServiceIds,
 } from '../catalog.ts';
+import {ReadAloudButton} from '../components/ReadAloudButton.tsx';
+import {ReadinessCheck} from '../components/ReadinessCheck.tsx';
+import {localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -29,6 +35,8 @@ const MASTER_SCOPE = 'visit-master';
 export const VisitPlannerPage: React.FC = () => {
   const {lang, t} = useLanguage();
   const toast = useToast();
+  const navigate = useNavigate();
+  const search = useSearch({strict: false}) as {items?: string};
   const {
     state,
     toggleBagService,
@@ -43,7 +51,9 @@ export const VisitPlannerPage: React.FC = () => {
 
   const [tripName, setTripName] = useState('');
   const [quickPickId, setQuickPickId] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'wa' | 'link' | null>(null);
+
+  const sharedItemIds = useMemo(() => parseSharedServiceIds(search.items), [search.items]);
 
   const plan = useMemo(
     () => buildCombinedVisitPlan(state.visitBag, state.counterOverrides),
@@ -67,13 +77,38 @@ export const VisitPlannerPage: React.FC = () => {
     const text = formatVisitChecklistText(plan, state.centreProfile.centerName);
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setCopied('wa');
       toast.success(t('Visit checklist copied for WhatsApp.', 'Orodha ya ziara imenakiliwa.'));
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
       toast.error(t('Could not copy to clipboard.', 'Imeshindwa kunakili.'));
     }
   };
+
+  const handleCopyShareLink = async () => {
+    const url = buildVisitShareUrl(state.visitBag);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied('link');
+      toast.success(
+        t('Shareable Visit Plan link copied.', 'Kiungo cha mpango wa ziara kimenakiliwa.'),
+      );
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      toast.error(t('Could not copy share link.', 'Imeshindwa kunakili kiungo.'));
+    }
+  };
+
+  const readAloudVisitText = useMemo(() => {
+    if (plan.services.length === 0) return '';
+    return [
+      `${t('Visit Checklist', 'Orodha ya Ziara')}: ${state.centreProfile.centerName}`,
+      `${t('Services', 'Huduma')}:`,
+      ...plan.services.map((s) => localizeService(s, lang).name),
+      `${t('Master documents to carry', 'Nyaraka kuu za kubeba')}:`,
+      ...plan.mergedDocs.map((d) => d.label),
+    ].join('. ');
+  }, [lang, plan.mergedDocs, plan.services, state.centreProfile.centerName, t]);
 
   const handleSaveTrip = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,13 +151,38 @@ export const VisitPlannerPage: React.FC = () => {
 
         {plan.services.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <ReadAloudButton text={readAloudVisitText} className="h-10" />
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
+            >
+              {copied === 'link' ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {copied === 'link'
+                  ? t('Link copied', 'Kiungo kimenakiliwa')
+                  : t('Copy Share Link', 'Nakili Kiungo')}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => void handleCopyWhatsApp()}
               className={`inline-flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 text-xs font-semibold text-neutral-900 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 ${FOCUS}`}
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? t('Copied', 'Imenakiliwa') : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}</span>
+              {copied === 'wa' ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {copied === 'wa'
+                  ? t('Copied', 'Imenakiliwa')
+                  : t('Copy for WhatsApp', 'Nakili kwa WhatsApp')}
+              </span>
             </button>
             <button
               type="button"
@@ -135,6 +195,57 @@ export const VisitPlannerPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Incoming shared Visit Plan banner (?items=...) */}
+      {sharedItemIds.length > 0 && (
+        <div className="mt-6 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 sm:flex-row sm:items-center sm:justify-between print:hidden dark:border-emerald-900/60 dark:bg-emerald-950/30">
+          <div className="text-xs text-emerald-950 dark:text-emerald-100">
+            <span className="font-bold">
+              {t(
+                `Shared Visit Plan detected (${sharedItemIds.length} services)`,
+                `Mpango wa ziara ulioshirikiwa (${sharedItemIds.length} huduma)`,
+              )}
+            </span>
+            <p className="mt-0.5 text-emerald-900/80 dark:text-emerald-200/80">
+              {sharedItemIds
+                .map((id) => {
+                  const s = DIRECTORY_SERVICES.find((item) => item.id === id);
+                  return s ? localizeService(s, lang).name : id;
+                })
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setBagServices(sharedItemIds);
+                void navigate({to: '/visit', search: {}, replace: true});
+                toast.success(
+                  t(
+                    `Loaded ${sharedItemIds.length} shared services.`,
+                    `Huduma ${sharedItemIds.length} zimewekwa.`,
+                  ),
+                );
+              }}
+              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              {t('Load Plan', 'Pakia Mpango')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                addBagServices(sharedItemIds);
+                void navigate({to: '/visit', search: {}, replace: true});
+                toast.success(t('Added to your bag.', 'Zimeongezwa kwenye mfuko.'));
+              }}
+              className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-neutral-900 dark:text-emerald-200"
+            >
+              {t('Add to Bag', 'Ongeza')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Empty state with 1-click bundles */}
       {plan.services.length === 0 ? (
@@ -223,37 +334,40 @@ export const VisitPlannerPage: React.FC = () => {
               </div>
 
               <ul className="divide-y divide-neutral-200 border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                {plan.services.map((svc) => (
-                  <li key={svc.id} className="flex items-start justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <div className="font-mono text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-                        {svc.agencyCode}
-                        <span className="mx-1.5 text-neutral-300 dark:text-neutral-700" aria-hidden>
-                          ·
-                        </span>
-                        <span className="font-sans font-normal">{svc.timeline}</span>
+                {plan.services.map((rawSvc) => {
+                  const svc = localizeService(rawSvc, lang);
+                  return (
+                    <li key={svc.id} className="flex items-start justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                          {svc.agencyCode}
+                          <span className="mx-1.5 text-neutral-300 dark:text-neutral-700" aria-hidden>
+                            ·
+                          </span>
+                          <span className="font-sans font-normal">{svc.timeline}</span>
+                        </div>
+                        <Link
+                          to="/"
+                          search={{service: svc.id}}
+                          className="mt-0.5 block text-sm font-semibold text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+                        >
+                          {svc.name}
+                        </Link>
+                        <div className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                          {svc.fee}
+                        </div>
                       </div>
-                      <Link
-                        to="/"
-                        search={{service: svc.id}}
-                        className="mt-0.5 block text-sm font-semibold text-neutral-950 hover:text-red-600 hover:underline dark:text-white dark:hover:text-red-400"
+                      <button
+                        type="button"
+                        onClick={() => toggleBagService(svc.id)}
+                        aria-label={`Remove ${svc.name}`}
+                        className="mt-1 shrink-0 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-red-600 print:hidden dark:hover:bg-neutral-800 dark:hover:text-red-400"
                       >
-                        {svc.name}
-                      </Link>
-                      <div className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                        {svc.fee}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBagService(svc.id)}
-                      aria-label={`Remove ${svc.name}`}
-                      className="mt-1 shrink-0 rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-red-600 print:hidden dark:hover:bg-neutral-800 dark:hover:text-red-400"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </li>
-                ))}
+                        <X className="h-4 w-4" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
 
               {/* Quick add another service */}
@@ -361,8 +475,24 @@ export const VisitPlannerPage: React.FC = () => {
             </section>
           </div>
 
-          {/* Right column: Master Document Checklist & Save */}
+          {/* Right column: Readiness Check, Master Document Checklist & Save */}
           <div className="space-y-6 lg:col-span-7">
+            <ReadinessCheck
+              input={{
+                needsPoliceAbstract: plan.requiresPoliceAbstract,
+                needsEcitizenFirst: plan.requiresEcitizenFirst,
+                needsOriginalId: plan.services.some(
+                  (s) =>
+                    s.docTags.includes('Original ID') ||
+                    s.docTags.includes('Birth Certificate'),
+                ),
+                needsPhotocopy: plan.photocopyDocCount > 0,
+                needsPhoneEmail: plan.services.some((s) => s.docTags.includes('Phone / Email')),
+                needsBiometrics: plan.services.some((s) => s.flags.needsBiometrics),
+                noDocsNeeded: plan.services.every((s) => s.id === 'care-inquiry'),
+              }}
+            />
+
             {/* Smart readiness alerts */}
             {(plan.requiresPoliceAbstract || plan.requiresEcitizenFirst || plan.photocopyDocCount > 0) && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

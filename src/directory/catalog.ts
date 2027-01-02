@@ -622,3 +622,24 @@ export function formatVisitChecklistText(
   ];
   return lines.join('\n');
 }
+
+export function buildVisitShareUrl(serviceIds: string[], origin?: string): string {
+  const cleanIds = [...new Set(serviceIds.filter((id) => Boolean(getServiceById(id))))];
+  const base = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  if (cleanIds.length === 0) return `${base}/visit`;
+  return `${base}/visit?items=${encodeURIComponent(cleanIds.join(','))}`;
+}
+
+export function parseSharedServiceIds(raw: string | undefined | null): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const valid = new Set(DIRECTORY_SERVICES.map((s) => s.id));
+  return [
+    ...new Set(
+      raw
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => valid.has(id)),
+    ),
+  ];
+}
+

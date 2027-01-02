@@ -18,7 +18,10 @@ import {
   formatServiceChecklistText,
   type DirectoryService,
 } from '../catalog.ts';
+import {localizePaymentChannel, localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
+import {ReadAloudButton} from './ReadAloudButton.tsx';
+import {ReadinessCheck} from './ReadinessCheck.tsx';
 
 interface ServiceDetailDrawerProps {
   service: DirectoryService | null;
@@ -31,7 +34,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
   onClose,
   onSelectService,
 }) => {
-  const {t} = useLanguage();
+  const {lang, t} = useLanguage();
   const toast = useToast();
   const {state, toggleBagService, toggleDocChecked, clearCheckedScope} = useDirectoryState();
   const [copiedKey, setCopiedKey] = useState<'checklist' | 'link' | null>(null);
@@ -67,13 +70,25 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
 
   if (!service) return null;
 
+  const localized = localizeService(service, lang);
+  const localizedChannel = localizePaymentChannel(service.paymentChannel, lang);
+  const readAloudText = [
+    localized.name,
+    localized.agencyName,
+    `${t('Official Fee', 'Ada Rasmi')}: ${localized.fee}`,
+    `${t('Timeline', 'Muda')}: ${localized.timeline}`,
+    `${t('Required documents', 'Nyaraka zinazohitajika')}:`,
+    ...localized.requirements,
+    ...(localized.notes ? [localized.notes] : []),
+  ].join('. ');
+
   const scopeKey = `svc:${service.id}`;
   const checkedList = state.checkedDocs[scopeKey] ?? [];
   const inBag = state.visitBag.includes(service.id);
   const override = state.counterOverrides[service.agencyId];
   const counterLabel = override?.counterNumber?.trim() || '';
   const floorLabel = override?.floorWing?.trim() || '';
-  const checkedCount = service.requirements.filter((_, i) =>
+  const checkedCount = localized.requirements.filter((_, i) =>
     checkedList.includes(`r:${i}`),
   ).length;
   const pct =
@@ -164,7 +179,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 {service.agencyCode}
               </span>
               <span aria-hidden>·</span>
-              <span>{service.agencyName}</span>
+              <span>{localized.agencyName}</span>
               {counterLabel && (
                 <>
                   <span aria-hidden>·</span>
@@ -179,7 +194,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               className="mt-1 font-display text-xl font-bold tracking-tight text-neutral-950 sm:text-2xl dark:text-white"
               style={{textWrap: 'balance'}}
             >
-              {service.name}
+              {localized.name}
             </h2>
           </div>
           <button
@@ -195,7 +210,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
           <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-            {service.summary}
+            {localized.summary}
           </p>
 
           {/* Spec ledger */}
@@ -205,7 +220,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 {t('Official Fee', 'Ada Rasmi')}
               </dt>
               <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-neutral-950 dark:text-white">
-                {service.fee}
+                {localized.fee}
               </dd>
             </div>
             <div className="py-3 sm:px-4">
@@ -213,7 +228,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 {t('Charter Timeline', 'Muda wa Huduma')}
               </dt>
               <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
-                {service.timeline}
+                {localized.timeline}
               </dd>
             </div>
             <div className="py-3 sm:pl-4">
@@ -221,7 +236,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 {t('Payment Channel', 'Njia ya Malipo')}
               </dt>
               <dd className="mt-0.5 text-sm font-semibold text-neutral-950 dark:text-white">
-                {service.paymentChannel}
+                {localizedChannel}
               </dd>
             </div>
           </dl>
@@ -276,6 +291,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
               )}
               <span>{t('Share link', 'Kiungo')}</span>
             </button>
+            <ReadAloudButton text={readAloudText} className="min-h-[40px]" />
           </div>
 
           {/* Interactive required documents checklist */}
@@ -316,7 +332,7 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </div>
 
             <ul className="mt-3 divide-y divide-neutral-200/80 border-b border-neutral-200/80 dark:divide-neutral-800 dark:border-neutral-800">
-              {service.requirements.map((req, idx) => {
+              {localized.requirements.map((req, idx) => {
                 const docKey = `r:${idx}`;
                 const checked = checkedList.includes(docKey);
                 return (
@@ -348,20 +364,38 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
             </ul>
           </section>
 
+          {/* Pre-queue Readiness Gate */}
+          <div className="mt-6">
+            <ReadinessCheck
+              compact
+              input={{
+                needsPoliceAbstract: service.docTags.includes('Police Abstract'),
+                needsEcitizenFirst: service.flags.needsCashlessEcitizen || service.flags.needsPrebooking,
+                needsOriginalId:
+                  service.docTags.includes('Original ID') ||
+                  service.docTags.includes('Birth Certificate'),
+                needsPhotocopy: service.flags.needsPhotocopy,
+                needsPhoneEmail: service.docTags.includes('Phone / Email'),
+                needsBiometrics: service.flags.needsBiometrics,
+                noDocsNeeded: service.id === 'care-inquiry',
+              }}
+            />
+          </div>
+
           {/* Practical notes & readiness warnings */}
-          {(service.notes || notices.length > 0) && (
+          {(localized.notes || notices.length > 0) && (
             <section className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
               <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                 <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
                 <span>{t('Before you leave home', 'Kabla ya kuondoka nyumbani')}</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                {service.notes && <li>· {service.notes}</li>}
+                {localized.notes && <li>· {localized.notes}</li>}
                 {notices.map((n) => (
                   <li key={n}>· {n}</li>
                 ))}
                 <li>
-                  · {t('Typical hours:', 'Saa za kazi:')} {service.typicalHours}
+                  · {t('Typical hours:', 'Saa za kazi:')} {localized.typicalHours}
                 </li>
               </ul>
             </section>
@@ -379,22 +413,25 @@ export const ServiceDetailDrawer: React.FC<ServiceDetailDrawerProps> = ({
                 {t('Related services', 'Huduma zinazohusiana')}
               </h3>
               <ul className="mt-2 divide-y divide-neutral-100 dark:divide-neutral-800/80">
-                {related.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectService(item.id)}
-                      className="flex min-h-[42px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400"
-                    >
-                      <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
-                        {item.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
-                        {item.fee}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {related.map((rawItem) => {
+                  const item = localizeService(rawItem, lang);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectService(item.id)}
+                        className="flex min-h-[42px] w-full items-center justify-between gap-3 py-2 text-left text-sm transition-colors hover:text-red-600 dark:hover:text-red-400"
+                      >
+                        <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                          {item.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                          {item.fee}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}

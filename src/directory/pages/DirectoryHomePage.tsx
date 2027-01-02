@@ -7,6 +7,7 @@ import {
   Info,
   LayoutGrid,
   List,
+  MapPin,
   Moon,
   Plus,
   Search,
@@ -33,7 +34,10 @@ import {
   type FeeKind,
   type SpeedBucket,
 } from '../catalog.ts';
+import {HUDUMA_CENTRE_PRESETS, findCentrePresetById} from '../centres.ts';
+import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {ServiceDetailDrawer} from '../components/ServiceDetailDrawer.tsx';
+import {localizeCategory, localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 type SortMode = 'popular' | 'fastest' | 'lowest-fee' | 'fewest-docs' | 'agency';
@@ -63,6 +67,7 @@ export const DirectoryHomePage: React.FC = () => {
     toggleBagService,
     addBagServices,
     recordSearch,
+    updateCentreProfile,
     setThemeMode,
   } = useDirectoryState();
 
@@ -402,14 +407,39 @@ export const DirectoryHomePage: React.FC = () => {
       <section className="border-b border-neutral-200 pb-8 dark:border-neutral-800">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-              {state.centreProfile.centerName}
-              {state.centreProfile.centerLocation
-                ? ` · ${state.centreProfile.centerLocation}`
-                : ''}
-              {' · '}
-              {t('No sign-in required', 'Hakuna usajili unaohitajika')}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+              <select
+                value={state.centreProfile.centreId || 'custom'}
+                onChange={(e) => {
+                  const preset = findCentrePresetById(e.target.value);
+                  if (preset) {
+                    updateCentreProfile({
+                      centreId: preset.id,
+                      centerName: preset.name,
+                      centerLocation: preset.location,
+                      serviceHours: preset.hours,
+                    });
+                    toast.success(
+                      t(`Switched to ${preset.name}.`, `Umehamia ${preset.name}.`),
+                    );
+                  }
+                }}
+                aria-label={t('Choose Huduma Centre', 'Chagua Kituo cha Huduma')}
+                className="h-7 max-w-full rounded-md border border-neutral-200 bg-neutral-50 px-2 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+              >
+                {HUDUMA_CENTRE_PRESETS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.county})
+                  </option>
+                ))}
+                {!findCentrePresetById(state.centreProfile.centreId) && (
+                  <option value="custom">{state.centreProfile.centerName}</option>
+                )}
+              </select>
+              <span aria-hidden>·</span>
+              <span>{t('No sign-in required', 'Hakuna usajili unaohitajika')}</span>
+            </div>
             <h1
               className="mt-2 font-display text-3xl font-bold tracking-tight text-neutral-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12] dark:text-white"
               style={{textWrap: 'balance'}}
@@ -428,7 +458,8 @@ export const DirectoryHomePage: React.FC = () => {
           </div>
 
           {/* Workspace utility controls (outside the strict 3-zone header!) */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PWAInstallButton compact className="h-9" />
             <div
               role="group"
               aria-label="Language"
@@ -802,7 +833,8 @@ export const DirectoryHomePage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-200/80 dark:divide-neutral-800">
-                  {filtered.map((svc) => {
+                  {filtered.map((rawSvc) => {
+                    const svc = localizeService(rawSvc, lang);
                     const inBag = state.visitBag.includes(svc.id);
                     const counter = state.counterOverrides[svc.agencyId]?.counterNumber?.trim();
                     return (
@@ -882,7 +914,8 @@ export const DirectoryHomePage: React.FC = () => {
           ) : (
             /* Airy 2-column typographic cards */
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-              {filtered.map((svc) => {
+              {filtered.map((rawSvc) => {
+                const svc = localizeService(rawSvc, lang);
                 const inBag = state.visitBag.includes(svc.id);
                 return (
                   <article
@@ -895,7 +928,7 @@ export const DirectoryHomePage: React.FC = () => {
                           {svc.agencyCode}
                         </span>
                         <span aria-hidden>·</span>
-                        <span className="truncate">{svc.agencyCategory}</span>
+                        <span className="truncate">{localizeCategory(svc.agencyCategory, lang)}</span>
                       </div>
                       <button
                         type="button"

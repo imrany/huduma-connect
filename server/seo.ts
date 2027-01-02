@@ -33,7 +33,7 @@ export interface ServerSeoPayload {
 const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
 const DEFAULT_SITE_NAME = 'Huduma Guide';
 const DEFAULT_DESCRIPTION =
-  'Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.';
+  'Huduma Centre service directory with required document checklists, official statutory fees, and Service Charter turnaround timelines — works offline with no sign-in.';
 
 function escapeHtml(value: string): string {
   return value
@@ -201,54 +201,6 @@ export function buildDynamicManifest(branding: ServerBranding) {
     theme_color: '#FFFFFF',
     background_color: '#FFFFFF',
     categories: ['government', 'utilities', 'productivity'],
-    share_target: {
-      action: '/share-target',
-      method: 'POST',
-      enctype: 'multipart/form-data',
-      params: {
-        title: 'title',
-        text: 'text',
-        url: 'url',
-        files: [
-          {
-            name: 'media',
-            accept: [
-              'image/*',
-              'video/*',
-              'audio/*',
-              'application/pdf',
-              'text/plain',
-              'text/csv',
-              'application/msword',
-              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-              '.jpg',
-              '.jpeg',
-              '.png',
-              '.gif',
-              '.webp',
-              '.mp4',
-              '.mov',
-              '.m4v',
-              '.mkv',
-              '.avi',
-              '.3gp',
-              '.mp3',
-              '.wav',
-              '.ogg',
-              '.opus',
-              '.m4a',
-              '.aac',
-              '.webm',
-              '.pdf',
-              '.txt',
-              '.csv',
-              '.doc',
-              '.docx',
-            ],
-          },
-        ],
-      },
-    },
     icons: [
       {
         src: '/pwa-192x192.png',

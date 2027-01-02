@@ -5,6 +5,8 @@ import {HudumaLogoMark, HudumaWordmark} from '../../components/HudumaLogo.tsx';
 import {useLanguage} from '../../context/LanguageContext.tsx';
 import {HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
 import {useDirectoryState} from '../store.ts';
+import {OfflineIndicator} from './OfflineIndicator.tsx';
+import {PWAInstallButton} from './PWAInstallButton.tsx';
 
 interface DirectoryShellProps {
   children: React.ReactNode;
@@ -204,9 +206,11 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
             >
               eCitizen
             </a>
+            <PWAInstallButton compact />
           </nav>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 };

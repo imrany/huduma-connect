@@ -15,7 +15,10 @@ import {
   type ChecklistFeedbackEntry,
 } from '../../lib/directoryLocalState.ts';
 import {DIRECTORY_AGENCIES, getServiceById} from '../catalog.ts';
+import {HUDUMA_CENTRE_PRESETS, findCentrePresetById} from '../centres.ts';
+import {CmSyncBar} from '../components/CmSyncBar.tsx';
 import {type DirectoryStateSnapshot, useDirectoryState} from '../store.ts';
+import {deleteCmAdvisory, getCmToken, pushCmAdvisory} from '../syncApi.ts';
 
 type ManageTab = 'profile' | 'counters' | 'advisories' | 'feedback' | 'backup';
 
@@ -91,23 +94,47 @@ export const ManageCentrePage: React.FC = () => {
     void navigate({to: '/manage', search: {tab: next}, replace: true});
   };
 
-  const handlePublishAdvisory = (e: React.FormEvent) => {
+  const handlePublishAdvisory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!advTitle.trim() || !advDetail.trim()) return;
+    const title = advTitle.trim();
+    const detail = advDetail.trim();
+    if (getCmToken()) {
+      const res = await pushCmAdvisory({title, detail, severity: advSeverity});
+      if (res.ok) {
+        writeCentreAdvisories(res.advisories);
+        setAdvTitle('');
+        setAdvDetail('');
+        toast.success(t('Notice published live to all citizens.', 'Taarifa imechapishwa moja kwa moja.'));
+        return;
+      }
+      toast.error(res.error);
+      return;
+    }
     const item: CentreAdvisory = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: advTitle.trim(),
-      detail: advDetail.trim(),
+      title,
+      detail,
       severity: advSeverity,
       updatedAt: new Date().toISOString(),
     };
     writeCentreAdvisories([item, ...advisories].slice(0, 12));
     setAdvTitle('');
     setAdvDetail('');
-    toast.success(t('Notice published on this centre.', 'Taarifa imewekwa.'));
+    toast.success(t('Notice saved locally on this device.', 'Taarifa imehifadhiwa kwenye kifaa hiki.'));
   };
 
-  const handleRemoveAdvisory = (id: string) => {
+  const handleRemoveAdvisory = async (id: string) => {
+    if (getCmToken()) {
+      const res = await deleteCmAdvisory(id);
+      if (res.ok) {
+        writeCentreAdvisories(res.advisories);
+        toast.info(t('Notice removed from server.', 'Taarifa imeondolewa.'));
+        return;
+      }
+      toast.error(res.error);
+      return;
+    }
     writeCentreAdvisories(advisories.filter((a) => a.id !== id));
     toast.info(t('Notice removed.', 'Taarifa imeondolewa.'));
   };
@@ -224,10 +251,42 @@ export const ManageCentrePage: React.FC = () => {
         </nav>
       </div>
 
+      <CmSyncBar
+        onServerFeedbackLoaded={(entries) => setFeedback(entries)}
+        onServerAdvisoriesChanged={(next) => setAdvisories(next)}
+      />
+
       <div className="mt-8">
         {/* Profile Tab */}
         {tab === 'profile' && (
           <section className="max-w-xl space-y-4">
+            <label className="block">
+              <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                {t('Quick-select Huduma Centre', 'Chagua Kituo cha Huduma Haraka')}
+              </span>
+              <select
+                value={state.centreProfile.centreId || 'custom'}
+                onChange={(e) => {
+                  const preset = findCentrePresetById(e.target.value);
+                  if (preset) {
+                    updateCentreProfile({
+                      centreId: preset.id,
+                      centerName: preset.name,
+                      centerLocation: preset.location,
+                      serviceHours: preset.hours,
+                    });
+                  }
+                }}
+                className="mt-1 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+              >
+                {HUDUMA_CENTRE_PRESETS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.county})
+                  </option>
+                ))}
+                <option value="custom">{t('Custom / Other Centre', 'Kituo Kingine')}</option>
+              </select>
+            </label>
             <label className="block">
               <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                 {t('Centre Name', 'Jina la Kituo')}

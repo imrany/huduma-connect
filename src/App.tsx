@@ -7,7 +7,7 @@ import {
   createRouter,
   redirect,
 } from '@tanstack/react-router';
-import React from 'react';
+import React, {useEffect} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {LanguageProvider} from './context/LanguageContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
@@ -18,7 +18,9 @@ import {DirectoryHomePage} from './directory/pages/DirectoryHomePage.tsx';
 import {ManageCentrePage} from './directory/pages/ManageCentrePage.tsx';
 import {QrPackPage} from './directory/pages/QrPackPage.tsx';
 import {VisitPlannerPage} from './directory/pages/VisitPlannerPage.tsx';
-import {applyThemeToDocument, readDirectoryState} from './directory/store.ts';
+import {applyThemeToDocument, readDirectoryState, writeDirectoryState} from './directory/store.ts';
+import {fetchPublicDirectorySync} from './directory/syncApi.ts';
+import {writeCentreAdvisories} from './lib/directoryLocalState.ts';
 
 // Apply saved theme immediately before first paint of the route tree
 if (typeof window !== 'undefined') {
@@ -129,6 +131,8 @@ const agenciesRoute = createRoute({
 const visitRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/visit',
+  validateSearch: (raw: Record<string, unknown>): {items?: string} =>
+    typeof raw.items === 'string' && raw.items ? {items: raw.items} : {},
   component: VisitPlannerPage,
 });
 
@@ -291,6 +295,39 @@ declare module '@tanstack/react-router' {
 }
 
 export default function App() {
+  // Hydrate shared Centre Manager updates (advisories, counters, profile) when online;
+  // offline-first: the UI renders instantly from local cache and never blocks on network.
+  useEffect(() => {
+    let active = true;
+    void fetchPublicDirectorySync().then((payload) => {
+      if (!active || !payload) return;
+      if (payload.centreProfile) {
+        writeDirectoryState((prev) => ({
+          ...prev,
+          centreProfile: {
+            ...prev.centreProfile,
+            ...payload.centreProfile,
+          },
+        }));
+      }
+      if (payload.counterOverrides && Object.keys(payload.counterOverrides).length > 0) {
+        writeDirectoryState((prev) => ({
+          ...prev,
+          counterOverrides: {
+            ...prev.counterOverrides,
+            ...payload.counterOverrides,
+          },
+        }));
+      }
+      if (payload.updatedAt) {
+        writeCentreAdvisories(payload.advisories);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <DirectoryErrorBoundary>
       <LanguageProvider>

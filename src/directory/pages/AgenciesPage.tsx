@@ -8,12 +8,13 @@ import {
   DIRECTORY_SERVICES,
   type AgencyCategory,
 } from '../catalog.ts';
+import {localizeAgency, localizeCategory} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
 export const AgenciesPage: React.FC = () => {
-  const {t} = useLanguage();
+  const {lang, t} = useLanguage();
   const {state} = useDirectoryState();
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | AgencyCategory>('all');
@@ -161,7 +162,7 @@ export const AgenciesPage: React.FC = () => {
                       : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
                   }`}
                 >
-                  {cat} ({count})
+                  {localizeCategory(cat, lang)} ({count})
                 </button>
               );
             })}
@@ -192,7 +193,7 @@ export const AgenciesPage: React.FC = () => {
             <section key={group.category} aria-label={group.category}>
               <div className="mb-3 flex items-baseline justify-between border-b border-neutral-200 pb-2 dark:border-neutral-800">
                 <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
-                  {group.category}
+                  {localizeCategory(group.category, lang)}
                 </h2>
                 <span className="font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
                   {group.items.length} {group.items.length === 1 ? 'agency' : 'agencies'}
@@ -200,7 +201,8 @@ export const AgenciesPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {group.items.map((ag) => {
+                {group.items.map((rawAg) => {
+                  const ag = localizeAgency(rawAg, lang);
                   const override = state.counterOverrides[ag.id];
                   const counterLabel = override?.counterNumber?.trim();
                   const floorLabel = override?.floorWing?.trim();
