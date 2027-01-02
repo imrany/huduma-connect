@@ -1,9 +1,10 @@
-import {Link, useRouterState} from '@tanstack/react-router';
-import {Briefcase, Menu, X} from 'lucide-react';
-import React, {useState} from 'react';
+import {Link, useNavigate, useRouterState} from '@tanstack/react-router';
+import {ArrowRight, Briefcase, Menu, Search, X} from 'lucide-react';
+import React, {useMemo, useState} from 'react';
 import {HudumaLogoMark, HudumaWordmark} from '../../components/HudumaLogo.tsx';
 import {useLanguage} from '../../context/LanguageContext.tsx';
-import {HUDUMA_CONTACT_CHANNELS} from '../catalog.ts';
+import {HUDUMA_CONTACT_CHANNELS, searchDirectoryServices} from '../catalog.ts';
+import {localizeService} from '../localize.ts';
 import {useDirectoryState} from '../store.ts';
 import {OfflineIndicator} from './OfflineIndicator.tsx';
 import {PWAInstallButton} from './PWAInstallButton.tsx';
@@ -17,15 +18,36 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
   const pathname = useRouterState({select: (s) => s.location.pathname});
-  const {t} = useLanguage();
-  const {state} = useDirectoryState();
+  const navigate = useNavigate();
+  const {lang, t} = useLanguage();
+  const {state, recordSearch} = useDirectoryState();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [headerQuery, setHeaderQuery] = useState('');
+  const [headerFocused, setHeaderFocused] = useState(false);
 
   const bagCount = state.visitBag.length;
   const year = new Date().getFullYear();
 
+  const headerSuggestions = useMemo(() => {
+    if (!headerQuery.trim()) return [];
+    return searchDirectoryServices(headerQuery).slice(0, 5);
+  }, [headerQuery]);
+
+  const submitHeaderSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = headerQuery.trim();
+    if (q.length >= 2) recordSearch(q);
+    setHeaderFocused(false);
+    setMobileSearchOpen(false);
+    void navigate({
+      to: '/',
+      search: q ? {q} : {},
+    });
+  };
+
   const navLinks = [
-    {to: '/' as const, label: t('Directory', 'Orodha'), match: (p: string) => p === '/'},
+    {to: '/' as const, label: t('Services', 'Huduma'), match: (p: string) => p === '/'},
     {
       to: '/agencies' as const,
       label: t('Agencies', 'Mashirika'),
@@ -43,19 +65,20 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
     },
     {
       to: '/qr' as const,
-      label: t('QR Pack', 'Misimbo ya QR'),
+      label: t('QR Pack', 'QR'),
       match: (p: string) => p.startsWith('/qr'),
     },
   ];
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-100">
-      {/* Strict 3-zone top bar: Brand — 5 single-line nav links — 1 primary CTA */}
-      <header className="sticky top-0 z-40 h-16 border-b border-neutral-200 bg-white/90 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/90 print:hidden">
-        <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      {/* Clean top bar: Brand — Nav links — Global Search & Visit Bag CTA */}
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/95 print:hidden">
+        <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6 lg:gap-6 lg:px-8">
           {/* Zone 1: Brand wordmark */}
           <Link
             to="/"
+            onClick={() => setHeaderQuery('')}
             className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md ${FOCUS}`}
           >
             <HudumaLogoMark className="h-7 w-7 shrink-0" />
@@ -65,7 +88,7 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
           {/* Zone 2: Primary nav (desktop) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-6 md:flex"
+            className="hidden items-center gap-5 lg:flex"
           >
             {navLinks.map((item) => {
               const active = item.match(pathname);
@@ -86,36 +109,185 @@ export const DirectoryShell: React.FC<DirectoryShellProps> = ({children}) => {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action (+ mobile menu toggle) */}
+          {/* Zone 3: Quick global search + Visit Bag + mobile controls */}
           <div className="flex shrink-0 items-center gap-2">
+            {/* Desktop quick search bar (works from every page) */}
+            <form
+              onSubmit={submitHeaderSearch}
+              role="search"
+              className="relative hidden md:block"
+            >
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400"
+                aria-hidden
+              />
+              <input
+                type="search"
+                value={headerQuery}
+                onFocus={() => setHeaderFocused(true)}
+                onBlur={() => window.setTimeout(() => setHeaderFocused(false), 160)}
+                onChange={(e) => setHeaderQuery(e.target.value)}
+                placeholder={t('Search services…', 'Tafuta huduma…')}
+                aria-label={t('Search Huduma services', 'Tafuta huduma za Huduma')}
+                className="h-9 w-52 rounded-lg border border-neutral-300 bg-neutral-50 pl-8 pr-8 text-xs text-neutral-950 placeholder:text-neutral-500 transition-colors focus:w-64 focus:border-red-600 focus:bg-white focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-400 dark:focus:bg-neutral-950 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {headerQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHeaderQuery('')}
+                  aria-label={t('Clear search', 'Futa')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              )}
+
+              {headerFocused && headerSuggestions.length > 0 && (
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
+                  <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                    {headerSuggestions.map((rawSvc) => {
+                      const svc = localizeService(rawSvc, lang);
+                      return (
+                        <li key={svc.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setHeaderFocused(false);
+                              setHeaderQuery('');
+                              void navigate({to: '/', search: {service: svc.id}});
+                            }}
+                            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-neutral-950 dark:text-white">
+                                {svc.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                {svc.agencyCode} · {svc.fee}
+                              </p>
+                            </div>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </form>
+
+            {/* Mobile search trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen((v) => !v);
+                setMobileMenuOpen(false);
+              }}
+              aria-expanded={mobileSearchOpen}
+              aria-label={t('Search services', 'Tafuta huduma')}
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 md:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
+            >
+              <Search className="h-4 w-4" aria-hidden />
+            </button>
+
             <Link
               to="/visit"
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-neutral-950 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
+              className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-neutral-950 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ${FOCUS}`}
             >
               <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>
                 {bagCount > 0
                   ? t(`Visit Bag (${bagCount})`, `Mfuko (${bagCount})`)
-                  : t('Plan Visit', 'Panga Ziara')}
+                  : t('Visit Bag', 'Mfuko wa Ziara')}
               </span>
             </Link>
+
             <button
               type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
+              onClick={() => {
+                setMobileMenuOpen((v) => !v);
+                setMobileSearchOpen(false);
+              }}
               aria-expanded={mobileMenuOpen}
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 md:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 transition-colors hover:bg-neutral-100 lg:hidden dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 ${FOCUS}`}
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
+        {/* Mobile quick search drawer */}
+        {mobileSearchOpen && (
+          <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-3 md:hidden dark:border-neutral-800 dark:bg-neutral-900">
+            <form onSubmit={submitHeaderSearch} role="search" className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+                  aria-hidden
+                />
+                <input
+                  type="search"
+                  autoFocus
+                  value={headerQuery}
+                  onChange={(e) => setHeaderQuery(e.target.value)}
+                  placeholder={t('Search ID, Good Conduct, KRA PIN…', 'Tafuta kitambulisho, KRA PIN…')}
+                  className="h-11 w-full rounded-lg border border-neutral-300 bg-white pl-9 pr-8 text-sm text-neutral-950 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white"
+                />
+                {headerQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setHeaderQuery('')}
+                    aria-label={t('Clear search', 'Futa')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400"
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="h-11 shrink-0 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                {t('Search', 'Tafuta')}
+              </button>
+            </form>
+            {headerSuggestions.length > 0 && (
+              <ul className="mt-2 divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                {headerSuggestions.map((rawSvc) => {
+                  const svc = localizeService(rawSvc, lang);
+                  return (
+                    <li key={svc.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          setHeaderQuery('');
+                          void navigate({to: '/', search: {service: svc.id}});
+                        }}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left"
+                      >
+                        <span className="truncate text-sm font-medium text-neutral-950 dark:text-white">
+                          {svc.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs text-neutral-500">
+                          {svc.fee}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Mobile navigation sheet */}
         {mobileMenuOpen && (
           <nav
             aria-label="Mobile navigation"
-            className="border-b border-neutral-200 bg-white px-4 py-3 shadow-sm md:hidden dark:border-neutral-800 dark:bg-neutral-950"
+            className="border-t border-neutral-200 bg-white px-4 py-3 shadow-sm lg:hidden dark:border-neutral-800 dark:bg-neutral-950"
           >
             <div className="flex flex-col divide-y divide-neutral-100 dark:divide-neutral-800">
               {navLinks.map((item) => {

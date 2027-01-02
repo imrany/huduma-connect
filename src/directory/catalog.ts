@@ -650,3 +650,77 @@ export function parseSharedServiceIds(raw: string | undefined | null): string[] 
   ];
 }
 
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  license: ['licence', 'dl', 'ntsa'],
+  licence: ['license', 'dl', 'ntsa'],
+  dl: ['driving', 'licence', 'license', 'ntsa'],
+  nhif: ['sha', 'shif', 'health', 'hospitali'],
+  shif: ['sha', 'nhif', 'health', 'hospitali'],
+  sha: ['shif', 'nhif', 'health', 'afya'],
+  pcc: ['good', 'conduct', 'dci', 'police'],
+  clearance: ['good', 'conduct', 'tcc', 'helb', 'dci'],
+  cert: ['certificate', 'cheti'],
+  certs: ['certificate', 'cheti'],
+  kitambulisho: ['national', 'id', 'nrb'],
+  pasipoti: ['passport', 'immigration'],
+  leseni: ['driving', 'licence', 'ntsa'],
+  kra: ['pin', 'itax', 'tcc', 'tax'],
+  itax: ['kra', 'pin', 'tcc'],
+  huduma: ['nrb', 'maisha', 'national', 'id'],
+  maisha: ['national', 'id', 'nrb'],
+};
+
+/**
+ * Matches and ranks services for a free-text citizen search query,
+ * expanding common Kenyan abbreviations/synonyms and prioritising title & keyword matches.
+ */
+export function searchDirectoryServices(
+  rawQuery: string,
+  services: readonly DirectoryService[] = DIRECTORY_SERVICES,
+): DirectoryService[] {
+  const clean = rawQuery.trim().toLowerCase();
+  if (!clean) return [...services];
+  const tokens = clean.split(/\s+/).filter(Boolean);
+
+  const scored: Array<{svc: DirectoryService; score: number}> = [];
+
+  for (const svc of services) {
+    const nameLower = svc.name.toLowerCase();
+    const codeLower = svc.agencyCode.toLowerCase();
+    const keywordsLower = svc.keywords.join(' ').toLowerCase();
+    const summaryLower = svc.summary.toLowerCase();
+
+    let allMatched = true;
+    let score = 0;
+
+    for (const tok of tokens) {
+      const variants = [tok, ...(SEARCH_SYNONYMS[tok] ?? [])];
+      const matchedInText = variants.some((v) => svc.searchText.includes(v));
+      if (!matchedInText) {
+        allMatched = false;
+        break;
+      }
+
+      if (variants.some((v) => nameLower.includes(v))) {
+        score += nameLower.startsWith(tok) ? 140 : 100;
+      } else if (variants.some((v) => codeLower.includes(v) || keywordsLower.includes(v))) {
+        score += 45;
+      } else if (variants.some((v) => summaryLower.includes(v))) {
+        score += 18;
+      } else {
+        score += 5;
+      }
+    }
+
+    if (allMatched) {
+      if (nameLower.includes(clean)) score += 60;
+      scored.push({svc, score});
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.svc.popularityRank - b.svc.popularityRank)
+    .map((item) => item.svc);
+}
+
+
